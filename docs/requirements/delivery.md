@@ -7,7 +7,7 @@ approver; D-1's event carries the bound `destination`, the content digest covers
 blocks `destination_changed` when the contact's address is no longer the bound one. Revision 7 (ZSB-73): D-6 says
 that an order reply blocked that way is never approved for another address. Revision 8 (ZSB-29): D-12, the hold of
 a tenant stop; D-3 skips held messages; D-8, a definite `failed` answer ends the dedupe window. Revision 9 (ZSB-31): D-9,
-the link of a deleted customer. Code follows this file;
+the link of a deleted customer, and D-6, a business that is being deleted. Code follows this file;
 a change to a numbered rule needs a new revision of this file first. Revision 5 changes D-6 and
 D-9 so a one-click unsubscribe stops marketing email only, and adds D-11 (wallet reservations
 for any priced job). D-11 is built (migration `20261023300000_wallet_job_reservations.sql`,
@@ -114,6 +114,8 @@ worker re-checks, for every attempt:
   mark to `no_show`, one queued before outcomes existed (its booking is unmarked), and one queued before a cancel
   (`booking.md` B-43, B-44, B-46). It reads the booking row inside the same transaction and runs after the approval
   checks, so a revoked approval still reports `approval_revoked`;
+- the business itself (revision 9): once its deletion has started, every delivery blocks `no_address`, whatever else is still stored
+  (`data-retention.md` DR-15);
 - the bound address (revision 6), then a usable address (`no_address`): a delivery with a
   `bound_address` blocks `destination_changed` when the contact's current address for its
   channel differs from it or was cleared, and no new send is made (an unknown outcome is

@@ -166,7 +166,12 @@ describe("list", () => {
     const list = (o: { count?: number; more?: boolean; keys?: string[]; end?: string }) => `<ListBucketResult><KeyCount>${o.count ?? o.keys?.length ?? 0}</KeyCount><IsTruncated>${o.more ?? false}</IsTruncated>`
       + (o.keys ?? []).map((k) => `<Contents><Key>${k}</Key></Contents>`).join("") + (o.end ?? "</ListBucketResult>");
     forceStatus = 200; forceBody = list({}); expect(await store().list("t/a/")).toEqual([]);
-    for (const body of ["", "<html>Down for maintenance</html>", list({ count: 3 }), list({ more: true }), list({ end: "" }), list({ keys: ["t/a/1"], count: 2 })]) {
+    // Without a count, the entries say how many keys there are.
+    const uncounted = (o: Parameters<typeof list>[0]) => list(o).replace(/<KeyCount>\d+<\/KeyCount>/, "");
+    forceBody = uncounted({}); expect(await store().list("t/a/")).toEqual([]);
+    forceBody = uncounted({ keys: ["t/a/1", "t/a/2"], more: true }); expect(await store().list("t/a/")).toEqual(["t/a/1", "t/a/2"]);
+    for (const body of ["", "<html>Down for maintenance</html>", list({ count: 3 }), list({ more: true }), list({ end: "" }), list({ keys: ["t/a/1"], count: 2 }),
+      uncounted({ more: true }), uncounted({ keys: ["t/a/1"] }).replace("</Key>", "")]) {
       forceBody = body; expect((await rej(store().list("t/a/"))).message).toBe("R2 list answered without a list");
     }
     forceBody = list({ keys: ["t/a/1", "t/b/1"] }); expect((await rej(store().list("t/a/"))).message).toBe("R2 list answered with another prefix");

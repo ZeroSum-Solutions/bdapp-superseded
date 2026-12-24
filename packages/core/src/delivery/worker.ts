@@ -194,6 +194,9 @@ export function createDeliveryWorker(deps: DeliveryWorkerDeps) {
     s === "revoked" ? "approval_revoked" : "approval_missing";
 
   async function recheck(tx: Transaction, row: DeliveryRow): Promise<{ reason: DeliveryFinalReason | null; address: string | null }> {
+    // data-retention.md DR-15: a business that is being deleted loses its stops, its approvals and its do-not-contact list on the way.
+    if (await qHit(tx, "SELECT 1 FROM erasure_requests WHERE tenant_id=$1 AND scope='business' AND status='erasing'", [row.tenant_id]))
+      return { reason: "no_address", address: null };
     const contact = await qFirst<{ normalized_email: string | null; e164_phone: string | null; display_name: string | null }>(tx,
       "SELECT normalized_email, e164_phone, display_name FROM crm_contacts WHERE tenant_id=$1 AND id=$2 FOR SHARE",
       [row.tenant_id, row.contact_id]);

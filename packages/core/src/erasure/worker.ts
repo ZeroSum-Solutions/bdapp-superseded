@@ -30,7 +30,7 @@ const claim = (tx: Transaction, now: Date) => qFirst<Request>(tx, `UPDATE erasur
   WHERE (r.tenant_id, r.id) = (SELECT q.tenant_id, q.id FROM erasure_requests q WHERE q.status IN ('waiting','erasing')
     AND q.due_at<=$1 AND (q.next_attempt_at IS NULL OR q.next_attempt_at<=$1)
     AND (q.scope='business' OR NOT EXISTS (SELECT 1 FROM erasure_requests b WHERE b.tenant_id=q.tenant_id AND b.scope='business' AND b.status='erasing'))
-    ORDER BY q.due_at, q.id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING ${COLS}`, [now]);
+    ORDER BY coalesce(q.next_attempt_at, q.due_at), q.id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING ${COLS}`, [now]);
 
 /** The claim is gone: a later run has the request, or it is closed. */
 class Lost extends Error {}
@@ -106,7 +106,9 @@ export function createErasureWorker(cfg: {
       row = await cfg.service(async (tx) => {
         await held(tx, r);
         const start = await beginBusiness(tx, t);
-        return "stop" in start ? set(tx, r, "status='stopped', stop_reason=$4, finished_at=$5, next_attempt_at=NULL", start.stop, now()) : set(tx, r, "trace=$4", JSON.stringify(start.trace));
+        if ("stop" in start) return set(tx, r, "status='stopped', stop_reason=$4, finished_at=$5, next_attempt_at=NULL", start.stop, now());
+        // Its first step takes everybody's way in, together with the check: what that found and kept stays true.
+        return set(tx, r, "trace=$4, counts=$5", JSON.stringify(start.trace), plus(r.counts, await eraseRows(tx, t, now())));
       });
       if (!row.trace) return "stopped";
     }

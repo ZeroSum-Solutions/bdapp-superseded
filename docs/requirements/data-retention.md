@@ -9,8 +9,9 @@ customer still shows a name (DR-8), adds rejected requests (DR-7), says when a t
 (DR-7), empties proposals more strictly (DR-3), adds "lost" outreach emails to the list (DR-10) and row IDs to what the second pass gets
 (DR-11), and splits the eraser from its worker (Slices). Revision 4 replaces the lease by a claim that counts, has the second pass clear
 what the first one kept, and says who is a new customer between the passes (DR-11). Revision 5 puts the steps of DR-15 in the order in which they are
-built, names the reasons to stop (DR-14), and adds to the list of DR-16 what the build found. Revision 6 says how long owners are told that a deletion stopped (DR-14), and what
-the pages show while deletions are switched off (DR-20). Code follows this file; a change to a numbered rule needs a new
+built, takes every way in together with the check, names the reasons to stop (DR-14), and adds to the list of DR-16 what the build found. Revision 6
+says how long owners are told that a deletion stopped (DR-14), and what the pages show while deletions are switched off (DR-20). Code follows this
+file; a change to a numbered rule needs a new
 revision of this file first.
 
 Scope: what personal data the hub stores and for how long; how an owner deletes one customer, or the whole
@@ -132,7 +133,9 @@ lose their own records. So is the approval that started an outreach campaign: it
   address of theirs, such as a deal that somebody proposed for them. A message not yet sent finds no approval or no
   address, so the delivery worker ends it unsent and releases the money held for it (`delivery.md`, as after
   C-34). A message to somebody else that names the customer's address and is on its way still leaves. Its approval and event keep their words
-  until then, and the deletion is not finished before they are empty (DR-11). The message itself belongs to the other customer;
+  until then, and the deletion is not finished before they are empty (DR-11). One that an owner stopped (`delivery.md` D-12) is not on its
+  way, because nothing but the owner ends that. Its approval goes, so it does not leave after a release either. The message itself belongs to
+  the other customer;
 - a webhook about one of the customer's rows that was not delivered yet ends as `customer_erased`, and nobody can replay it. A website
   request whose customer is deleted before its event is read makes no `lead.created`; its booking is still reported;
 - a request that waited for review is closed as linked to the deleted customer;
@@ -198,17 +201,19 @@ not block. The page shows it, and says that it is lost and that a refund has to 
 
 **DR-15. The order.** The worker takes these steps. Each is a transaction of its own and can be repeated, so a crash or the end
 of a run loses nothing, and a large business can take several runs:
-1. it checks DR-14 again, and keeps the user IDs of the members and the public host names in the request's trace, which only it can read;
+1. it checks DR-14 again. In the same transaction it keeps what the last steps need in the request's trace, which only the worker can read:
+   the public host names, and the user IDs of the members and of everybody whom a receipt names. And it takes every way in:
+   connections, access tokens, members and host names go, and webhooks are switched off. So nobody can open again what the check found closed;
 2. the site goes offline: the pointer of each host name says that it is retired. A publish that was under way cannot undo that;
-3. the rows go, at most about 2,000 of each kind at a time. Connections, access tokens, members and host names are
-   first, so that nobody gets in, and then children before their parents. There is no pass per customer: their rows go with the rest. What stays
-   (DR-16) gives up its text, the tenant is renamed "Deleted business" and loses its owner's email address, and an open deletion of one of its
-   customers ends as `stopped` with the reason `business`. Money that was held in the wallet for work that is gone is released. The hold of a message
-   ends with the message: the delivery worker finds no address and ends it unsent;
+3. the other rows go, at most about 2,000 of each kind at a time, and children before their parents. There is no pass per customer: their rows go
+   with the rest. What stays (DR-16) gives up its text, about 2,000 rows of each kind at a time too, the tenant is renamed "Deleted business" and
+   loses its owner's email address, and an open deletion of one of its customers ends as `stopped` with the reason `business`. Money that was held
+   in the wallet for work that is gone is released. The hold of a message ends with the message: from step 1 on the delivery worker sends nothing
+   for this business (`delivery.md` D-6), and ends what is open as unsent;
 4. the files go: every object under the tenant's own prefix in the store;
 5. at least 15 minutes later steps 2 to 4 run once more, for what was being saved during the first pass;
-6. the sign-in users of the former members go, so that a person can sign up again. A user is found by ID,
-   never by email. One who is in another team, or whose token names another business, stays;
+6. the sign-in users of its people go, also of those who had left the team before, so that a person can sign up again. A user is found by ID,
+   never by email. One who is in another team, or whose token does not name this business, stays;
 7. the receipt `business.erasure.finish` is written, with counts, and the request is finished. A plan that has ended does not stop it (PL-8).
 
 Rows are deleted by one database function, `erase_business_rows`, that only the service role may call. The database itself checks
@@ -228,6 +233,8 @@ database's catalog, so a new table fails the build until somebody decides whethe
 
 Shopify's record of an installed app names a shop and no tenant. Disconnecting the store (DR-14) ends it, and Shopify's own request
 deletes what is left 48 hours after the app is removed (`connections.md` C-24).
+
+The plan's record keeps the shop domain that a plan sold through Shopify is billed to, because that is who paid.
 
 A tester code that the business used stays used and names it by ID, as `tenant_plans.tester_code_id` names the
 code. Neither holds an address by then. An unused code belongs to no business, so no deletion reaches it, even
@@ -350,7 +357,7 @@ not named under DR-16 is deleted with the business.
 
 | Table | Holds | When the customer is deleted |
 |---|---|---|
-| `plan_checkouts`, `plan_invoices`, `plan_subscriptions`, `tenant_plans` | plan, amounts, Stripe IDs | stays, also after the business is deleted (DR-16) |
+| `plan_checkouts`, `plan_invoices`, `plan_subscriptions`, `tenant_plans` | plan, amounts, Stripe IDs, the shop that a Shopify plan is billed to | stays, also after the business is deleted (DR-16) |
 | `wallets`, `wallet_ledger`, `wallet_reservations`, `wallet_topups`, `wallet_billing_events` | amounts, IDs, an operator's note | the same |
 | `tester_codes` | the hash of a code; the email of the person it was made for, until it is used, revoked or 30 days past its expiry; operators' names; the ID of the business that used it. No tenant until then | stays, also after the business is deleted (DR-16) |
 | `stripe_events` | whole messages from Stripe about the owner's billing and the agency's own sales, with a payer's name, email and address; an error text. No tenant | stays (Known limits) |
@@ -417,7 +424,7 @@ Each is one small pull request, in this order.
 | DR-10 | A stored "no", a past marketing message and an outreach email that is being started end up on the list; the old unsubscribe link answers |
 | DR-8, DR-18 | After the deletion the customer's text is nowhere: replies, drafts, model call records, deliveries, events, approvals, working copies. The log lists the same actions in the same words |
 | DR-11 | A draft, a call, a voicemail that is being left, a transcript and a delivery that commit during the first pass are gone after the second; the same person, back as a new customer, keeps everything; the addresses are cleared; a crash after each step, then a repeat |
-| DR-14, DR-15 | Every reason to stop, and again at the due time; a business on a lapsed plan; a member who is in another team, and one whose token names another business; a crash before and after the commit of every step; a run without time; a store and a sign-in service that do not answer; a message on its way; the neighbour's rows and files are unchanged; a delete outside a running deletion is refused |
+| DR-14, DR-15 | Every reason to stop, and again at the due time; a business on a lapsed plan; a member who is in another team, one whose token names another business or none, and one who left before; what other workers send between two steps; a crash before and after the commit of every step; a run without time; a store and a sign-in service that do not answer; a message on its way; the neighbour's rows and files are unchanged; a delete outside a running deletion is refused |
 | DR-16 | What is left of a deleted business is exactly the list, with no text in it |
 | Screens | On a phone and a desktop: both requests, and taking each back; the card with the upcoming bookings; an empty and a wrong name; something that was opened after the page; a request that has started; offline, where nothing is sent later; staff see the date and no button; a stopped deletion and its reason |
 
@@ -436,7 +443,12 @@ Each is one small pull request, in this order.
 - **Backups.** They keep deleted data until they age out. Before a restore, the operator lists the requests
   finished since that backup and files them again afterwards.
 - **Recordings at Twilio** go with the daily job of T-13, which is not built yet. Until then the receipt
-  counts the recordings that wait for it.
+  counts the recordings that wait for it. A deleted business keeps no row that names its recordings, so before voicemail
+  goes live, T-13 has to delete them, or note their IDs, before the rows go.
+- **Files under another prefix.** Step 4 of DR-15 lists the tenant's prefix of sites, media and price lists. Uploaded audio
+  (`audio/…`) and the pictures of a browser run (`tenants/…/browser-runs/…`) have a prefix of their own and no store yet. Whoever connects one
+  adds its prefix to that step.
+- **Somebody who left the team and never did anything** in the hub is named by no receipt, so their sign-in user stays.
 - **Phone numbers and store accounts at other companies** are not closed by DR-15. The operator releases a
   number.
 - **Rows sent to an owner's own system** by a webhook, and files an owner exported, are out of reach.
