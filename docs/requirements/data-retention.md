@@ -426,7 +426,7 @@ Each is one small pull request, in this order.
 | DR-11 | A draft, a call, a voicemail that is being left, a transcript and a delivery that commit during the first pass are gone after the second; the same person, back as a new customer, keeps everything; the addresses are cleared; a crash after each step, then a repeat |
 | DR-14, DR-15 | Every reason to stop, and again at the due time; a business on a lapsed plan; a member who is in another team, one whose token names another business or none, and one who left before; what other workers send between two steps; a crash before and after the commit of every step; a run without time; a store and a sign-in service that do not answer; a message on its way; the neighbour's rows and files are unchanged; a delete outside a running deletion is refused |
 | DR-16 | What is left of a deleted business is exactly the list, with no text in it |
-| Screens | On a phone and a desktop: both requests, and taking each back; the card with the upcoming bookings; an empty and a wrong name; something that was opened after the page; a request that has started; offline, where nothing is sent later; staff see the date and no button; a stopped deletion and its reason |
+| Screens | On a phone and a desktop: both requests, and taking each back; the card with the upcoming bookings; an empty and a wrong name; something that was opened after the page; a request that has started; an answer that was lost, after which the next request is a new one; another owner who asks or takes back meanwhile; offline, where nothing is sent later; staff see the date and no button; a stopped deletion and its reason |
 
 ## Known limits
 

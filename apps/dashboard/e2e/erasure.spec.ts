@@ -1,13 +1,20 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { ZsApi } from "../src/lib/api";
 import {
-  actAs, btn, clickBtn, clickLnk, dlg, expectAlert, expectGone, expectInvalid, expectNoOverflow, h1, lnk, navTo, openAccountItem, openAccountMenu,
+  actAs, btn, clickBtn, clickLnk, dlg, expectAlert, expectGone, expectIdle, expectInvalid, expectNoOverflow, h1, lnk, navTo, openAccountItem, openAccountMenu,
   openPage, region, seriousAxe, shot, tid, writes,
 } from "./helpers";
 
 // data-retention.md DR-5, DR-9, DR-13, DR-14: both requests with their way back, from the screens an owner uses.
 const NAME = "Marguerite Okafor", BUSINESS = "Halden & Rowe Fine Jewelry", TITLE = "Delete this business";
 const customer = (page: Page) => tid(page, "customer-erasure"), business = (page: Page) => tid(page, "business-erasure");
+/** The browser says so too, because what a person presses offline must not wait there for the connection. */
+const signal = (page: Page, name: "offline" | "online") => page.evaluate((event) => {
+  window.__zsDemo!.setOffline(event === "offline"); window.dispatchEvent(new Event(event));
+}, name);
+/** Back in this tab after something else: it reads again. */
+const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+const OFFLINE = "You look offline. Check your connection and try again.";
 async function openCustomer(page: Page) {
   await page.goto("/customers");
   await clickLnk(page.getByRole("main"), NAME);
@@ -36,10 +43,12 @@ test("an owner asks for the deletion of a customer, and takes it back", async ({
 
   // Offline it fails at once: a request that waits for the connection could go out after the person changed their mind.
   await clickBtn(card, "Delete customer");
-  await page.evaluate(() => window.__zsDemo!.setOffline(true));
+  await signal(page, "offline");
   await clickBtn(dialog, "Delete customer");
-  await expectAlert(dialog, "You look offline. Check your connection and try again.");
-  await page.evaluate(() => window.__zsDemo!.setOffline(false));
+  await expectAlert(dialog, OFFLINE);
+  await signal(page, "online");
+  await expectIdle(page);
+  expect(await writes(page)).toEqual([]);
   await clickBtn(dialog, "Delete customer");
   await expect(customer(page)).toContainText(`${NAME} will be deleted on`);
   await expect(customer(page)).toBeFocused();
@@ -51,6 +60,12 @@ test("an owner asks for the deletion of a customer, and takes it back", async ({
   await expect(customer(page)).toContainText("will be deleted on");
   await expectGone(btn(page, "Keep customer"));
   await actAs(page, "owner");
+  await signal(page, "offline");
+  await clickBtn(customer(page), "Keep customer");
+  await expectAlert(customer(page), OFFLINE);
+  await signal(page, "online");
+  await expectIdle(page);
+  expect(await writes(page, "erasure.cancel")).toEqual([]);
   await clickBtn(customer(page), "Keep customer");
   await expect(customer(page)).toHaveText(`${NAME} stays. Nothing was deleted.`);
   await expect(customer(page)).toBeFocused();
@@ -71,6 +86,12 @@ test("an owner asks for the deletion of the business by its name, every page say
   await ask.click();
   await expectInvalid(name, /That is not the name of this business/, true);
   await name.fill(BUSINESS.toLowerCase());
+  await signal(page, "offline");
+  await name.press("Enter");
+  await expectAlert(page.getByRole("main"), OFFLINE);
+  await signal(page, "online");
+  await expectIdle(page);
+  expect((await writes(page, "business.erasure.request")).map((w) => w.outcome)).toEqual(["rejected"]);
   await name.press("Enter");
   await expect(business(page)).toContainText("This business and everything in it will be deleted on");
   await expect(business(page)).toBeFocused();
@@ -91,6 +112,8 @@ test("an owner asks for the deletion of the business by its name, every page say
   await clickBtn(business(page), "Keep this business");
   await expect(business(page)).toHaveText("This business stays. Nothing was deleted.");
   await expect(business(page)).toBeFocused();
+  await navTo(page, "Inbox");
+  await expectGone(business(page));
   await openAccountItem(page, TITLE);
   await expect(name).toHaveValue("");
 });
@@ -131,4 +154,54 @@ test("a deletion that has started cannot be taken back", async ({ page }) => {
   await clickBtn(customer(page), "Keep customer");
   await expect(customer(page)).toContainText(`${NAME} is being deleted now. This cannot be taken back.`);
   await expectGone(btn(page, "Keep customer"));
+  await expect(customer(page)).toBeFocused();
+});
+
+test("a request whose answer was lost can be taken back, and the next one is a new request", async ({ page }) => {
+  await openCustomer(page);
+  const card = region(page, "Delete customer"), dialog = dlg(page, `Delete ${NAME}?`);
+  for (const time of [1, 2]) {
+    await clickBtn(card, "Delete customer");
+    if (time === 1) await page.evaluate(() => window.__zsDemo!.loseNextResponse());
+    await clickBtn(dialog, "Delete customer");
+    await expect(customer(page)).toContainText(`${NAME} will be deleted on`);
+    await expect(customer(page)).toBeFocused();
+    await expectGone(dialog, card);
+    if (time === 1) await page.evaluate(() => window.__zsDemo!.loseNextResponse());
+    await clickBtn(customer(page), "Keep customer");
+    await expect(customer(page)).toHaveText(`${NAME} stays. Nothing was deleted.`);
+    await expect(customer(page)).toBeFocused();
+    // Nothing opens by itself.
+    await expect(btn(card, "Delete customer")).toBeVisible();
+    await expectGone(dialog);
+  }
+  expect((await writes(page)).map((w) => [w.operation, w.outcome]))
+    .toEqual([1, 2].flatMap(() => [["customer.erasure.request", "applied"], ["erasure.cancel", "applied"]]));
+});
+
+test("follows what another owner does meanwhile", async ({ page }) => {
+  await openCustomer(page);
+  const card = region(page, "Delete customer"), dialog = dlg(page, `Delete ${NAME}?`), id = page.url().split("/").at(-1)!;
+  const elsewhere = (what: "ask" | "keep") => page.evaluate(async ([contact, name]) => {
+    const api = window.__zsDemo as unknown as ZsApi, options = { idempotencyKey: crypto.randomUUID() };
+    if (name === "ask") await api.requestCustomerErasure(contact!, options);
+    else await api.cancelErasure((await api.getCustomerErasure(contact!))!.request!.id, options);
+  }, [id, what]);
+  // They ask while the question is open here.
+  await clickBtn(card, "Delete customer");
+  await elsewhere("ask"); await comeBack(page);
+  await expect(customer(page)).toContainText(`${NAME} will be deleted on`);
+  await expect(customer(page)).toBeFocused();
+  await expectGone(dialog, card);
+  // They took it back first, and this page did not know.
+  await elsewhere("keep");
+  await clickBtn(customer(page), "Keep customer");
+  await expect(customer(page)).toHaveText(`${NAME} stays. Nothing was deleted.`);
+  await expect(customer(page)).toBeFocused();
+  await expectGone(dialog);
+  // They ask once more and it runs. This page says nothing false about somebody who is gone.
+  await elsewhere("ask"); await comeBack(page);
+  await expect(customer(page)).toContainText(`${NAME} will be deleted on`);
+  await page.evaluate(() => window.__zsDemo!.switchErasures(false)); await comeBack(page);
+  await expectGone(customer(page), card);
 });
