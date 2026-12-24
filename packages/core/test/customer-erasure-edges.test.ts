@@ -82,21 +82,29 @@ describe("somebody else's records", () => {
     const provider = createFakeProvider({ clock: env.clk.clock }), w = makeDeliveryWorker({ ...env, clock: env.clk.clock } as never, provider, { settle: true });
     const mira = await contact("mira@example.test"), partner = await contact("partner2@halden.test");
     const id = await reply(partner, "Please write to mira@example.test");
+    await env.exec("UPDATE approvals SET summary='Tell the partner to write to mira@example.test' WHERE target_id=$1", [id]);
     const { trace } = await erase(mira);
     for (let i = 0; i < 12; i += 1) await w.runOnce();
     expect([(await row("inbox_replies", id))["status"], JSON.stringify(provider.calls).includes("Please write to mira@example.test")]).toEqual(["sent", true]);
     // By the second pass it has left, so its event gives up the words. The reply itself is the partner's.
     await erase(mira, trace);
     expect(await env.cnt("outbox", "payload::text LIKE '%mira@example.test%'", [])).toBe(0);
+    expect(await approvalsOf(id)).toMatchObject([{ status: "approved", summary: "[erased]" }]);
     expect((await row("inbox_replies", id))["body"]).toBe("Please write to mira@example.test");
   });
 
   it("keeps the business's own records when the customer is an owner who tests with the business's address", async () => {
-    const o = await outreach("prospect@example.test"), me = await contact(o.box), connect = uid();
-    await put("actions", { tenant_id: t, id: connect, actor_id: owner, action_type: "outreach.mailbox.connect", target: JSON.stringify({ type: "outreach_mailbox", id: uid() }), payload: JSON.stringify({ email: o.box }),
-      idempotency_key: uid(), result: "{}", created_at: at(0) });
-    await erase(me);
-    expect(await row("actions", connect)).toMatchObject({ payload: { email: o.box }, text_erased_at: null });
+    const o = await outreach("prospect@example.test"), me = await contact(o.box), private_ = await contact("boss@example.test");
+    // The mailbox and the calendar it says this about can be gone by now, and then only the kind of record tells.
+    const connect = async (type: string, email: string) => {
+      const id = uid();
+      await put("actions", { tenant_id: t, id, actor_id: owner, action_type: `${type}.connect`, target: JSON.stringify({ type, id: uid() }), payload: JSON.stringify({ email }), idempotency_key: uid(), result: "{}", created_at: at(0) });
+      return id;
+    };
+    const records = [await connect("outreach_mailbox", o.box), await connect("site_note", o.box), await connect("outreach_mailbox", "boss@example.test"), await connect("calendar_connection", "boss@example.test")];
+    const before = await Promise.all(records.map((id) => row("actions", id)));
+    await erase(me); await erase(private_);
+    expect(await Promise.all(records.map((id) => row("actions", id)))).toEqual(before);
     expect(await approvalsOf(o.campaign)).toMatchObject([{ status: "approved", summary: `Start, from ${o.box} to prospect@example.test` }]);
     // Nor does one prospect's deletion stop the campaign for the others.
     await erase(await contact("prospect@example.test"));
@@ -106,7 +114,12 @@ describe("somebody else's records", () => {
 
   it("leaves the same person alone when they are a new customer by the second pass (DR-11)", async () => {
     const first = await contact("back@example.test", "+15550130001"), { trace } = await erase(first), again = await contact("back@example.test", "+15550130001");
-    const sent = await reply(again, "Welcome back"), look = async () => [await row("crm_contacts", again), await row("inbox_replies", sent), await approvalsOf(sent),
+    const [item, mail, address] = [uid(), uid(), (await env.one("SELECT id FROM inbound_email_addresses WHERE tenant_id=$1", [t]))["id"]];
+    await env.exec("INSERT INTO intake_items (tenant_id,id,page_id,submitted_name,submitted_email,status,matched_contact_ids,created_at) SELECT tenant_id,$2,id,'Back','back@example.test','possible_match',$3,$4 FROM booking_pages WHERE tenant_id=$1 LIMIT 1",
+      [t, item, [again], at(0)]);
+    await put("inbound_emails", { tenant_id: t, id: mail, address_id: address, provider: "resend", provider_email_id: `em_${uid()}`, from_address: "back@example.test", sender_key: uid(), body_text: "Hello",
+      body_state: "full", status: "ready", kind: "message", review: "unmatched", match: "none", received_at: at(0), created_at: at(0), settled_at: at(0) });
+    const sent = await reply(again, "Welcome back"), look = async () => [await row("crm_contacts", again), await row("intake_items", item), await row("inbound_emails", mail), await row("inbox_replies", sent), await approvalsOf(sent),
       await env.rows("SELECT * FROM actions WHERE tenant_id=$1 AND payload::text LIKE '%back@example.test%'", [t]), await env.rows("SELECT * FROM outbox WHERE payload->>'body'='Welcome back'", [])];
     const before = await look();
     const { counts } = await erase(first, trace);
@@ -144,8 +157,8 @@ describe("what is still found", () => {
     await put("outreach_sends", lost.send({ status: "lost", settled_at: at(0) }));
     await env.exec("INSERT INTO intake_items (tenant_id,id,page_id,submitted_name,submitted_email,status,contact_id,created_at) SELECT tenant_id,$2,id,'Nola','nola.old@example.test','new_contact',$3,$4 FROM booking_pages WHERE tenant_id=$1 LIMIT 1",
       [t, uid(), c, at(0)]);
-    // The gate holds the customer and then the prospect (outreach.md), and writes the send last.
-    await between(async (tx) => { await tx.query("SELECT 1 FROM crm_contacts WHERE id=$1 FOR SHARE", [c]); await tx.query("SELECT 1 FROM outreach_prospects WHERE id=$1 FOR UPDATE", [o.prospect]); },
+    // The gate holds the prospect (outreach.md), and writes the send last.
+    await between((tx) => tx.query("SELECT 1 FROM outreach_prospects WHERE id=$1 FOR UPDATE", [o.prospect]),
       (tx) => tx.query(sql, Object.values(send)), () => erase(c));
     expect([await row("outreach_sends", send.id), await row("outreach_prospects", o.prospect)]).toMatchObject([{ recipient_address: NOBODY, subject: "[erased]", body: "[erased]" }, { email: NOBODY }]);
     expect(await env.rows("SELECT address, reason FROM suppressions WHERE tenant_id=$1 AND address LIKE 'nola%' ORDER BY address", [t]))
