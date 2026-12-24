@@ -42,6 +42,12 @@ beforeAll(async () => {
       if (problem) return res.writeHead(403, { "x-problem": problem }).end("<Error>SignatureDoesNotMatch</Error>");
       if (forceStatus) return res.writeHead(forceStatus).end(forceBody ?? "<Error/>");
       const key = decodeURIComponent(url.split("?")[0]!), cur = objects.get(key);
+      if (method === "GET" && key === "/sites-test") {
+        const q = new URL(url, "http://x").searchParams, all = [...objects.keys()].map((k) => k.slice("/sites-test/".length)).filter((k) => k.startsWith(q.get("prefix")!)).sort();
+        const page = all.slice(0, 2), esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/'/g, "&#39;").replace(/"/g, "&#x22;");
+        return res.writeHead(200).end(`<?xml version="1.0"?><ListBucketResult><Name>sites-test</Name><IsTruncated>${all.length > page.length}</IsTruncated>`
+          + page.map((k) => `<Contents><Key>${esc(k)}</Key><Size>1</Size></Contents>`).join("") + `<KeyCount>${page.length}</KeyCount></ListBucketResult>`);
+      }
       if (method === "GET" || method === "HEAD") {
         if (!cur) return res.writeHead(404).end();
         res.writeHead(200, { etag: cur.etag, "content-type": cur.contentType, "content-length": cur.body.byteLength });
@@ -141,5 +147,29 @@ describe("signS3Request & createR2SiteStore", () => {
     ] as const) expect(() => createR2SiteStore({ ...base, ...over }, deps)).toThrow(pat);
     expect(() => createR2SiteStore({ ...base, endpoint: "https://acct.r2.cloudflarestorage.com/" }, deps)).not.toThrow();
     await expect(r2.get("t/../other")).rejects.toThrow("key is not valid");
+  });
+});
+
+describe("list", () => {
+  it("gives the next objects under a prefix, as keys that the store takes back, and never another prefix", async () => {
+    const r2 = store({ keyPrefix: "staging/" }), odd = `t/a/documents/<&>'"ü.pdf`, put = (key: string, to = r2) => to.put(key, bytes("x"), { contentType: "text/plain" });
+    for (const key of ["t/a/blobs/1", "t/a/blobs/2", odd, "t/ab/blobs/1"]) await put(key);
+    await put("t/a/blobs/1", store());
+    seen.length = 0;
+    let gone: string[] = [];
+    for (let keys = await r2.list("t/a/"); keys.length > 0; keys = await r2.list("t/a/")) { gone = [...gone, ...keys]; for (const key of keys) await r2.delete(key); }
+    expect([gone, [...objects.keys()]]).toEqual([["t/a/blobs/1", "t/a/blobs/2", odd], ["/sites-test/staging/t/ab/blobs/1", "/sites-test/t/a/blobs/1"]]);
+    expect(seen[0]).toMatchObject({ method: "GET", url: "/sites-test?list-type=2&max-keys=500&prefix=staging%2Ft%2Fa%2F" });
+    for (const key of ["", "t/../"]) await expect(r2.list(key)).rejects.toThrow(/prefix is required|not valid/);
+  });
+  it("refuses an answer that is not a whole list, because an empty one ends a deletion", async () => {
+    const list = (o: { count?: number; more?: boolean; keys?: string[]; end?: string }) => `<ListBucketResult><KeyCount>${o.count ?? o.keys?.length ?? 0}</KeyCount><IsTruncated>${o.more ?? false}</IsTruncated>`
+      + (o.keys ?? []).map((k) => `<Contents><Key>${k}</Key></Contents>`).join("") + (o.end ?? "</ListBucketResult>");
+    forceStatus = 200; forceBody = list({}); expect(await store().list("t/a/")).toEqual([]);
+    for (const body of ["", "<html>Down for maintenance</html>", list({ count: 3 }), list({ more: true }), list({ end: "" }), list({ keys: ["t/a/1"], count: 2 })]) {
+      forceBody = body; expect((await rej(store().list("t/a/"))).message).toBe("R2 list answered without a list");
+    }
+    forceBody = list({ keys: ["t/a/1", "t/b/1"] }); expect((await rej(store().list("t/a/"))).message).toBe("R2 list answered with another prefix");
+    forceStatus = 403; expect((await rej(store().list("t/a/"))).message).toBe("R2 list failed with status 403");
   });
 });

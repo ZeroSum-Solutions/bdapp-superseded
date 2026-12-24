@@ -1,5 +1,5 @@
 import { createHash, createHmac } from "node:crypto";
-import type { SiteObjectStore } from "@zs/contracts";
+import type { SiteObjectLister, SiteObjectStore } from "@zs/contracts";
 
 export interface R2SiteStoreConfig {
   readonly endpoint: string; readonly bucket: string; readonly accessKeyId: string; readonly secretAccessKey: string;
@@ -18,6 +18,9 @@ export const amzDate = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace
 const sha256Hex = (d: string | Uint8Array) => createHash("sha256").update(d).digest("hex");
 const hmac = (k: string | Buffer, d: string) => createHmac("sha256", k).update(d).digest();
 const enc = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+const XML: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const unxml = (s: string) => s.replace(/&(?:(amp|lt|gt|quot|apos)|#(\d+)|#x([0-9a-f]+));/gi, (_, name?: string, dec?: string, hex?: string) =>
+  name ? XML[name.toLowerCase()]! : String.fromCodePoint(dec ? Number(dec) : parseInt(hex!, 16)));
 const miss = async (res: Response): Promise<null> => { await res.body?.cancel().catch(() => undefined); return null; };
 
 export function signS3Request(input: S3SignInput): S3SignedRequest {
@@ -35,7 +38,7 @@ export function signS3Request(input: S3SignInput): S3SignedRequest {
   return { headers, canonicalRequest, signature };
 }
 
-export function createR2SiteStore(config: R2SiteStoreConfig, deps: R2SiteStoreDeps): SiteObjectStore {
+export function createR2SiteStore(config: R2SiteStoreConfig, deps: R2SiteStoreDeps): SiteObjectStore & SiteObjectLister {
   let origin: URL;
   try { origin = new URL(config.endpoint); } catch { throw new Error("R2 endpoint is not a URL"); }
   const loopback = origin.hostname === "127.0.0.1" || origin.hostname === "localhost";
@@ -46,17 +49,23 @@ export function createR2SiteStore(config: R2SiteStoreConfig, deps: R2SiteStoreDe
   failIf(!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(config.bucket), "R2 bucket name is not valid");
   failIf(!config.accessKeyId || !config.secretAccessKey, "R2 credentials are missing");
   const region = config.region ?? "auto", prefix = config.keyPrefix ?? "", timeoutMs = config.timeoutMs ?? 10_000;
-  async function send(op: string, method: string, key: string, body?: Uint8Array, headers?: Record<string, string>) {
-    const full = prefix + key, segs = full.split("/");
-    failIf(!full || segs.some((s) => s === "." || s === ".."), `R2 ${op}: key is not valid`);
-    const path = `/${config.bucket}/${segs.map(enc).join("/")}`;
+  const fullKey = (op: string, key: string) => {
+    const full = prefix + key;
+    failIf(!full || full.split("/").some((s) => s === "." || s === ".."), `R2 ${op}: key is not valid`);
+    return full;
+  };
+  const send = async (op: string, method: string, key: string, body?: Uint8Array, headers?: Record<string, string>) =>
+    request(op, method, `/${config.bucket}/${fullKey(op, key).split("/").map(enc).join("/")}`, { body, headers });
+  async function request(op: string, method: string, path: string, { body, headers, query }: {
+    readonly body?: Uint8Array | undefined; readonly headers?: Record<string, string> | undefined; readonly query?: string;
+  }) {
     const { headers: signed } = signS3Request({
-      method, host: origin.host, path, ...(headers ? { headers } : {}),
+      method, host: origin.host, path, ...(query ? { query } : {}), ...(headers ? { headers } : {}),
       payloadHash: body ? sha256Hex(body) : EMPTY_PAYLOAD_SHA256,
       date: deps.clock.now(), region, accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey,
     });
     try {
-      return await deps.fetch(`${origin.origin}${path}`, {
+      return await deps.fetch(`${origin.origin}${path}${query ? `?${query}` : ""}`, {
         method, headers: signed, ...(body ? { body: body as Uint8Array<ArrayBuffer> } : {}), signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
@@ -104,6 +113,17 @@ export function createR2SiteStore(config: R2SiteStoreConfig, deps: R2SiteStoreDe
       }
       if (res.status !== 200 && res.status !== 204) return fail("delete", res);
       await miss(res);
+    },
+    async list(under) {
+      failIf(!under, "R2 list: a prefix is required");
+      const res = await request("list", "GET", `/${config.bucket}`, { query: `list-type=2&max-keys=500&prefix=${enc(fullKey("list", under))}` });
+      if (res.status !== 200) return fail("list", res);
+      const xml = await res.text(), keys = [...xml.matchAll(/<Key>([^<]*)<\/Key>/g)].map((m) => unxml(m[1]!));
+      // "No objects" ends a deletion, so an answer that is not a whole list must never look like one.
+      failIf(!xml.includes("</ListBucketResult>") || xml.match(/<KeyCount>(\d+)<\/KeyCount>/)?.[1] !== String(keys.length)
+        || (keys.length === 0 && !xml.includes("<IsTruncated>false</IsTruncated>")), "R2 list answered without a list");
+      failIf(keys.some((key) => !key.startsWith(prefix + under)), "R2 list answered with another prefix");
+      return keys.map((key) => key.slice(prefix.length));
     },
   };
 }
