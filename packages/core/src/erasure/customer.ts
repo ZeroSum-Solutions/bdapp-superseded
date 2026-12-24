@@ -34,7 +34,8 @@ async function addressesOf(tx: Transaction, t: string, c: string, known: Custome
       UNION SELECT lower(from_address), NULL FROM inbound_emails WHERE tenant_id=$1 AND contact_id=$2
       UNION SELECT NULL, caller_e164 FROM voicemails WHERE tenant_id=$1 AND contact_id=$2
       UNION SELECT NULL, caller_e164 FROM voice_textback_consents WHERE tenant_id=$1 AND contact_id=$2`, [t, c]);
-  const emails = uniq(older.map((r) => r.email)), phones = uniq(older.map((r) => r.phone));
+  // By the second pass, one of theirs can be a new customer's: the same person, back again (DR-11).
+  const emails = uniq([...known.emails, ...older.map((r) => r.email)]), phones = uniq([...known.phones, ...older.map((r) => r.phone)]);
   const others = new Set((await qAll<{ a: string }>(tx,
     `SELECT a FROM unnest($3::text[]) a WHERE EXISTS (SELECT 1 FROM crm_contacts o WHERE o.tenant_id=$1 AND o.id<>$2 AND (o.normalized_email=a OR o.e164_phone=a))
        OR EXISTS (SELECT 1 FROM tenant_members m WHERE m.tenant_id=$1 AND lower(m.email)=a)
@@ -42,9 +43,8 @@ async function addressesOf(tx: Transaction, t: string, c: string, known: Custome
        OR EXISTS (SELECT 1 FROM sms_numbers s WHERE s.tenant_id=$1 AND s.phone_number=a) OR EXISTS (SELECT 1 FROM voice_numbers v WHERE v.tenant_id=$1 AND a IN (v.phone_number,v.forward_to_e164))
        OR EXISTS (SELECT 1 FROM business_profiles p WHERE p.tenant_id=$1 AND p.phone_e164=a)`,
     [t, c, [...emails, ...phones]])).map((r) => r.a));
-  const mine = (today: string | null | undefined, list: readonly string[], kept: readonly string[]) =>
-    real(uniq([today, ...kept, ...list.filter((a) => !others.has(a))]));
-  return { emails: mine(own?.email, emails, known.emails), phones: mine(own?.phone, phones, known.phones) };
+  const mine = (today: string | null | undefined, list: readonly string[]) => real(uniq([today, ...list.filter((a) => !others.has(a))]));
+  return { emails: mine(own?.email, emails), phones: mine(own?.phone, phones) };
 }
 
 /** One pass over one customer. A second pass finds only what was committed during the first, so its counts add up with the first's. */

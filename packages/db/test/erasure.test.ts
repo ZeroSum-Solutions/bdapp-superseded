@@ -82,7 +82,19 @@ it("lets the API's login only take a waiting request back, and keeps a closed on
   await expectCode(t.s.exec(`UPDATE erasure_requests SET status='finished', finished_at=now()${W}`, [tid, id]), "23514", "erasure_requests_guard");
   await t.s.exec(`UPDATE erasure_requests SET status='erasing'${W}`, [tid, id]);
   await expectCode(t.a.exec(cancel, [tid, id]), "23514", "erasure_requests_guard");
-  await t.s.exec(`UPDATE erasure_requests SET status='finished', finished_at=now()${W}`, [tid, id]);
+  // DR-11, DR-19: one pass is not enough, the second waits 15 minutes, and the addresses are there between the two and at no other time.
+  const set = (sql: string, ...p: unknown[]) => t.s.exec(`UPDATE erasure_requests SET ${sql}${W}`, [tid, id, ...p]), LATER = "2026-12-24T09:15:00.000Z";
+  const refused = (name: string, sql: string, ...p: unknown[]) => expectCode(set(sql, ...p), "23514", `erasure_requests_${name}`, sql);
+  await refused("both_passes", "status='finished', finished_at=now()");
+  await refused("addresses", "addresses='{}'"); await refused("addresses", "first_pass_at=$3", AT);
+  await set("first_pass_at=$3, addresses='{}', counts='{}'", AT);
+  await refused("addresses", "last_pass_at=$3", LATER);
+  await refused("last_pass", "last_pass_at=$3, addresses=NULL", "2026-12-24T09:14:59.999Z");
+  for (const column of ["addresses", "first_pass_at", "attempts", "*"]) await expectCode(t.a.exec(`SELECT ${column} FROM erasure_requests`), "42501", undefined, column);
+  await expectCode(t.a.exec(`UPDATE erasure_requests SET counts='{}'${W}`, [tid, id]), "42501");
+  await set("last_pass_at=$3, addresses=NULL", LATER);
+  expect(await t.a.rows("SELECT status, counts FROM erasure_requests WHERE id=$1", [id])).toEqual([{ status: "erasing", counts: {} }]);
+  await set("status='finished', finished_at=now()");
   const taken = await add();
   await t.a.exec(cancel, [tid, taken]);
   for (const closed of [id, taken]) {

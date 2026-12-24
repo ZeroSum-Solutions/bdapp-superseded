@@ -1,10 +1,11 @@
-// data-retention.md DR-5, DR-6, DR-13, DR-14: an owner asks for a deletion, or takes it back. Nothing is erased here.
+// data-retention.md DR-5, DR-6, DR-12 to DR-14: an owner asks for a deletion, or takes it back, and the worker writes its receipt. Nothing is erased here.
 import * as C from "@zs/contracts";
 import type { Transaction } from "@zs/db";
 import type { ActionHandler } from "../actions/dispatch.js";
 import { qFirst, qHit } from "../common.js";
 import { actionHandler, clockInstant, countRows, iso, lockKey, notErased, tenantVisible } from "../crm/rows.js";
 import { requireMember } from "../members/access.js";
+import { erasureActorId, type ErasureCounts } from "./customer.js";
 
 const HOUR_MS = 3_600_000, OPEN = "status IN ('waiting','erasing')";
 const COLS = "id, scope, contact_id, status, requested_at, due_at";
@@ -88,5 +89,14 @@ export const erasureHandlers: Readonly<Record<string, ActionHandler>> = Object.f
       WHERE tenant_id=$1 AND id=$2 AND status='waiting' RETURNING ${COLS}`, [t, id, actorId, clockInstant(now)]);
     if (!row) throw new C.Conflict("The deletion has started or is closed", { reason: "erasure_closed" });
     return { result: { changed: true, request: view(row) } };
+  }),
+  [C.CUSTOMER_ERASURE_FINISH_ACTION]: actionHandler(target("contact", (tx, t) =>
+    qHit(tx, "SELECT 1 FROM crm_contacts WHERE tenant_id=$1 AND id=$2 AND erased_at IS NOT NULL", [t.tenantId, t.id])), C.finishCustomerErasureCommandSchema,
+  async ({ tx, binding: { tenantId: t, actorId, target: { id } }, payload: { requestId } }) => {
+    if (actorId !== erasureActorId(t)) throw new C.TenantDenied();
+    const done = await qFirst<{ counts: ErasureCounts }>(tx, `SELECT counts FROM erasure_requests
+      WHERE tenant_id=$1 AND id=$2 AND contact_id=$3 AND status='erasing' AND last_pass_at IS NOT NULL`, [t, requestId, id]);
+    if (!done) throw new C.Conflict("The deletion is not done");
+    return { result: { outcome: "completed", counts: done.counts } };
   }),
 });

@@ -14,7 +14,7 @@ const SYSTEM_ID_PARTS: ReadonlyArray<readonly [C.SystemActor, string]> = [
   ["public_intake", "public-intake"], ["unsubscribe", "public-unsubscribe"], ["inbound_sms", "inbound-sms"],
   ["sms_status", "sms-status"], ["email_feedback", "email-feedback"], ["voice", "twilio-voice"],
   ["enrichment", "enrichment"], ["outreach", "outreach"], ["transcription", "transcription-worker"],
-  ["document_intake", "document-intake-worker"], ["images", "image-worker"],
+  ["document_intake", "document-intake-worker"], ["images", "image-worker"], ["erasure", "erasure"],
 ];
 type ServiceActor = Exclude<C.ActionActor, { kind: "person" }>;
 export async function serviceActors(tx: Transaction, tenantId: string): Promise<Map<string, ServiceActor>> {

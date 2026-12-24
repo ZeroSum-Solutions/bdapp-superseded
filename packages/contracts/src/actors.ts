@@ -7,7 +7,7 @@ import { idSchema, obj } from "./primitives.js";
 /** Who did or asked for something: a team member, an agent kind, a seat or a named service principal. */
 export const SYSTEM_ACTORS = [
   "public_intake", "unsubscribe", "inbound_sms", "sms_status", "email_feedback", "voice",
-  "enrichment", "outreach", "transcription", "document_intake", "images", "automation",
+  "enrichment", "outreach", "transcription", "document_intake", "images", "automation", "erasure",
 ] as const;
 export const systemActorSchema = z.enum(SYSTEM_ACTORS);
 export type SystemActor = z.infer<typeof systemActorSchema>;

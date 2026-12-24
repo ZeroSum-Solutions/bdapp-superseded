@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { actionOutSchema, cmdSchema, cpText, emptyObjectSchema, idSchema, instantSchema, nonnegInt, obj, tenantCmdSchema } from "./primitives.js";
 
-/** Deletion of one customer or of the whole business (data-retention.md DR-5, DR-6, DR-13, DR-14). */
+/** Deletion of one customer or of the whole business (data-retention.md DR-5, DR-6, DR-12 to DR-14). */
 export const CUSTOMER_ERASURE_REQUEST_ACTION = "customer.erasure.request";
 export const BUSINESS_ERASURE_REQUEST_ACTION = "business.erasure.request";
 export const ERASURE_CANCEL_ACTION = "erasure.cancel";
 export const ERASURE_TARGET = "erasure_request";
+/** DR-12: the worker's own receipt, on the same contact. No member, token or approval can run it. */
+export const CUSTOMER_ERASURE_FINISH_ACTION = "customer.erasure.finish";
 /** DR-5, DR-13: how long an owner can take it back. */
 export const CUSTOMER_ERASURE_WAIT_HOURS = 24;
 export const BUSINESS_ERASURE_WAIT_HOURS = 7 * 24;
@@ -27,6 +29,9 @@ export const requestCustomerErasureCommandSchema = cmdSchema(CUSTOMER_ERASURE_RE
 export const businessErasureInputSchema = obj({ businessName: cpText(200) });
 export const requestBusinessErasureCommandSchema = tenantCmdSchema(BUSINESS_ERASURE_REQUEST_ACTION, "tenant", businessErasureInputSchema);
 export const cancelErasureCommandSchema = cmdSchema(ERASURE_CANCEL_ACTION, ERASURE_TARGET, emptyObjectSchema);
+export const finishCustomerErasureCommandSchema = cmdSchema(CUSTOMER_ERASURE_FINISH_ACTION, "contact", obj({ requestId: idSchema }));
+/** How many of each kind of record, and nothing else. */
+export const erasureFinishedSchema = actionOutSchema(obj({ outcome: z.literal("completed"), counts: z.record(z.string(), nonnegInt) }));
 /** `changed` is false when an open request was already there. */
 export const erasureOutputSchema = actionOutSchema(obj({ changed: z.boolean(), request: erasureRequestSchema }));
 export type ErasureOutput = z.infer<typeof erasureOutputSchema>;

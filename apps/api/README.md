@@ -1029,7 +1029,7 @@ against the pinned Supabase Root 2021 CA.
    | Project | Build command | Output |
    |---|---|---|
    | API (`prj_rQtMc5wZyNnH6MnVmFvfRwFepawQ`) | `pnpm build:vercel` | One Node 24 function from `src/vercel.ts` for every path. No cron functions, no crons. **The build fails while any `*_CRON_SCHEDULE` is set**, so a deploy cannot drop a live cron unnoticed. |
-   | Workers (`prj_9lJeWdmlzOJ8WMx99PaCU7l8UGdl`) | `pnpm build:vercel:worker` | Twenty-seven functions, `/cron/delivery`, `/cron/billing`, `/cron/calendar`, `/cron/activepieces`, `/cron/followup`, `/cron/connections`, `/cron/outreach`, `/cron/intake-sweep`, `/cron/approval-alerts`, the five `/internal/connections/<operation>` routes, the ten `/internal/shopify/<operation>` routes with `/webhooks/shopify`, and the two `/internal/sign-up/<operation>` routes, each reached only by its exact path (anchored routes, `^/cron/<name>$`), and the `crons` from the `*_CRON_SCHEDULE` build variables. No API app: any other path matches no route and is a 404. |
+   | Workers (`prj_9lJeWdmlzOJ8WMx99PaCU7l8UGdl`) | `pnpm build:vercel:worker` | Twenty-eight functions, `/cron/delivery`, `/cron/billing`, `/cron/calendar`, `/cron/activepieces`, `/cron/followup`, `/cron/connections`, `/cron/outreach`, `/cron/intake-sweep`, `/cron/approval-alerts`, `/cron/erasure`, the five `/internal/connections/<operation>` routes, the ten `/internal/shopify/<operation>` routes with `/webhooks/shopify`, and the two `/internal/sign-up/<operation>` routes, each reached only by its exact path (anchored routes, `^/cron/<name>$`), and the `crons` from the `*_CRON_SCHEDULE` build variables. No API app: any other path matches no route and is a 404. |
 
    `build-vercel.mjs <api|worker> [dir]` cleans only its default `.vercel/output`; a directory
    given as `dir` must not exist or be empty, or the script stops before writing anything.
@@ -1083,6 +1083,7 @@ against the pinned Supabase Root 2021 CA.
    | `ERASURES` (no secret) | yes (off: the routes are 404) | no |
    | `WEB_PUSH_PUBLIC_KEY` (no secret) | yes (lets owners turn alerts on) | yes (the same value) |
    | `APPROVAL_ALERTS_WORKER`, `APPROVAL_ALERTS_DATABASE_URL`, `APPROVAL_ALERTS_SERVICE_DATABASE_URL`, `APPROVAL_ALERTS_RUN_BUDGET_MS`, `WEB_PUSH_PRIVATE_KEY`, `WEB_PUSH_CONTACT` | **no** | yes |
+   | `ERASURE_WORKER`, `ERASURE_DATABASE_URL`, `ERASURE_SERVICE_DATABASE_URL`, `ERASURE_RUN_BUDGET_MS` | **no** | yes |
    | `OUTREACH_TENANTS` (the tenant allowlist, comma-separated tenant UUIDs; no secret) | yes (turns `/v1/outreach` on) | yes |
    | `ENRICHMENT_WORKER`, `ENRICHMENT_DATABASE_URL`, `ENRICHMENT_WORKER_ID`, `ENRICHMENT_CLAIM_LIMIT`, `ENRICHMENT_MAX_ATTEMPTS`, `ENRICHMENT_PROVIDER_TIMEOUT_MS`, `ENRICHMENT_INTERVAL_MS`, `TREG_TOKEN`, `TREG_BASE_URL` | **no** | no (the Mac's enrichment worker) |
    | `IMAGE_WORKER`, `IMAGE_DATABASE_URL`, `IMAGE_SERVICE_DATABASE_URL`, `IMAGE_INTERVAL_MS` | **no** | no (the Mac's image worker) |
@@ -1093,11 +1094,12 @@ against the pinned Supabase Root 2021 CA.
    | `CONNECTIONS_ENV`, `CONNECTIONS_INTERNAL_SECRET`, `CONNECTIONS_INTERNAL_PREVIOUS_SECRET` (the signing secrets and environment; the same values in both projects) | yes (the API signs with them) | yes |
    | `ORDER_REPLIES` (the switch of order replies; no secret; the same value in both projects) | yes (off: the route is 404) | yes |
    | `CONNECTIONS_WORKER_URL`, `CONNECTIONS_STATE_SECRET`, `CONNECTIONS_STATE_PREVIOUS_SECRET`, `CONNECTIONS_RETURN_URL`, `CONNECTIONS_EMBEDDED_ADDRESS_SECRET` (the API side only; the last one also on the dashboard project) | yes | no |
-   | `DELIVERY_CRON_SCHEDULE`, `BILLING_CRON_SCHEDULE`, `CALENDAR_CRON_SCHEDULE`, `ACTIVEPIECES_CRON_SCHEDULE`, `FOLLOWUP_CRON_SCHEDULE`, `CONNECTIONS_CRON_SCHEDULE`, `OUTREACH_CRON_SCHEDULE`, `INTAKE_SWEEP_CRON_SCHEDULE`, `APPROVAL_ALERTS_CRON_SCHEDULE` (build time) | **no** (the API build fails if one is set) | yes (production deployment only) |
+   | `DELIVERY_CRON_SCHEDULE`, `BILLING_CRON_SCHEDULE`, `CALENDAR_CRON_SCHEDULE`, `ACTIVEPIECES_CRON_SCHEDULE`, `FOLLOWUP_CRON_SCHEDULE`, `CONNECTIONS_CRON_SCHEDULE`, `OUTREACH_CRON_SCHEDULE`, `INTAKE_SWEEP_CRON_SCHEDULE`, `APPROVAL_ALERTS_CRON_SCHEDULE`, `ERASURE_CRON_SCHEDULE` (build time) | **no** (the API build fails if one is set) | yes (production deployment only) |
 
    Apply `20261225090000_erasure_requests.sql` before the workers and the API that come with it, whether
    `ERASURES` is on or not: both read `actions.text_erased_at` on every write. The same holds for
    `20261225100000_customer_erasure.sql`: contacts and the Inbox read `crm_contacts.erased_at`.
+   `20261225110000_erasure_worker.sql` comes before `ERASURE_WORKER=on`.
 
    For approval alerts, apply `20261224110000_approval_alerts.sql` first, deploy the new API to every
    instance, then set `WEB_PUSH_PUBLIC_KEY`. Without the migration, the new API cannot change an owner
@@ -1555,6 +1557,29 @@ node -e 'const c=require("node:crypto"),d=c.generateKeyPairSync("ec",{namedCurve
 3. Check: `curl -H "Authorization: Bearer $CRON_SECRET" https://<workers host>/cron/approval-alerts` answers `{ "ran": true, ... }`.
 
 To stop, set `APPROVAL_ALERTS_WORKER=off` and redeploy the workers project. Approvals wait in the queue as before.
+
+## Deletions (`GET /cron/erasure`)
+
+Deletes a customer once the 24 hours in which an owner can take it back are over (docs/requirements/data-retention.md, DR-11, DR-12).
+**It does nothing by default**: no owner can ask until the API has `ERASURES=on`, there is no schedule unless the build sets
+`ERASURE_CRON_SCHEDULE`, and the function runs only with `ERASURE_WORKER=on`. A request to delete a whole business still waits: the worker
+for that is the next step, so keep `ERASURES` off in production until it is there.
+
+Each customer takes two passes, at least 15 minutes apart, and then one receipt in the action log. The call answers
+`{ ran: true, firstPasses, finished, errors, budgetSpent }`. A step that fails is tried again after 2 minutes, then 4, up to about an hour, for as long as it
+takes, and nothing of it is half done. A call in which every step failed raises a cron alert. Two overlapping calls never take the same
+request. The log names the business, the request, the step and an error code, never the customer.
+
+| Variable | Meaning |
+|---|---|
+| `ERASURE_WORKER` | Kill switch. `on` runs; `off` or unset runs nothing. |
+| `CRON_SECRET` | The same bearer as `/cron/delivery`. Unset, the route is 404. |
+| `ERASURE_DATABASE_URL` | The runtime LOGIN role (unprivileged). It writes the receipt under RLS, so a privileged login is refused at start. |
+| `ERASURE_SERVICE_DATABASE_URL` | A login that may `SET ROLE service_role`. It erases the rows and writes the cron alerts. Non-loopback hosts need `DATABASE_CA_CERT` and no query string on either URL. |
+| `ERASURE_RUN_BUDGET_MS` | Optional: no step starts after this many milliseconds of one call, 1000 to 15000, default 10000. |
+| `ERASURE_CRON_SCHEDULE` | Build time only, workers project. Adds the Vercel cron, for example `*/5 * * * *`. Unset, there is no cron. |
+
+To stop, set `ERASURE_WORKER=off` and redeploy the workers project. A deletion that has begun stays as it is, and goes on when the worker is back.
 
 ## Activepieces (`/v1/integrations/activepieces`, `/integrations/activepieces/v1`, `/cron/activepieces`)
 

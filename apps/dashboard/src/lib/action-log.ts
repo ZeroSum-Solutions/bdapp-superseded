@@ -13,6 +13,7 @@ const SYSTEM_NAMES: Record<SystemActor, string> = {
   sms_status: "Text delivery update", email_feedback: "Email delivery update", voice: "Your phone line",
   enrichment: "Company lookup", outreach: "Outreach", transcription: "Transcription",
   document_intake: "Document reader", images: "Image worker", automation: "An automation",
+  erasure: "Customer deletion",
 };
 type Tone = "success" | "warn" | "neutral" | "danger";
 const APPROVAL_LABEL: Record<NonNullable<ActionLogEntry["approval"]>["status"], { label: string; tone: Tone }> = {

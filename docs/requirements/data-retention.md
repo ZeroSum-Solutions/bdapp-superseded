@@ -1,11 +1,12 @@
 # Data retention and deletion
 
-Status: revision 3 (2026-12-24, ZSB-31, backlog B14). Built: the receipt guard (DR-2), asking for a deletion and
+Status: revision 4 (2026-12-24, ZSB-31, backlog B14). Built: the receipt guard (DR-2), asking for a deletion and
 taking it back (DR-5, DR-6, DR-13, the request side of DR-14) and `ERASURES` (DR-20), and what a row of DR-17 calls
-"built". The eraser of one customer is built and tested (DR-3, DR-4, DR-7 to DR-10, DR-18), but nothing runs it until its
-worker comes, so `ERASURES` stays off. Revision 2 says how the typed name is compared (DR-13) and that
+"built". One customer can be deleted: the eraser (DR-3, DR-4, DR-7 to DR-10, DR-18) and the worker that runs it (DR-11, DR-12,
+DR-19). The worker leaves a request for the whole business alone until slice 5, so `ERASURES` stays off. Revision 2 says how the typed name is compared (DR-13) and that
 the columns only the worker uses come with the worker. Revision 3 says which open proposals end and where a deleted
-customer still shows a name (DR-8), adds rejected requests (DR-7), and splits the eraser from its worker (Slices). Code follows this file; a change to a numbered rule needs a new
+customer still shows a name (DR-8), adds rejected requests (DR-7), and splits the eraser from its worker (Slices). Revision 4
+replaces the lease by a claim that counts, has the second pass clear the addresses, and says who is a new customer between the passes (DR-11). Code follows this file; a change to a numbered rule needs a new
 revision of this file first.
 
 Scope: what personal data the hub stores and for how long; how an owner deletes one customer, or the whole
@@ -136,17 +137,28 @@ many there are, because after the deletion nobody can tell the customer.
 - **proof of consent to a text-back** (`voice_textback_consents`): the number, the words the caller heard
   and the time. It is the answer to a later complaint about a text.
 
-**DR-11. Two passes.** The worker claims a due request with a lease and erases in one transaction, in the
-lock order of C-34: approval, event, delivery, reply. A model draft, a call or a delivery that was being
-saved at that moment can commit just after it. So the pass runs again, at least 15 minutes after the first,
-for every row but the contact's own. Only then is the request finished. For the second pass the request row
-keeps the collected addresses, and the transaction that finishes it clears them. Both passes can be repeated
-after a crash. Someone who writes to the business after the first pass is a new customer.
+**DR-11. Two passes.** The worker claims a due request, and from then on nobody can take it back. It erases in
+one transaction, in the lock order of C-34: approval, event, delivery, reply. A model draft, a call or a
+delivery that was being saved at that moment can commit just after it. So the pass runs again, at least 15
+minutes after the first, for every row but the contact's own. For the second pass the request row keeps the
+collected addresses, and the transaction of that pass clears them. The database holds both rules: a request
+of a customer is not finished without two passes, 15 minutes apart, and has addresses only between them.
 
-**DR-12. The receipt of a deletion.** With the last pass the worker runs `customer.erasure.finish` as the
+A claim counts up on the request and sets the time of the next try: 2 minutes later, then 4, up to about an
+hour, for as long as it takes. So a crash needs no clean-up, one bad request holds up no other, and a run that
+is slower than that finds that the request is no longer its own. Each pass is stored together with its counts, or
+not at all.
+
+Someone who writes to the business after the first pass, and is a contact again by the second, is a new
+customer: an address that by then belongs to another contact is left alone. An email or a call in those 15 minutes
+that no contact is linked to still goes.
+
+**DR-12. The receipt of a deletion.** After the last pass the worker runs `customer.erasure.finish` as the
 system actor `erasure`, through the one action path, on the same contact. The result holds the outcome
-`completed` and one count per kind of record, and nothing else. The log then reads: an owner asked, the
-system finished.
+`completed` and one count per kind of record over both passes, and nothing else. The log then reads: an owner
+asked, the system finished. No member, token, agent or approval can run it, and it is refused until the last
+pass is done. Its key comes from the request, so a worker that stops between the receipt and the end of the request
+gets the same receipt back.
 
 ### Deleting the business
 
@@ -339,11 +351,12 @@ that only the worker uses come with the worker.
   (`20261225100000_customer_erasure.sql`). `webhook_deliveries` gets the final reason `customer_erased`.
 - `erasure_requests`: `tenant_id`, `id`, `scope` (`customer` or `business`), `contact_id` (set exactly for a
   customer), `status` (`waiting`, `erasing`, `finished`, `cancelled`, `stopped`), `requested_by`,
-  `requested_at`, `due_at`, `cancelled_by`, `cancelled_at`, `first_pass_at`, `finished_at`, `stop_reason`,
-  `counts`, `addresses` and `user_ids` (DR-11, DR-15; null again once finished, and not readable by the
-  API's login), and the lease columns of the other workers. At most one open request per contact and one per
+  `requested_at`, `due_at`, `cancelled_by`, `cancelled_at`, `first_pass_at`, `last_pass_at`, `finished_at`,
+  `counts`, `addresses` (DR-11), `attempts` and `next_attempt_at` (`20261225110000_erasure_worker.sql`). Slice 5
+  adds `stop_reason` and `user_ids` (DR-14, DR-15). At most one open request per contact and one per
   business. Forced RLS. The API's login can read its tenant's rows, insert a waiting one and cancel a
-  waiting one. It can do nothing else.
+  waiting one. It can do nothing else, and it reads by column: not the addresses, nor a column that comes
+  later.
 
 ## Slices
 
