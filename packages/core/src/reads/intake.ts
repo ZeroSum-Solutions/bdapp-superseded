@@ -19,7 +19,8 @@ interface IntakeConsentRow {
   purpose: string; disclosure_version: string; disclosure_text: string; source: string; recorded_at: Date;
 }
 const ITEM_SELECT = `SELECT i.id, i.tenant_id, i.status, i.channel, i.page_id, i.submitted_name, i.submitted_email,
-    i.submitted_phone, i.notes, i.matched_contact_ids::text[] AS matched_contact_ids, i.contact_id,
+    i.submitted_phone, i.notes, ARRAY(SELECT m::text FROM unnest(i.matched_contact_ids) WITH ORDINALITY x(m, n) WHERE NOT EXISTS (
+      SELECT 1 FROM crm_contacts g WHERE g.tenant_id=i.tenant_id AND g.id=m AND g.erased_at IS NOT NULL) ORDER BY n) AS matched_contact_ids, i.contact_id,
     i.reviewed_at, i.created_at, b.id AS booking_id, b.resource_id AS booking_resource_id,
     b.starts_at AS booking_starts_at, b.ends_at AS booking_ends_at
   FROM intake_items i LEFT JOIN bookings b ON b.tenant_id = i.tenant_id AND b.intake_item_id = i.id AND b.status = 'confirmed'`;

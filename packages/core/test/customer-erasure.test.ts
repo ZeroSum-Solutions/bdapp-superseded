@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ActionLogEntry } from "@zs/contracts";
 import { blankText } from "../src/erasure/blank.js";
-import { eraseCustomer, erasureActorId } from "../src/erasure/customer.js";
+import { eraseCustomer, erasureActorId, type CustomerTrace } from "../src/erasure/customer.js";
 import { createErasureSession } from "../src/erasure/session.js";
 import { CUSTOMER_FATE } from "../src/erasure/tables.js";
 import { DAY, HOUR, expectErr, holdWork, openTwoTenant, uid, waitForLock } from "./edge-helpers.js";
@@ -58,13 +58,10 @@ async function person(t = env.a) {
   await put("booking_contacts", { tenant_id: t, booking_id: byPhone, contact_id: c, linked_by: me });
 
   // The words that people and agents wrote, through the real path, so the working copies, events and approvals hold them too.
-  const { result: { id: deal } } = await s(t).createDeal({ contactId: c, title: `${tag} kitchen` } as never, uid()).catch(async () => {
-    const [pipeline, stage] = [uid(), uid()], id = uid();
-    await put("crm_pipelines", { tenant_id: t, id: pipeline, name: "Sales" }).catch(() => undefined);
-    await put("crm_stages", { tenant_id: t, id: stage, pipeline_id: pipeline, name: "New", position: 0, outcome: "open" });
-    await put("crm_deals", { tenant_id: t, id, contact_id: c, pipeline_id: pipeline, stage_id: stage, title: `${tag} kitchen`, revision: 1, created_at: now, updated_at: now });
-    return { result: { id } };
-  });
+  const [pipelineId, stageId] = [uid(), uid()];
+  await put("crm_pipelines", { tenant_id: t, id: pipelineId, name: `Sales ${n}` });
+  await put("crm_stages", { tenant_id: t, id: stageId, pipeline_id: pipelineId, name: "New", position: 0 });
+  const { result: { id: deal } } = await s(t).createDeal({ contactId: c, pipelineId, stageId, title: `${tag} kitchen` }, uid());
   const draft = (word: string, key = uid()) => s(t).draftReply({ contactId: c, subject: `Hello ${tag}`, body: `${tag}, ${word}` }, key).then((r) => r.result);
   const open = await draft("still a draft", `draft for ${email}` as never), queued = await draft("on its way"), gone = await draft("not wanted");
   await s(t).approveReply(queued.id, {}, uid()); await s(t).discardReply(gone.id, {}, uid());
@@ -145,7 +142,7 @@ async function person(t = env.a) {
     prospect: prospect!, campaign: campaign!, activation: activation!, proposed, open: open.id as string, queued: queued.id as string, gone: gone.id as string, sent: sent.id, unsent: unsent.id, hooks };
 }
 type Person = Awaited<ReturnType<typeof person>>;
-const erase = (p: Person, ms = 0, known?: { emails: readonly string[]; phones: readonly string[] }) =>
+const erase = (p: Person, ms = 0, known?: CustomerTrace) =>
   env.service((tx) => eraseCustomer(tx, { tenantId: p.t, contactId: p.c, ...(known ? { known } : {}) }, at(ms)));
 const log = async (t: string) => (await s(t).listActions({ limit: 100 })).items as ActionLogEntry[];
 const row = (table: string, id: string) => env.one(`SELECT * FROM ${table} WHERE id=$1`, [id]);
@@ -162,10 +159,10 @@ describe("the whole database (DR-18)", () => {
       [q.words.map((w) => w.replace(/[.+]/g, "\\$&")).join("|")]).then((r) => r.rows)));
     const [others, away] = [await snapshot(other), await snapshot(theirs)];
 
-    const { counts, addresses } = await erase(p);
+    const { counts, trace } = await erase(p);
     expect(await holding(p.words)).toEqual(["suppressions", "voice_textback_consents"]);
     expect([await holding(other.words), await snapshot(other), await holding(theirs.words), await snapshot(theirs)]).toEqual([notMine, others, neighbour, away]);
-    expect(addresses).toEqual({ emails: expect.arrayContaining([p.email, p.older]), phones: [p.phone] });
+    expect(trace).toEqual({ emails: expect.arrayContaining([p.email, p.older]), phones: [p.phone], ids: expect.arrayContaining([p.c, p.voicemail]) });
     expect(counts).toMatchObject({ contact: 1, deals: 1, bookings: 1, requests: 3, replies: 3, emails: 3, calls: 2, voicemails: 1, transcripts: 1, outreach: 2, messages: 2, webhooks: 2 });
 
     // The same log, in the same words. The approval of the message that had not left yet has ended, and nothing else has moved.
@@ -174,7 +171,7 @@ describe("the whole database (DR-18)", () => {
     expect(after.flatMap((e, i) => e.approval?.status === mine[i]!.approval?.status ? [] : [[mine[i]!.approval?.status, e.approval?.status]]))
       .toEqual([["approved", "revoked"]]);
     // A second pass over the same customer changes nothing.
-    const again = await erase(p, 15 * 60_000, addresses);
+    const again = await erase(p, 15 * 60_000, trace);
     expect(Object.entries(again.counts).filter(([, n]) => n > 0)).toEqual([]);
   });
 });
@@ -238,8 +235,8 @@ describe("whose rows they are (DR-7)", () => {
     for (const [email, phone] of [["before@example.test", null], ["friend@example.test", "+15550120002"], ["sales-1@halden.example", null]] as const)
       await env.exec(`INSERT INTO intake_items (tenant_id,id,page_id,submitted_name,submitted_email,submitted_phone,status,contact_id,created_at)
         SELECT tenant_id,$2,id,'Me',$3,$4,'new_contact',$5,$6 FROM booking_pages WHERE tenant_id=$1 LIMIT 1`, [env.a, uid(), email, phone, me, at(-DAY)]);
-    const { addresses } = await gone(me);
-    expect(addresses).toEqual({ emails: ["now@example.test", "before@example.test"], phones: ["+15550120001"] });
+    const { trace } = await gone(me);
+    expect(trace).toMatchObject({ emails: ["now@example.test", "before@example.test"], phones: ["+15550120001"] });
     expect([await before.request(), await before.caller(), await before.mail()]).toEqual(["Deleted customer", null, 0]);
     for (const x of [theirs, team]) expect([await x.request(), await x.mail()]).toEqual(["Visitor", 1]);
     expect(await theirs.caller()).toBe("+15550120002");
@@ -324,14 +321,14 @@ describe("work that is under way (DR-8, DR-11)", () => {
     const deciding = await holdWork(env.service, (tx) => tx.query("SELECT 1 FROM approvals WHERE target_id=$1 FOR UPDATE", [draft]));
     const first = env.service((tx) => eraseCustomer(tx, { tenantId: env.a, contactId: c }, at(0)));
     try { await waitForLock(env.database.pool, deciding.pid); } finally { deciding.release(); await deciding.done; }
-    const { addresses } = await first;
+    const { trace } = await first;
     // A call and a reply that were being written meanwhile commit now, with the number and the words.
     await put("inbox_replies", { tenant_id: env.a, id: uid(), contact_id: c, channel: "email", subject: "Late", body: "Ravel, late", drafted_by: owners[env.a], created_at: at(1) });
     const [address] = await env.rows<{ id: string }>("SELECT id FROM inbound_email_addresses WHERE tenant_id=$1", [env.a]);
     await put("inbound_emails", { tenant_id: env.a, id: uid(), address_id: address!.id, provider: "resend", provider_email_id: `em_${uid()}`, from_address: "ravel@example.test", sender_key: uid(),
       status: "ready", kind: "message", review: "unmatched", match: "none", received_at: at(1), created_at: at(1), settled_at: at(1) });
     expect(await holding(["ravel"])).toEqual(["inbound_emails", "inbox_replies"]);
-    const { counts } = await env.service((tx) => eraseCustomer(tx, { tenantId: env.a, contactId: c, known: addresses }, at(1)));
+    const { counts } = await env.service((tx) => eraseCustomer(tx, { tenantId: env.a, contactId: c, known: trace }, at(1)));
     expect(Object.entries(counts).filter(([, n]) => n > 0)).toEqual([["replies", 1], ["emails", 1]]);
     expect(await holding(["ravel"])).toEqual([]);
   });

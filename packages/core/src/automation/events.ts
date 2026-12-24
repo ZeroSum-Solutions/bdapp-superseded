@@ -6,6 +6,7 @@ import {
 } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
 import { qFirst } from "../common.js";
+import { isErasedAddress } from "../erasure/blank.js";
 import { PUBLIC_REQUEST_ACTION } from "../intake/public-request.js";
 
 export const SOURCE_EVENT_TYPES: readonly string[] = Object.freeze([
@@ -35,15 +36,17 @@ async function websiteRequest(tx: Transaction, row: OutboxRow): Promise<Business
   }>(tx, `SELECT channel, page_id, submitted_name, submitted_email, submitted_phone, notes, created_at
     FROM intake_items WHERE tenant_id=$1 AND id=$2`, [row.tenant_id, r.intakeItemId]);
   if (!item) return [];
-  const createdAt = item.created_at.toISOString();
+  const createdAt = item.created_at.toISOString(), booked = bookingEvent({ bookingId: r.bookingId, resourceId: r.resourceId, startsAt: r.startsAt, endsAt: r.endsAt },
+    "website", r.intakeItemId, r.contactId);
+  // data-retention.md DR-8: the booking of a deleted customer stays, and is no new lead.
+  if (isErasedAddress(item.submitted_email)) return [booked];
   const events: BusinessEvent[] = [
     { type: "lead.created", data: {
       intakeItemId: r.intakeItemId, contactId: r.contactId, match: r.outcome, name: item.submitted_name,
       email: item.submitted_email, phone: item.submitted_phone, channel: item.channel,
       pageId: item.page_id, bookingId: r.bookingId, createdAt,
     } },
-    bookingEvent({ bookingId: r.bookingId, resourceId: r.resourceId, startsAt: r.startsAt, endsAt: r.endsAt },
-      "website", r.intakeItemId, r.contactId),
+    booked,
   ];
   if (item.notes !== null) events.push({ type: "message.received",
     data: { intakeItemId: r.intakeItemId, contactId: r.contactId, channel: item.channel, body: item.notes, receivedAt: createdAt } });

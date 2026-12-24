@@ -5,7 +5,9 @@ taking it back (DR-5, DR-6, DR-13, the request side of DR-14) and `ERASURES` (DR
 "built". The eraser of one customer is built and tested (DR-3, DR-4, DR-7 to DR-10, DR-18), but nothing runs it until its
 worker comes, so `ERASURES` stays off. Revision 2 says how the typed name is compared (DR-13) and that
 the columns only the worker uses come with the worker. Revision 3 says which open proposals end and where a deleted
-customer still shows a name (DR-8), adds rejected requests (DR-7), and splits the eraser from its worker (Slices). Code follows this file; a change to a numbered rule needs a new
+customer still shows a name (DR-8), adds rejected requests (DR-7), says when a text names an address and when it does not
+(DR-7), empties proposals more strictly (DR-3), adds "lost" outreach emails to the list (DR-10) and row IDs to what the second pass gets
+(DR-11), and splits the eraser from its worker (Slices). Code follows this file; a change to a numbered rule needs a new
 revision of this file first.
 
 Scope: what personal data the hub stores and for how long; how an owner deletes one customer, or the whole
@@ -64,10 +66,12 @@ not remove a receipt either.
 **DR-3. Erasing a working copy.** The service role alone does it. Every string in `payload` and `result`
 becomes `[erased]`, except a UUID, an instant, and a fixed word under a key on a short list (`status`,
 `channel`, `actionType`, `currency` and the like). Keys, numbers, booleans and nesting stay, and so does
-what DR-1 calls the receipt. `text_erased_at` marks the row. The dispatcher answers a late repeat of such a
+what DR-1 calls the receipt. Below a key called `payload`, and in the payload of an approval, the rule is stricter,
+because whoever made the proposal chose its shape: only UUIDs, booleans and null stay. `text_erased_at` marks the row. The dispatcher answers a late repeat of such a
 request with the usual 409 and never with the emptied result. An `idempotency_key` with an email address or
 phone number in it becomes `redacted:<action id>`, a prefix that no caller can use. That repeat is a new
-request, because nothing is left to compare it with.
+request, because nothing is left to compare it with. Where the key alone names the customer and the action is about
+somebody else, only the key goes.
 
 The same eraser empties `outbox.payload`, `webhook_deliveries.body` and the payload of an approval. This is
 the form of this worker only. The two Shopify erasures (C-24, C-34) keep theirs, and the database guard
@@ -98,17 +102,20 @@ collects:
 1. every row that points at the contact, and every row that points at one of those rows;
 2. the older addresses in those rows, from the columns that hold the customer's own address and from no
    text: what a request was sent with, where a message went, who called, who wrote. An address that another
-   contact has, or that the business or a member uses, is left out, unless it is this contact's own;
+   contact has, or that the business or a member uses, is left out, unless it is this contact's own today;
 3. every row with one of these addresses that points at no contact: received email, calls, voicemails,
    outreach prospects, and requests that wait for a review or were rejected;
-4. every working copy, event and approval that names an ID or address found so far.
+4. every working copy, event and approval that names an ID or address found so far. An ID counts as a whole
+   value, not inside a sentence. An address counts wherever it stands, in any case, but not as part of a longer one:
+   `ann@example.com` is not in `joann@example.com`. An address that somebody else or the business uses too is not
+   looked for here, even when it is this contact's own today: a text with only that in it can be about either.
 
 A row that points at another contact is left alone, even with the same phone number: two people can share
 one. So is received email that somebody linked to another contact, and a waiting request that has the phone
 number of the customer but another email address: it stays in the Inbox, where the owner can decide. A name
 alone is never used to find a row. Actions about the business itself (site, media, setup, team, plan,
-wallet, connections, tokens, alerts) are left alone, so an owner who tests with their own address does not
-lose their own records.
+wallet, connections, mailboxes, tokens, alerts) are left alone, so an owner who tests with their own address does not
+lose their own records. So is the approval that started an outreach campaign: it covers everybody in it.
 
 **DR-8. The rows.** What happens to each kind is in the inventory. In short:
 - the contact keeps its ID, is called "Deleted customer", and has no phone or consent. Where a table needs
@@ -118,11 +125,14 @@ lose their own records.
 - an open draft is discarded. An open approval is revoked when it is about one of the customer's rows or names an ID or
   address of theirs, such as a deal that somebody proposed for them. A message not yet sent finds no approval or no
   address, so the delivery worker ends it unsent and releases the money held for it (`delivery.md`, as after
-  C-34);
+  C-34). A message to somebody else that names the customer's address and is on its way still leaves. The second pass
+  empties its working copies, and the message itself belongs to the other customer;
+- a webhook about one of the customer's rows that was not delivered yet ends as `customer_erased`, and nobody can replay it. A website
+  request whose customer is deleted before its event is read makes no `lead.created`; its booking is still reported;
 - a request that waited for review is closed as linked to the deleted customer;
 - contacts, the Inbox and search leave the contact out, and its requests no longer count as waiting.
   Bookings and deals keep their place and say "Deleted customer", so a list of contacts that is asked for by ID still
-  answers with that name, and so does the export. Every action on the contact answers as for one that never was.
+  answers with that name, and so does the export. A waiting request no longer offers to link to them. Every action on the contact answers as for one that never was.
 
 **DR-9. Upcoming bookings stay.** The time stays taken until someone cancels it. The confirm card says how
 many there are, because after the deletion nobody can tell the customer.
@@ -131,7 +141,7 @@ many there are, because after the deletion nobody can tell the customer.
 - a **do-not-contact address** (`suppressions`). Without it, the next import could write to a person who
   said stop. It holds the address or number, the channel, the reason and the time, and no name. A "no" that
   is stored with the contact goes on this list first, and so does an address that ever got a marketing
-  message or an outreach email. Somebody who comes back later as a new customer is still on the list. The unsubscribe link in an old message then has nothing left to do, and
+  message or an outreach email, also one whose outcome is not known. Somebody who comes back later as a new customer is still on the list. The unsubscribe link in an old message then has nothing left to do, and
   answers that the business no longer has the address and sends no email to it;
 - **proof of consent to a text-back** (`voice_textback_consents`): the number, the words the caller heard
   and the time. It is the answer to a later complaint about a text.
@@ -140,7 +150,9 @@ many there are, because after the deletion nobody can tell the customer.
 lock order of C-34: approval, event, delivery, reply. A model draft, a call or a delivery that was being
 saved at that moment can commit just after it. So the pass runs again, at least 15 minutes after the first,
 for every row but the contact's own. Only then is the request finished. For the second pass the request row
-keeps the collected addresses, and the transaction that finishes it clears them. Both passes can be repeated
+keeps the collected addresses and row IDs, because the first pass took the addresses out of rows that name no contact, such as a
+voicemail whose transcript is still being written. The transaction that finishes it clears them. An address that is a new customer's
+by then is left out, as in DR-7. Both passes can be repeated
 after a crash. Someone who writes to the business after the first pass is a new customer.
 
 **DR-12. The receipt of a deletion.** With the last pass the worker runs `customer.erasure.finish` as the
@@ -364,13 +376,13 @@ Each is one small pull request, in this order.
 | ID | Case |
 |---|---|
 | DR-2 | As the service role and as the table's owner: update of each receipt column and word, delete, truncate; all refused. Erasing a working copy succeeds, and the log entry is equal before and after, field by field, except the standing of an approval that was open |
-| DR-3 | Nested, unknown and hostile shapes; a key with an address in it; a repeat of an erased request gets 409 and does not run; C-24 and C-34 still erase |
+| DR-3 | Nested, unknown and hostile shapes; numbers, dates and words in a proposal; a key with an address in it; a repeat of an erased request gets 409 and does not run; C-24 and C-34 still erase |
 | DR-5, DR-6 | Two owners at once give one request; cancel against a worker that is claiming it; staff, a token, an agent and an approval are refused; an owner who lost the role is refused on a replay |
 | Tenants | With two tenants, under the runtime role: neither sees, asks for, or cancels the other's. The same customer in both is erased in one only |
-| DR-7 | A shared phone number, an older address, the business's own address in a reply, an unmatched email and one linked to somebody else, a request waiting for review |
-| DR-10 | A stored "no" and a past marketing message end up on the list; the old unsubscribe link answers |
+| DR-7 | A shared phone number, an older address, the business's own address in a reply, an unmatched email and one linked to somebody else, a request waiting for review; an address inside a longer one; the business's own mailbox address; a message to somebody else that names the customer |
+| DR-10 | A stored "no", a past marketing message and an outreach email that is being started end up on the list; the old unsubscribe link answers |
 | DR-8, DR-18 | After the deletion the customer's text is nowhere: replies, drafts, model call records, deliveries, events, approvals, working copies. The log lists the same actions in the same words |
-| DR-11 | A draft, a call and a delivery that commit during the first pass are gone after the second; the addresses are cleared; a crash after each step, then a repeat |
+| DR-11 | A draft, a call, a transcript and a delivery that commit during the first pass are gone after the second; the same person, back as a new customer, keeps everything; the addresses are cleared; a crash after each step, then a repeat |
 | DR-14, DR-15 | Every reason to stop; a business on a lapsed plan; a member whose email belongs to another tenant's user; a crash after every step; the neighbour tenant's row counts are unchanged; a delete outside a running deletion is refused |
 | DR-16 | What is left of a deleted business is exactly the list, with no text in it |
 
@@ -390,5 +402,7 @@ Each is one small pull request, in this order.
 - **Phone numbers and store accounts at other companies** are not closed by DR-15. The operator releases a
   number.
 - **Rows sent to an owner's own system** by a webhook, and files an owner exported, are out of reach.
+- **An ID inside a sentence, and an address written in another form**, such as a phone number with spaces, are not found in a
+  working copy that is about something else. It is emptied after 90 days like every other (Retention).
 - **An address nobody linked.** If no record ties an old address to the contact, rows under it are not
   found.

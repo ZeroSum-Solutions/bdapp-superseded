@@ -93,6 +93,9 @@ describe("business events and delivery semantics (W-3..W-8, W-14)", () => {
     const ids = ap.received.filter((r) => r.flowId === cap.flowId).map((r) => r.headers["webhook-id"]);
     expect([(await del0(cap.endpoint.id)).status, new Set(ids).size, ids.length,
       await replay(dead.id, s.a.staffId).catch(errCode)]).toEqual(["delivered", 1, 4, "TenantDenied"]);
+    // data-retention.md DR-8: what a deletion ended has no words left to send.
+    await s.exec("UPDATE webhook_deliveries SET status='dead', delivered_at=NULL, final_reason='customer_erased', body='{}' WHERE id=$1", [dead.id]);
+    expect(await replay(dead.id).catch(errReason)).toBe("not_dead_letter");
 
     await resetHooks(); const gone = await sub(); ap.queue(gone.flowId, { respond: 410 }); await req(); await w.runOnce();
     expect(await del0(gone.endpoint.id)).toMatchObject({ status: "dead", final_reason: "endpoint_gone", attempts: 1 });
