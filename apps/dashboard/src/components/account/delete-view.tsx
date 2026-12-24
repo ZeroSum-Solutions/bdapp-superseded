@@ -74,8 +74,8 @@ function DeletePanel({ state: { request, closeFirst, stopped } }: { state: Busin
           <CardHeader><div>
             <CardTitle id="erase-stays-title">What goes and what stays</CardTitle>
             <p className="text-sm text-muted">
-              Customers, messages, bookings, files, your website, your agents and every sign-in go. Until that day the business works as before.
-              This stays:
+              Customers, messages, bookings, files, your website and your agents go, and the sign-ins of your team, except of people who are in
+              another business here. Until that day the business works as before. This stays:
             </p>
           </div></CardHeader>
           <ul className={LIST}>

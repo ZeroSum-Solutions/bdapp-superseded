@@ -5,7 +5,7 @@ import type { QueryKey } from "@tanstack/react-query";
 import type { ErasureRequest } from "@zs/contracts";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ErrorNote } from "@/components/ui/states";
 import { useBusinessErasure, useDisplayZone, useKeys } from "@/lib/queries";
 import { DELETE_DATA, useCan } from "@/lib/session";
@@ -17,18 +17,21 @@ export const DELETE_PATH = "/account/delete", BUSINESS_NOTICE = "business-erasur
 export const ShownAt = ({ at }: { at: string }) => <When at={at} zone={useDisplayZone()} />;
 
 /** DR-5, DR-13: when a deletion runs, for everybody who sees the record. Any owner can take it back here until it starts. */
-export function ErasureNotice({ id, request, queryKey, words }: {
-  id: string; request: ErasureRequest | null; queryKey: QueryKey;
+export function ErasureNotice({ id, state, queryKey, words }: {
+  id: string; state: { request: ErasureRequest | null } | null | undefined; queryKey: QueryKey;
   words: { planned: (when: ReactNode) => ReactNode; running: string; keep: string; kept: string };
 }) {
-  const [{ api, qc }, owner, box] = [useWriteEnv(), useCan(DELETE_DATA), useRef<HTMLDivElement>(null)], [kept, setKept] = useState(false);
+  const [{ api, qc }, owner, box, path] = [useWriteEnv(), useCan(DELETE_DATA), useRef<HTMLDivElement>(null), usePathname()], request = state?.request ?? null;
+  /** The request that was taken back here, or that this tried to take back. The next page starts without it. */
+  const [tried, setTried] = useState<string | null>(null), [seen, setSeen] = useState(path);
+  if (seen !== path) { setSeen(path); setTried(null); }
   const keep = useIntentMutation({
     run: (requestId: string, options) => api.cancelErasure(requestId, options), invalidate: () => [queryKey], failOffline: true,
-    onSuccess: () => {
-      box.current?.focus(); setKept(true);
-      qc.setQueryData<{ request: ErasureRequest | null }>(queryKey, (state) => state && { ...state, request: null });
-    },
+    onSuccess: () => { qc.setQueryData<{ request: ErasureRequest | null }>(queryKey, (now) => now && { ...now, request: null }); },
   });
+  // It is over for that request, whoever took it back, and also when the answer was lost: say so. No answer about the record itself means that it is gone.
+  const over = tried !== null && (request?.id !== tried || request.status !== "waiting"), kept = over && !!state && !request;
+  useEffect(() => { if (over && document.activeElement === document.body) box.current?.focus(); }, [over]);
   if (!request && !kept) return null;
   const Icon = request ? WarningCircle : CheckCircle;
   return (
@@ -41,10 +44,10 @@ export function ErasureNotice({ id, request, queryKey, words }: {
           </span>
         </p>
         {owner && request?.status === "waiting" ? (
-          <ActionButton variant="secondary" busy={keep.isPending} label={words.keep} busyLabel="Taking it back" onClick={() => keep.mutate(request.id)} />
+          <ActionButton variant="secondary" busy={keep.isPending} label={words.keep} busyLabel="Taking it back" onClick={() => { setTried(request.id); keep.mutate(request.id); }} />
         ) : null}
       </div>
-      {keep.isError && request ? <ErrorNote error={keep.error} /> : null}
+      {keep.isError && tried !== null && request?.id === tried ? <ErrorNote error={keep.error} /> : null}
     </div>
   );
 }
@@ -54,7 +57,7 @@ export function BusinessErasureNotice() {
   const [state, { keys }, path] = [useBusinessErasure().data, useKeys(), usePathname()];
   return (
     <>
-      <ErasureNotice id={BUSINESS_NOTICE} request={state?.request ?? null} queryKey={keys.businessErasure} words={{
+      <ErasureNotice id={BUSINESS_NOTICE} state={state} queryKey={keys.businessErasure} words={{
         planned: (when) => <>This business and everything in it will be deleted on {when}.</>,
         running: "This business is being deleted now. This cannot be taken back.",
         keep: "Keep this business", kept: "This business stays. Nothing was deleted.",

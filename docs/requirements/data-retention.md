@@ -72,8 +72,8 @@ becomes `[erased]`, except a UUID, an instant, and a fixed word under a key on a
 what DR-1 calls the receipt. Below a key called `payload`, and in the payload of an approval, the rule is stricter,
 because whoever made the proposal chose its shape: only UUIDs, booleans and null stay. `text_erased_at` marks the row. The dispatcher answers a late repeat of such a
 request with the usual 409 and never with the emptied result. An `idempotency_key` with an email address or
-phone number in it becomes `redacted:<action id>`, a prefix that no caller can use. That repeat is a new
-request, because nothing is left to compare it with. Where the key alone names the customer and the action is about
+phone number in it becomes `redacted:<action id>`, a prefix that no caller can use. That repeat is refused as well: the ID of
+its approval, or of the record that it made, comes from the same key and is taken. Where the key alone names the customer and the action is about
 somebody else, only the key goes.
 
 The same eraser empties `outbox.payload`, `webhook_deliveries.body` and the payload of an approval. This is
@@ -268,15 +268,18 @@ Age empties less than a deletion does, because it is about nobody in particular:
   owner said yes to.
 - **Three things are still read, so they stay whole:** the draft of an order reply that still has its text (Shopify names the order
   when it asks for an erasure, C-34), the request that applied a setup template, and a message that is not settled: no worker has taken
-  it, an owner stopped it, or nobody knows yet whether it left. A webhook delivery that is still waiting stays whole too.
+  it, an owner stopped it, or nobody knows yet whether it left, also when the worker gave up on it and an operator has to look it up at the
+  provider (`delivery.md` D-7, D-8). A webhook delivery that is still waiting stays whole too.
 - **A key that holds an address or a full phone number goes; every other key stays**, so a request that comes again after 90 days is
   refused (409) and never runs twice. A later deletion still reads the keys that stayed.
 - **A repeated click on an unsubscribe link** answers that it is done, whatever its age, as long as the address is still on the list.
 - **A dead webhook delivery** whose body is gone cannot be sent again.
 
 A sign-up is unused when nobody ever signed in as that user, it has no business, and neither the sign-up nor the last link asked for is
-younger than 30 days. It stays when a business has invited the address, or when an operator has made a business for it. The worker looks once an
-hour at most, and reads the user again just before it deletes them.
+younger than 30 days. It stays when a business has invited the address, or when an operator has made a business for it. The worker looks every six
+hours at most, and reads the user again just before it deletes them.
+
+A step of this that fails is an alert of its own, whatever else the call did. It never hides that a deletion fails, and no deletion hides it.
 
 **DR-18. Every table has a class.** The inventory below exists in code too
 (`packages/core/src/erasure/tables.ts`), as one list that names each
@@ -440,13 +443,15 @@ Each is one small pull request, in this order.
 | DR-11 | A draft, a call, a voicemail that is being left, a transcript and a delivery that commit during the first pass are gone after the second; the same person, back as a new customer, keeps everything; the addresses are cleared; a crash after each step, then a repeat |
 | DR-14, DR-15 | Every reason to stop, and again at the due time; a business on a lapsed plan; a member who is in another team, one whose token names another business or none, and one who left before; what other workers send between two steps; a crash before and after the commit of every step; a run without time; a store and a sign-in service that do not answer; a message on its way; the neighbour's rows and files are unchanged; a delete outside a running deletion is refused |
 | DR-16 | What is left of a deleted business is exactly the list, with no text in it |
-| DR-17 | The last moment before 90 days and the first after it, in two businesses; the log before and after; a repeat of an old request; each thing that stays, and what it does once it is settled; a deal that is won later still has its value; an old unsubscribe link; a deletion after age; a row that somebody has; a kind that fails; a call without time. Sign-ups: each reason to stay, one that is used while the worker looks, a list without its end |
-| Screens | On a phone and a desktop: both requests, and taking each back; the card with the upcoming bookings; an empty and a wrong name; something that was opened after the page; a request that has started; offline, where nothing is sent later; staff see the date and no button; a stopped deletion and its reason |
+| DR-17 | The last moment before 90 days and the first after it, in two businesses; the log before and after; a repeat of an old request, also of one whose key is gone; each thing that stays, and what it does once it is settled; a deal that is won later still has its value; an old unsubscribe link; a deletion after age; a row that somebody has; a kind that fails, next to a deletion that works, and the other way round; a call without time. Sign-ups: each reason to stay, one that is used while the worker looks, a list without its end or without time for it |
+| Screens | On a phone and a desktop: both requests, and taking each back; the card with the upcoming bookings; an empty and a wrong name; something that was opened after the page; a request that has started; an answer that was lost, after which the next request is a new one; another owner who asks or takes back meanwhile; offline, where nothing is sent later; staff see the date and no button; a stopped deletion and its reason |
 
 ## Known limits
 
-- **More than 20,000 sign-in users.** The sweep reads the whole list of users, 100 pages at most. Past that it deletes nobody and reports an
-  error with every try.
+- **A long list of sign-in users.** The sweep reads the whole list first, 100 pages of 200 at most. Past that, or past the time of the call, it
+  deletes nobody and reports an error with every try.
+- **An event that no webhook has read for 90 days** is emptied like the rest. If the webhook worker was off for that long, a deal that was won
+  before is announced with the title `[erased]`.
 - **The first call empties everything that is older than 90 days**, and nothing brings it back. The operator takes a backup first.
 - **A very long history.** Each pass reads every action, event and approval of the business once, because their text
   is not indexed. 50,000 actions take about a second here, whatever the customer's own share; at several hundred
