@@ -129,7 +129,9 @@ lose their own records. So is the approval that started an outreach campaign: it
   address of theirs, such as a deal that somebody proposed for them. A message not yet sent finds no approval or no
   address, so the delivery worker ends it unsent and releases the money held for it (`delivery.md`, as after
   C-34). A message to somebody else that names the customer's address and is on its way still leaves. Its approval and event keep their words
-  until then, and the deletion is not finished before they are empty (DR-11). The message itself belongs to the other customer;
+  until then, and the deletion is not finished before they are empty (DR-11). One that an owner stopped (`delivery.md` D-12) is not on its
+  way, because nothing but the owner ends that. Its approval goes, so it does not leave after a release either. The message itself belongs to
+  the other customer;
 - a webhook about one of the customer's rows that was not delivered yet ends as `customer_erased`, and nobody can replay it. A website
   request whose customer is deleted before its event is read makes no `lead.created`; its booking is still reported;
 - a request that waited for review is closed as linked to the deleted customer;

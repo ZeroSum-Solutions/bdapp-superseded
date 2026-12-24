@@ -104,12 +104,14 @@ export async function eraseCustomer(
 
   // Lock order everywhere: approval, event, delivery, reply (connections.md C-34); then booking, request, call; then lookup, wallet;
   // then contact, deal, prospect. A proposal that was committed while this waited is not in the list it read, so it reads again until it has
-  // locked them all. One for a message to somebody else that is on its way stays, or that message would not leave.
+  // locked them all. One for a message to somebody else that is on its way stays, or that message would not leave. One that an owner stopped
+  // (delivery.md D-12) is not on its way, and nothing ends that by itself: its approval goes, so it does not leave after a release either.
   let found: { id: string; leaving: boolean }[] = [];
   for (let locked = -1; found.length !== locked;) {
     locked = found.length;
     found = await qAll(tx, `SELECT x.id, EXISTS (SELECT 1 FROM inbox_replies r WHERE r.tenant_id=x.tenant_id AND r.id=x.target_id AND r.status='approved' AND r.contact_id<>$6
-        AND (EXISTS (SELECT 1 FROM message_deliveries d WHERE d.tenant_id=r.tenant_id AND d.message_id=r.id AND d.status IN ('pending','leased','uncertain'))
+        AND (EXISTS (SELECT 1 FROM message_deliveries d WHERE d.tenant_id=r.tenant_id AND d.message_id=r.id AND d.status IN ('pending','leased','uncertain')
+            AND (d.outcome_unknown OR NOT EXISTS (SELECT 1 FROM agent_send_holds h WHERE h.tenant_id=d.tenant_id AND h.message_id=d.message_id AND h.decision IS NULL)))
           OR EXISTS (SELECT 1 FROM outbox o WHERE o.tenant_id=r.tenant_id AND o.event_type=$7 AND o.processed_at IS NULL AND o.payload->>'messageId'=r.id::text))) AS leaving
       FROM approvals x WHERE x.tenant_id=$1 AND x.target_type<>ALL($5) AND (x.target_id::text=ANY($2::text[])
         OR ${names("concat_ws(' ',x.payload::text,x.summary,x.decision_note,x.revoke_note)", "$2", 3)})
