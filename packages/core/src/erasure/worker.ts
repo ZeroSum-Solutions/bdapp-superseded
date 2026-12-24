@@ -50,23 +50,26 @@ const plus = (before: ErasureCounts | null, more: ErasureCounts) => {
   for (const [kind, n] of Object.entries(more)) total[kind] = (total[kind] ?? 0) + n;
   return JSON.stringify(total);
 };
-/** What a pass leaves on the request. The next one comes 15 minutes later. */
+/** What a pass over a business leaves on the request. The next one comes 15 minutes later. */
 const passed = (tx: Transaction, r: Request, now: Date) => r.first_pass_at === null
   ? set(tx, r, "first_pass_at=$4, next_attempt_at=$5", now, new Date(now.getTime() + PASS_GAP_MS)) : set(tx, r, "last_pass_at=$4", now);
 
-/** One pass over a customer and what it leaves on the request, together or not at all. */
+/**
+ * One pass over a customer and what it leaves on the request, together or not at all. A second pass that finds a message to somebody else on its
+ * way (DR-8) is not the last one: the next try, at the time that the claim set, is.
+ */
 async function customerPass(tx: Transaction, r: Request, now: Date): Promise<Request> {
   const row = await held(tx, r), known = row.trace as CustomerTrace | null, first = row.first_pass_at === null;
-  const { counts, trace } = await eraseCustomer(tx, { tenantId: r.tenant_id, contactId: r.contact_id!, ...(known ? { known } : {}) }, now);
-  return set(tx, r, `counts=$4, trace=$5, ${first ? "first_pass_at=$6, next_attempt_at=$7" : "last_pass_at=$6"}`, plus(row.counts, counts), first ? JSON.stringify(trace) : null,
-    now, ...(first ? [new Date(now.getTime() + PASS_GAP_MS)] : []));
+  const { counts, trace, waiting } = await eraseCustomer(tx, { tenantId: r.tenant_id, contactId: r.contact_id!, ...(known ? { known } : {}) }, now);
+  const last = !first && !waiting, at = first ? [now, new Date(now.getTime() + PASS_GAP_MS)] : last ? [now] : [];
+  return set(tx, r, `counts=$4, trace=$5${first ? ", first_pass_at=$6, next_attempt_at=$7" : last ? ", last_pass_at=$6" : ""}`, plus(row.counts, counts), last ? null : JSON.stringify(trace), ...at);
 }
 
 export interface ErasureRunSummary { readonly firstPasses: number; readonly finished: number; readonly stopped: number; readonly errors: number; readonly budgetSpent: boolean }
 type Step = "first_pass" | "begin" | "rows" | "files" | "last_pass" | "users" | "receipt";
 /** DR-19: IDs, the step and a code. An error's own message can hold a value, so it stays out. */
 export interface ErasureReport { readonly tenantId: string; readonly requestId: string; readonly step: Step; readonly attempts: number; readonly code: string }
-/** `more` is a business that this run had no time to finish. */
+/** `more` is for a later run: this one had no time to finish a business, or a customer's name is on its way in a message. */
 type Outcome = "first" | "finished" | "stopped" | "more";
 
 export function createErasureWorker(cfg: {
@@ -89,6 +92,7 @@ export function createErasureWorker(cfg: {
       at(r.first_pass_at ? "last_pass" : "first_pass");
       row = await cfg.service((tx) => customerPass(tx, r, now()));
       if (!r.first_pass_at) return "first";
+      if (!row.last_pass_at) return "more";
     }
     at("receipt");
     return finish(row);

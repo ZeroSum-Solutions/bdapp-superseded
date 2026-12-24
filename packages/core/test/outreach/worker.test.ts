@@ -5,6 +5,7 @@ import {
   createUnsubscribeSession, HARD_SUPPRESSED_COMPANIES, parseSealPrivateKey,
   type OutreachReport, type OutreachRunCounts, type OutreachWorkerConfig,
 } from "../../src/index.js";
+import { holdWork, waitForLock } from "../edge-helpers.js";
 import {
   ADDR, createRig, createWorld, DAY, MINUTE, MONDAY_0700_LA, OPEN, OTHER, prospect, THURSDAY, unsubToken,
   WINDOW_START, type PrivateKey, type Rig, type RigOpts, type World,
@@ -265,6 +266,23 @@ describe("the pre-send check (OS-14)", () => {
 });
 
 describe("send errors, probes, inbound, unsubscribe, bounce rate and sign-in (OS-3, OS-15..OS-20)", () => {
+  it("locks a prospect before its sends when it settles one, as a customer's deletion does (data-retention.md DR-8)", async () => {
+    for (const [outcome, status] of [["accept", "sent"], [{ status: 400 }, "rejected"], [null, "lost"]] as const) {
+      const r = await rig(), p = (await r.prospects())[0]!, send = r.fake.send.bind(r.fake);
+      const hold = () => holdWork(world.fixture.service, (tx) => tx.query("SELECT 1 FROM outreach_prospects WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [r.tenant, p.id]));
+      let held: Awaited<ReturnType<typeof hold>> | null = null;
+      if (outcome === null) { await r.seed(p.id, 1, "uncertain"); held = await hold(); }
+      else { r.script("send", outcome); r.fake.send = async (...args) => { held = await hold(); return send(...args); }; }
+      const run = r.run();
+      await vi.waitFor(() => expect(held).not.toBeNull());
+      await waitForLock(world.database.pool, held!.pid);
+      // The send's own row is still free: a deletion that holds the prospect can change it, and nobody waits for the other.
+      expect(await r.q("SELECT status FROM outreach_sends WHERE tenant_id=$1 AND prospect_id=$2 FOR UPDATE NOWAIT", p.id)).toHaveLength(1);
+      held!.release(); await run;
+      expect(await r.sendStatuses()).toEqual([status]);
+    }
+  });
+
   it("enforces at-most-once concurrently, marks crashed sending lost, handles 429/403/400/401/503 and probes", async () => {
     const conc = await rig();
     await Promise.all([conc.run(), conc.run(), conc.run()]);
