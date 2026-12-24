@@ -175,7 +175,7 @@ have held messages: the older API can neither resume them nor stop their agents 
 | `PUBLIC_TRUSTED_PROXIES` | Optional, instead of the header: comma-separated CIDRs whose `X-Forwarded-For` entries count. |
 | `PUBLIC_RATE_ADDRESS_WRITES`, `PUBLIC_RATE_ADDRESS_READS`, `PUBLIC_RATE_TENANT_WRITES` | Optional overrides of the public rate limits. |
 | `WEB_PUSH_PUBLIC_KEY` | Optional: lets an owner turn alerts on (approvals.md A-18): the public half of the key pair that signs them, a P-256 point in base64url (87 characters). Not a secret. Unset, `POST /v1/alerts/devices` is 404 and `GET /v1/alerts` answers `publicKey: null`. |
-| `ERASURES` | `on` or `off`, default `off`: whether owners can ask for a deletion (data-retention.md DR-20). Off, the five routes are 404. Leave it off in production until the worker that applies a deletion is built and on: a request would wait for ever. |
+| `ERASURES` | `on` or `off`, default `off`: whether owners can ask for a deletion (data-retention.md DR-20). Off, the five routes are 404. Leave it off in production until the worker that applies a deletion is on (`ERASURE_WORKER`): a request would wait for ever. |
 | `SITES_STORE` | Optional: turns site publishing on. `r2` stores releases in Cloudflare R2 (needs the four `R2_*` variables); `memory` keeps them in the process, loopback `DATABASE_URL` only. Unset, every `/v1/sites` route answers 404 and nothing is written. |
 | `SITE_COMPILER` | `plain` (the default and only value): the built-in compiler for `{ kind: "plain" }` specs. The server always dispatches on the spec's `kind` (see "Sites", step 1). The Mish publisher is passed to `createServer` in code, not named here. |
 | `R2_ENDPOINT` | `r2` only: `https://<account-id>.r2.cloudflarestorage.com`. https only. |
@@ -1065,7 +1065,7 @@ against the pinned Supabase Root 2021 CA.
    | `GOOGLE_REDIRECT_URL`, `GOOGLE_RETURN_URL`, `GOOGLE_STATE_SECRET`, `GOOGLE_STATE_PREVIOUS_SECRET`, `GOOGLE_TOKEN_PUBLIC_KEY` | yes | no |
    | `TWILIO_ACCOUNT_SID`, `TWILIO_WEBHOOK_BASE_URL` | yes (webhooks, with `TWILIO_AUTH_TOKEN`) | only with `SMS_PROVIDER=twilio` (both required then) |
    | `TWILIO_AUTH_TOKEN` | yes (verifies webhooks) | only with `SMS_PROVIDER=twilio` and no `TWILIO_API_KEY_*` (an API key wins over the token) |
-   | `STRIPE_*`, `TWILIO_PREVIOUS_AUTH_TOKEN`, `TWILIO_KEYWORD_REPLIES`, `SITES_STORE`, `SITE_COMPILER`, `R2_*` (the workers project holds the four `R2_*` connection variables only with `INTAKE_SWEEP_WORKER=on`), `ALLOWED_ORIGINS`, `IMAGE_ADAPTER` and the other image adapter settings (`IMAGE_ADAPTERS`, `IMAGE_ENVIRONMENT`, `IMAGE_CURRENCY`, `IMAGE_PRESETS`, `IMAGE_PRICES_MINOR`, `IMAGE_VENDOR_COST_MICROS`, `IMAGE_KEYS`), `KIE_API_KEY`, `FAL_API_KEY` (see the limit below) | yes | no |
+   | `STRIPE_*`, `TWILIO_PREVIOUS_AUTH_TOKEN`, `TWILIO_KEYWORD_REPLIES`, `SITES_STORE`, `SITE_COMPILER`, `R2_*` (the workers project holds the four `R2_*` connection variables only with `INTAKE_SWEEP_WORKER=on` or `ERASURE_WORKER=on`), `ALLOWED_ORIGINS`, `IMAGE_ADAPTER` and the other image adapter settings (`IMAGE_ADAPTERS`, `IMAGE_ENVIRONMENT`, `IMAGE_CURRENCY`, `IMAGE_PRESETS`, `IMAGE_PRICES_MINOR`, `IMAGE_VENDOR_COST_MICROS`, `IMAGE_KEYS`), `KIE_API_KEY`, `FAL_API_KEY` (see the limit below) | yes | no |
    | `DOCUMENT_INTAKE_WORKER_TOKEN` (32+ characters, needs `SITES_STORE`; see "Document intake") | yes | no |
    | `ENRICHMENT_PROVIDER`, `TREG_ARCHIVE_CONFIRMED_OFF`, `ENRICHMENT_DISABLED`, `ENRICHMENT_PRICE_COMPANY_CENTS`, `ENRICHMENT_TENANT_DAILY_CAP`, `ENRICHMENT_GLOBAL_DAILY_CAP` | yes (the service gate; no secret) | only if the enrichment worker ever runs there (it runs on the Mac today) |
    | `CRON_SECRET` | **no** | yes |
@@ -1083,7 +1083,7 @@ against the pinned Supabase Root 2021 CA.
    | `ERASURES` (no secret) | yes (off: the routes are 404) | no |
    | `WEB_PUSH_PUBLIC_KEY` (no secret) | yes (lets owners turn alerts on) | yes (the same value) |
    | `APPROVAL_ALERTS_WORKER`, `APPROVAL_ALERTS_DATABASE_URL`, `APPROVAL_ALERTS_SERVICE_DATABASE_URL`, `APPROVAL_ALERTS_RUN_BUDGET_MS`, `WEB_PUSH_PRIVATE_KEY`, `WEB_PUSH_CONTACT` | **no** | yes |
-   | `ERASURE_WORKER`, `ERASURE_DATABASE_URL`, `ERASURE_SERVICE_DATABASE_URL`, `ERASURE_RUN_BUDGET_MS` | **no** | yes |
+   | `ERASURE_WORKER`, `ERASURE_DATABASE_URL`, `ERASURE_SERVICE_DATABASE_URL`, `ERASURE_RUN_BUDGET_MS` (with the four `R2_*` connection variables, `ZS_TARGET_REF` and `SUPABASE_SERVICE_ROLE_KEY`) | **no** | yes |
    | `OUTREACH_TENANTS` (the tenant allowlist, comma-separated tenant UUIDs; no secret) | yes (turns `/v1/outreach` on) | yes |
    | `ENRICHMENT_WORKER`, `ENRICHMENT_DATABASE_URL`, `ENRICHMENT_WORKER_ID`, `ENRICHMENT_CLAIM_LIMIT`, `ENRICHMENT_MAX_ATTEMPTS`, `ENRICHMENT_PROVIDER_TIMEOUT_MS`, `ENRICHMENT_INTERVAL_MS`, `TREG_TOKEN`, `TREG_BASE_URL` | **no** | no (the Mac's enrichment worker) |
    | `IMAGE_WORKER`, `IMAGE_DATABASE_URL`, `IMAGE_SERVICE_DATABASE_URL`, `IMAGE_INTERVAL_MS` | **no** | no (the Mac's image worker) |
@@ -1099,7 +1099,7 @@ against the pinned Supabase Root 2021 CA.
    Apply `20261225090000_erasure_requests.sql` before the workers and the API that come with it, whether
    `ERASURES` is on or not: both read `actions.text_erased_at` on every write. The same holds for
    `20261225100000_customer_erasure.sql`: contacts and the Inbox read `crm_contacts.erased_at`.
-   `20261225110000_erasure_worker.sql` comes before `ERASURE_WORKER=on`.
+   `20261225110000_erasure_worker.sql` and `20261225120000_business_erasure.sql` come before `ERASURE_WORKER=on`.
 
    For approval alerts, apply `20261224110000_approval_alerts.sql` first, deploy the new API to every
    instance, then set `WEB_PUSH_PUBLIC_KEY`. Without the migration, the new API cannot change an owner
@@ -1560,15 +1560,19 @@ To stop, set `APPROVAL_ALERTS_WORKER=off` and redeploy the workers project. Appr
 
 ## Deletions (`GET /cron/erasure`)
 
-Deletes a customer once the 24 hours in which an owner can take it back are over (docs/requirements/data-retention.md, DR-11, DR-12).
+Deletes a customer 24 hours after an owner asked for it, and a whole business 7 days after, unless they took it back
+(docs/requirements/data-retention.md, DR-11 to DR-16).
 **It does nothing by default**: no owner can ask until the API has `ERASURES=on`, there is no schedule unless the build sets
-`ERASURE_CRON_SCHEDULE`, and the function runs only with `ERASURE_WORKER=on`. A request to delete a whole business still waits: the worker
-for that is the next step, so keep `ERASURES` off in production until it is there.
+`ERASURE_CRON_SCHEDULE`, and the function runs only with `ERASURE_WORKER=on`. Turn the worker on
+before the API's switch.
 
-Each customer takes two passes, at least 15 minutes apart, and then one receipt in the action log. The call answers
-`{ ran: true, firstPasses, finished, errors, budgetSpent }`. A step that fails is tried again after 2 minutes, then 4, up to about an hour, for as long as it
+Each deletion takes two passes, at least 15 minutes apart, and then one receipt in the action log. A business also loses its site, its files
+and, last, its members' sign-in. One that is still paying or connected somewhere when its week is over is `stopped` instead, and nothing of it
+is deleted: the owner closes that first and asks again. The call answers
+`{ ran: true, firstPasses, finished, stopped, errors, budgetSpent }`. A step that fails is tried again after 2 minutes, then 4, up to about an hour, for as long as it
 takes, and nothing of it is half done. A call in which every step failed raises a cron alert. Two overlapping calls never take the same
-request. The log names the business, the request, the step and an error code, never the customer.
+request. The log names the business, the request, the step and an error code, never the customer. A large business can take several calls:
+each goes on where the last one stopped.
 
 | Variable | Meaning |
 |---|---|
@@ -1576,6 +1580,8 @@ request. The log names the business, the request, the step and an error code, ne
 | `CRON_SECRET` | The same bearer as `/cron/delivery`. Unset, the route is 404. |
 | `ERASURE_DATABASE_URL` | The runtime LOGIN role (unprivileged). It writes the receipt under RLS, so a privileged login is refused at start. |
 | `ERASURE_SERVICE_DATABASE_URL` | A login that may `SET ROLE service_role`. It erases the rows and writes the cron alerts. Non-loopback hosts need `DATABASE_CA_CERT` and no query string on either URL. |
+| `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | The site store, as for the API. The key must be able to list objects as well: the worker looks for what a business has under `t/<tenant ID>/`. |
+| `ZS_TARGET_REF`, `SUPABASE_SERVICE_ROLE_KEY` | The Supabase project and its service key: a member's user is deleted with the business, by ID, and only while their token still names it. |
 | `ERASURE_RUN_BUDGET_MS` | Optional: no step starts after this many milliseconds of one call, 1000 to 15000, default 10000. |
 | `ERASURE_CRON_SCHEDULE` | Build time only, workers project. Adds the Vercel cron, for example `*/5 * * * *`. Unset, there is no cron. |
 
