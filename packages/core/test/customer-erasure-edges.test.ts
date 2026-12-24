@@ -112,6 +112,30 @@ describe("somebody else's records", () => {
     expect([(await erase(mira, first.trace)).waiting, await left(), (await row("inbox_replies", id))["subject"]]).toEqual([false, [0, [["approved", false]]], "Meet mirab@example.test"]);
   });
 
+  it("does not wait for a message to somebody else that an owner stopped, and it never leaves (DR-8)", async () => {
+    const provider = createFakeProvider({ clock: env.clk.clock }), w = makeDeliveryWorker({ ...env, clock: env.clk.clock } as never, provider, { settle: true });
+    for (let i = 0; i < 6; i += 1) await w.runOnce(); // What the tests above left.
+    const [mira, partner] = [await contact("mirah@example.test"), await contact("partner4@halden.test")];
+    const id = (await s().draftReply({ contactId: partner, subject: "Meet mirah@example.test", body: "They are here at 10" }, uid())).result.id as string;
+    await s().approveReply(id, {}, uid());
+    // What "stop the agents" writes for an agent's message (agents.md G-28).
+    await env.database.pool.query("INSERT INTO agent_send_holds (tenant_id,message_id,action_id,held_at) SELECT tenant_id,$2::uuid,action_id,$3 FROM outbox WHERE tenant_id=$1 AND payload->>'messageId'=$2::uuid::text", [t, id, at(0)]);
+    // Its event is read whether it is stopped or not, so until then the deletion waits for that.
+    const first = await erase(mira);
+    expect(first.waiting).toBe(true);
+    await w.runOnce();
+    const words = async () => [await env.cnt("outbox", "payload::text LIKE '%mirah@example.test%'", []), (await approvalsOf(id)).map((a) => [a["status"], a["summary"]])];
+    // The provider may have one whose outcome nobody knows. The worker finds that out, stopped or not, so it still counts.
+    await env.exec("UPDATE message_deliveries SET status='uncertain', outcome_unknown=true WHERE message_id=$1", [id]);
+    expect((await erase(mira, first.trace)).waiting).toBe(true);
+    await env.exec("UPDATE message_deliveries SET status='pending', outcome_unknown=false WHERE message_id=$1", [id]);
+    expect([(await erase(mira, first.trace)).waiting, await words()]).toEqual([false, [0, [["revoked", "[erased]"]]]]);
+    await env.database.pool.query("UPDATE agent_send_holds SET decision='released', decided_at=$2, decided_by=$1 WHERE message_id=$1", [id, at(0)]);
+    await env.exec("UPDATE message_deliveries SET next_attempt_at=$2 WHERE message_id=$1", [id, at(0)]);
+    await w.runOnce();
+    expect([provider.calls.filter((c) => JSON.stringify(c).includes("They are here at 10")).length, (await row("inbox_replies", id))["status"]]).toEqual([0, "failed"]);
+  });
+
   it("keeps the business's own records when the customer is an owner who tests with the business's address", async () => {
     const o = await outreach("prospect@example.test"), me = await contact(o.box), private_ = await contact("boss@example.test");
     // The mailbox and the calendar it says this about can be gone by now, and then only the kind of record tells.
