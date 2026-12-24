@@ -1,9 +1,11 @@
 # Data retention and deletion
 
-Status: revision 2 (2026-12-24, ZSB-31, backlog B14). Built: the receipt guard (DR-2), asking for a deletion and
+Status: revision 3 (2026-12-24, ZSB-31, backlog B14). Built: the receipt guard (DR-2), asking for a deletion and
 taking it back (DR-5, DR-6, DR-13, the request side of DR-14) and `ERASURES` (DR-20), and what a row of DR-17 calls
-"built". Nothing is erased yet, so `ERASURES` stays off. Revision 2 says how the typed name is compared (DR-13) and that
-the columns only the worker uses come with the worker. Code follows this file; a change to a numbered rule needs a new
+"built". The eraser of one customer is built and tested (DR-3, DR-4, DR-7 to DR-10, DR-18), but nothing runs it until its
+worker comes, so `ERASURES` stays off. Revision 2 says how the typed name is compared (DR-13) and that
+the columns only the worker uses come with the worker. Revision 3 says which open proposals end and where a deleted
+customer still shows a name (DR-8), adds rejected requests (DR-7), and splits the eraser from its worker (Slices). Code follows this file; a change to a numbered rule needs a new
 revision of this file first.
 
 Scope: what personal data the hub stores and for how long; how an owner deletes one customer, or the whole
@@ -73,9 +75,8 @@ checks DR-2 and nothing more.
 
 **DR-4. Rows that keep their words by a guard.** No role may change the text of an `inbox_replies` or
 `approvals` row, and that stays so. The eraser replaces such a row in one statement: it goes, and comes back
-with the same ID, people, steps and times, and with `[erased]` for its text. C-34 does the same in two
-statements today, which the database refuses as soon as an agent's draft points at the row. Slice 3 gives
-both the one-statement form, and revises `inbox-home.md` I-4 for it.
+with the same ID, people, steps and times, and with `[erased]` for its text. C-34 does the same. One statement
+matters: in two, the database refuses the first as soon as an agent's draft points at the row.
 
 ### Deleting one customer
 
@@ -99,7 +100,7 @@ collects:
    text: what a request was sent with, where a message went, who called, who wrote. An address that another
    contact has, or that the business or a member uses, is left out, unless it is this contact's own;
 3. every row with one of these addresses that points at no contact: received email, calls, voicemails,
-   outreach prospects, and requests waiting for review;
+   outreach prospects, and requests that wait for a review or were rejected;
 4. every working copy, event and approval that names an ID or address found so far.
 
 A row that points at another contact is left alone, even with the same phone number: two people can share
@@ -114,12 +115,14 @@ lose their own records.
   an address, it gets `<row id>@erased.invalid`, which no message can go to. `erased_at` is set, and nobody
   can change the row again;
 - text about the customer becomes `[erased]`, or "Deleted customer" where a name or title is needed;
-- an open draft is discarded and an open approval is revoked. A message not yet sent finds no approval or no
+- an open draft is discarded. An open approval is revoked when it is about one of the customer's rows or names an ID or
+  address of theirs, such as a deal that somebody proposed for them. A message not yet sent finds no approval or no
   address, so the delivery worker ends it unsent and releases the money held for it (`delivery.md`, as after
   C-34);
 - a request that waited for review is closed as linked to the deleted customer;
 - contacts, the Inbox and search leave the contact out, and its requests no longer count as waiting.
-  Bookings and deals keep their place and say "Deleted customer".
+  Bookings and deals keep their place and say "Deleted customer", so a list of contacts that is asked for by ID still
+  answers with that name, and so does the export. Every action on the contact answers as for one that never was.
 
 **DR-9. Upcoming bookings stay.** The time stays taken until someone cancels it. The confirm card says how
 many there are, because after the deletion nobody can tell the customer.
@@ -128,8 +131,8 @@ many there are, because after the deletion nobody can tell the customer.
 - a **do-not-contact address** (`suppressions`). Without it, the next import could write to a person who
   said stop. It holds the address or number, the channel, the reason and the time, and no name. A "no" that
   is stored with the contact goes on this list first, and so does an address that ever got a marketing
-  message or an outreach email. The unsubscribe link in an old message then has nothing left to do, and
-  answers that the business no longer has the address;
+  message or an outreach email. Somebody who comes back later as a new customer is still on the list. The unsubscribe link in an old message then has nothing left to do, and
+  answers that the business no longer has the address and sends no email to it;
 - **proof of consent to a text-back** (`voice_textback_consents`): the number, the words the caller heard
   and the time. It is the answer to a later complaint about a text.
 
@@ -213,7 +216,8 @@ that still has its text (Shopify names the order when it asks for an erasure, C-
 applied a setup template, and a message send that no worker has taken yet. A repeated click on an
 unsubscribe link answers that it is done, whatever its age.
 
-**DR-18. Every table has a class.** The inventory below exists in code too, as one list that names each
+**DR-18. Every table has a class.** The inventory below exists in code too
+(`packages/core/src/erasure/tables.ts`), as one list that names each
 table of the `public` schema and what a deletion does to it. A test compares the list with the database's
 own catalog, so a new table fails the build until somebody decides. A second test deletes a customer who has
 a row in every table that can hold one, and then searches every row of every table for the name, the
@@ -331,7 +335,8 @@ Each slice brings its own migration: `20261225090000_erasure_requests.sql` holds
 that only the worker uses come with the worker.
 
 - `actions` gets `text_erased_at` and the guard of DR-2.
-- `crm_contacts` gets `erased_at` and a guard: a row with it set never changes.
+- `crm_contacts` gets `erased_at` and a guard: a row with it set never changes, and only the service role sets it
+  (`20261225100000_customer_erasure.sql`). `webhook_deliveries` gets the final reason `customer_erased`.
 - `erasure_requests`: `tenant_id`, `id`, `scope` (`customer` or `business`), `contact_id` (set exactly for a
   customer), `status` (`waiting`, `erasing`, `finished`, `cancelled`, `stopped`), `requested_by`,
   `requested_at`, `due_at`, `cancelled_by`, `cancelled_at`, `first_pass_at`, `finished_at`, `stop_reason`,
@@ -346,12 +351,13 @@ Each is one small pull request, in this order.
 
 1. This contract.
 2. The receipt guard, the request table, the three owner actions with their permission, and the API routes.
-3. The eraser and the worker for one customer, with the tests of DR-18. It revises `inbox-home.md` I-4
-   (DR-4), `booking-customer.md` BC-7 (the link to the contact stays) and `inbound-email.md` IE-35 (received
+3. The eraser of one customer, what the app shows afterwards, and the tests of DR-18. It revises `inbox-home.md`
+   I-4 (DR-4), `booking-customer.md` BC-7 (the link to the contact stays) and `inbound-email.md` IE-35 (received
    email of a deleted customer goes with the rest, so the hand-run delete is not needed).
-4. The worker for a whole business.
-5. The screens: the confirm card on a contact, the account page and the notice.
-6. The 90 days for working copies, and the sweep of unused sign-ups.
+4. The worker that runs it when a request is due, twice (DR-11), with its cron job and the receipt of DR-12.
+5. The worker for a whole business.
+6. The screens: the confirm card on a contact, the account page and the notice.
+7. The 90 days for working copies, and the sweep of unused sign-ups.
 
 ## Tests
 

@@ -17,7 +17,7 @@ export async function getEnrichmentRequest(tx: Transaction, tenantId: string, id
 export async function getContactEnrichment(
   tx: Transaction, tenantId: string, contactId: string, now: Date,
 ): Promise<ContactEnrichment | null> {
-  if (!await qHit(tx, "SELECT 1 FROM crm_contacts WHERE tenant_id=$1 AND id=$2", [tenantId, contactId])) return null;
+  if (!await qHit(tx, "SELECT 1 FROM crm_contacts WHERE tenant_id=$1 AND id=$2 AND erased_at IS NULL", [tenantId, contactId])) return null;
   const profile = await loadProfile(tx, tenantId, contactId);
   const requests = await qAll<RequestRow>(tx,
     `SELECT ${REQUEST_COLUMNS} FROM enrichment_requests WHERE tenant_id=$1 AND contact_id=$2 ORDER BY created_at DESC, id LIMIT 50`,

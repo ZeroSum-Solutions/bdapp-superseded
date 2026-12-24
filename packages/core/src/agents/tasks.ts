@@ -11,7 +11,7 @@ import type { ActionHandler } from "../actions/dispatch.js";
 import { loadApproval, standing } from "../approvals/records.js";
 import { STANDING_COLUMNS, isReadOnly, type PlanStandingRow } from "../billing/plan-gate.js";
 import { leaseLost } from "../automation/worker-loop.js";
-import { parseOrFail } from "../crm/rows.js";
+import { notErased, parseOrFail } from "../crm/rows.js";
 import { derivedId } from "../edge/ids.js";
 import { requireMember } from "../members/access.js";
 import { readGlobalKilled } from "./controls.js";
@@ -110,7 +110,7 @@ export const agentTaskHandlers: Readonly<Record<string, ActionHandler>> = Object
       if (p.onBehalfOf) await requireMember(tx, tid, p.onBehalfOf, null);
       const input = parseOrFail(type.input, p.input);
       for (const [key, table] of Object.entries(INPUT_TABLES))
-        if (input[key] && !(await qOne(tx, `SELECT 1 FROM ${table} WHERE tenant_id=$1 AND id=$2`, [tid, input[key]]))) throw new TenantDenied();
+        if (input[key] && !(await qOne(tx, `SELECT 1 FROM ${table} WHERE tenant_id=$1 AND id=$2${notErased(table)}`, [tid, input[key]]))) throw new TenantDenied();
       await tx.query(`INSERT INTO agent_tasks (tenant_id, id, seat, task_type, input, requested_by, on_behalf_of, next_attempt_at,
         created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$8)`,
       [tid, p.taskId, type.seat, p.type, JSON.stringify(input), binding.actorId, p.onBehalfOf, now]);

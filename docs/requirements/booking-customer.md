@@ -59,8 +59,9 @@ name; with no link, `customer` stays null. Website bookings keep their P-12 cust
 
 **BC-7. Contact deletion.** A `BEFORE DELETE` trigger on `crm_contacts` sets `contact_id` to
 null on the contact's `booking_contacts` rows and bumps their revisions in the same
-transaction; the bookings stay, with no customer. No contact delete action exists yet, so the
-test deletes a contact as the service role; a later erasure action inherits the trigger.
+transaction; the bookings stay, with no customer. No action deletes the row of one contact: the
+deletion of a customer keeps it without their data (`data-retention.md` DR-8), so the link stays and
+the booking says "Deleted customer". The test deletes a contact as the service role.
 
 **BC-8. Book and link in one step.** The booking dialog has an optional "Who is it for?"
 contact search. On submit it runs `booking.create`, then, when a contact was picked,

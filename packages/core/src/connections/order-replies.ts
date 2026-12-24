@@ -93,7 +93,7 @@ export const draftOrderReplyHandler = actionHandler(
     if (order && current?.id !== order.connectionId) throw new Conflict("The store is no longer connected", { reason: "store_not_connected" });
     if (order && (store?.id !== current!.id || store.mark !== current!.mark))
       throw new Conflict("The store changed during the lookup", { reason: "concurrent_update" });
-    if (!(await rowOwned(tx, "SELECT 1 FROM crm_contacts WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [t, p.contactId])))
+    if (!(await rowOwned(tx, "SELECT 1 FROM crm_contacts WHERE tenant_id=$1 AND id=$2 AND erased_at IS NULL FOR UPDATE", [t, p.contactId])))
       throw new TenantDenied("Contact is not owned by this tenant");
     // The worker compared this address. If it is no longer the customer's, the answer is about someone else.
     if ((await currentEmail(tx, t, p.contactId)) !== replyEmail)
@@ -138,7 +138,7 @@ export function createOrderReplyDraft(host: {
       if (await qHit(tx, "SELECT 1 FROM actions WHERE tenant_id=$1 AND idempotency_key=$2", [tenantId, rest.idempotencyKey])) return "replay";
       // Off is checked before anything is charged: a switched-off feature must not use up the business's limit.
       if (!deps.connections?.orderReplies || !deps.connections.shopify) throw new NotFound();
-      if (!(await rowOwned(tx, "SELECT 1 FROM crm_contacts WHERE tenant_id=$1 AND id=$2", [tenantId, req.contactId])))
+      if (!(await rowOwned(tx, "SELECT 1 FROM crm_contacts WHERE tenant_id=$1 AND id=$2 AND erased_at IS NULL", [tenantId, req.contactId])))
         throw new TenantDenied("Contact is not owned by this tenant");
       // The dispatcher checks the plan again. Here it saves a read of the store for a draft that cannot be written.
       await planGate(tx, tenantId, ORDER_REPLY_DRAFT_ACTION, new Date(readClock(deps.clock)));

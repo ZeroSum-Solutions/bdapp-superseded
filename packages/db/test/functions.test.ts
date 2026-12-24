@@ -27,7 +27,7 @@ const OUR_FNS = [
   "business_profiles_sync_name()", "business_profiles_tenant_name()", "business_profiles_time_zone_known()",
   "calendar_connections_runtime_guard()", "catalog_attributes_valid(jsonb)", "catalog_revision_step()", "connections_guard()",
   "connections_native_guard()", "connections_org_budget(timestamp with time zone,text,text)", "connections_take_attempt()",
-  "crm_contacts_clear_region_attest()", "crm_deals_stage_live()", "crm_deals_won_at()", "crm_stages_archive_empty()",
+  "crm_contacts_clear_region_attest()", "crm_contacts_erased_guard()", "crm_deals_stage_live()", "crm_deals_won_at()", "crm_stages_archive_empty()",
   "document_intake_bbox_valid(jsonb)", "document_intake_jobs_transition()", "document_intake_rows_guard()", "erasure_requests_guard()", "image_variants_guard()",
   "inbound_email_addresses_create()", "inbound_email_new_handle()", "inbound_email_route(text)", "inbound_emails_guard()",
   "inbound_emails_references_valid(text[])", "inbox_replies_guard()", "outreach_campaigns_runtime_guard()",

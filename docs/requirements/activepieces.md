@@ -84,7 +84,8 @@ catch-webhook server on 127.0.0.1. The Mac sets the variables in W-14 when this 
   cap (8), then dead-letters (`max_attempts`). A disabled endpoint or a refused URL
   dead-letters at once (`url_refused`), including a name whose DNS answer is a refused address. As for email (`approvals.md` A-8, A-10), an event whose action ran under
   a stored approval is queued and sent only while that approval stands; once it is revoked or
-  expired, the next attempt dead-letters it (`approval_withdrawn`). Every attempt is recorded with its status or error code; the reply
+  expired, the next attempt dead-letters it (`approval_withdrawn`). The deletion of the customer it is about empties its body and dead-letters
+  it if it has not left yet (`customer_erased`, `data-retention.md` DR-8). Every attempt is recorded with its status or error code; the reply
   body is never stored.
 - **W-9 Tokens.** An owner creates a named token with scopes and an optional expiry
   (1 to 365 days). The secret `zsap1_…` is shown once. It carries the tenant and token IDs and

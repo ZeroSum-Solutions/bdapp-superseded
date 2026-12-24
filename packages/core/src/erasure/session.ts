@@ -22,7 +22,7 @@ export function createErasureSession(deps: EdgeDependencies, principal: Principa
     async customerState(rawId: unknown): Promise<C.CustomerErasureState> {
       const id = parseId(rawId, "contact ID");
       return read("customers", async (tx) => {
-        mustFind(await qFirst(tx, "SELECT 1 AS found FROM crm_contacts WHERE tenant_id=$1 AND id=$2", [tenantId, id]));
+        mustFind(await qFirst(tx, "SELECT 1 AS found FROM crm_contacts WHERE tenant_id=$1 AND id=$2 AND erased_at IS NULL", [tenantId, id]));
         return {
           request: await openErasure(tx, tenantId, id),
           upcomingBookings: await upcomingBookings(tx, tenantId, id, new Date(readClock(deps.clock))),

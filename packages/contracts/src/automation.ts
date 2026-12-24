@@ -48,7 +48,7 @@ export type WebhookEndpointList = z.infer<typeof webhookEndpointListSchema>;
 export const webhookDeliveryStatusSchema = z.enum(["pending", "leased", "delivered", "dead"]);
 export type WebhookDeliveryStatus = z.infer<typeof webhookDeliveryStatusSchema>;
 export const webhookDeliveryFinalReasonSchema = z.enum([
-  "max_attempts", "endpoint_gone", "endpoint_disabled", "url_refused", "worker_error", "approval_withdrawn",
+  "max_attempts", "endpoint_gone", "endpoint_disabled", "url_refused", "worker_error", "approval_withdrawn", "customer_erased",
 ]);
 export const webhookDeliverySchema = obj({
   id: idSchema, endpointId: idSchema, eventId: z.string(), eventType: automationEventTypeSchema,

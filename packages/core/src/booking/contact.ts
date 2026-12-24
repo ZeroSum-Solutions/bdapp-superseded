@@ -55,7 +55,7 @@ const contactHandler = <P extends { bookingId: string; expectedRevision: number 
 export const linkBookingContactHandler = contactHandler(linkBookingContactCommandSchema,
   async ({ tx, t, actorId, at, payload, state }) => {
     const contact = await one<{ display_name: string | null }>(tx,
-      "SELECT display_name FROM crm_contacts WHERE tenant_id=$1 AND id=$2 FOR KEY SHARE", [t, payload.contactId]);
+      "SELECT display_name FROM crm_contacts WHERE tenant_id=$1 AND id=$2 AND erased_at IS NULL FOR KEY SHARE", [t, payload.contactId]);
     if (!contact) throw new NotFound();
     if (state.contactId === payload.contactId) return resultOf(payload.bookingId, state.contactId, state.name, state.revision);
     const rev = state.hasRow

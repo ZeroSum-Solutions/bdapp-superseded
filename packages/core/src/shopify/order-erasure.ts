@@ -5,9 +5,10 @@ import { keepReceipt } from "../actions/receipt.js";
 import { asObj, qAll } from "../common.js";
 import { ORDER_REPLY_SUMMARY } from "../connections/order-replies.js";
 import { serviceActor } from "../edge/dispatch-util.js";
+import { ERASED, rewriteRows } from "../erasure/blank.js";
 import { SEND_REPLY_ACTION } from "../inbox/replies.js";
 
-export const ERASED = "[erased]";
+export { ERASED };
 const eraserActor = serviceActor("shopify-order-erasure");
 const js = (v: unknown) => JSON.stringify(v);
 const NOTE = "The store asked us to erase this order";
@@ -20,12 +21,6 @@ const blank = (value: unknown, text: string, key: string | null = null): unknown
   if (typeof value !== "object" || value === null) return value;
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, blank(v, text, k)]));
 };
-/** For rows that no role may change this way: each goes and comes back changed. Answers with the rows as they were. */
-async function rewrite<T extends object>(tx: Transaction, table: "approvals" | "inbox_replies", where: string, params: readonly unknown[], change: (row: T) => object) {
-  const rows = (await qAll<{ row: T }>(tx, `DELETE FROM ${table} WHERE tenant_id=$1 AND ${where} RETURNING to_jsonb(${table}) AS row`, [...params])).map((r) => r.row);
-  await tx.query(`INSERT INTO ${table} SELECT * FROM jsonb_populate_recordset(NULL::${table}, $1::jsonb)`, [js(rows.map((r) => ({ ...r, ...change(r) })))]);
-  return rows;
-}
 const UUID = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g;
 /** Whether a key names the order. Letters alone turn up inside any word (`A` in `approval:`), so such a number must stand by itself. */
 const names = (key: string, r: { orderId: string; number: string }) => {
@@ -71,7 +66,7 @@ export async function eraseOrderReplies(tx: Transaction, scope: OrderScope, now:
         WHERE tenant_id=$1 AND target_type='inbox_reply' AND target_id=ANY($2::uuid[]) AND status IN ('pending','approved')`,
       [t, ids, eraserActor(t), now, NOTE]);
     // Only a send's payload is the server's own (approvals.md A-16). Any other proposal keeps what the caller sent, whatever that is.
-    await rewrite<{ action_type: string; target_id: string; decision_note: string | null; revoke_note: string | null }>(tx, "approvals",
+    await rewriteRows<{ id: string; action_type: string; target_id: string; decision_note: string | null; revoke_note: string | null }>(tx, "approvals",
       `target_type='inbox_reply' AND target_id=ANY($2::uuid[]) AND (summary<>$3 OR decision_note IS NOT NULL OR revoke_note<>$4 OR action_type<>$5)`,
       [t, ids, ORDER_REPLY_SUMMARY, NOTE, SEND_REPLY_ACTION],
       (r) => ({ summary: ORDER_REPLY_SUMMARY, decision_note: r.decision_note && ERASED, revoke_note: r.revoke_note === NOTE ? NOTE : r.revoke_note && ERASED,
@@ -87,7 +82,7 @@ export async function eraseOrderReplies(tx: Transaction, scope: OrderScope, now:
     // One that is still open, or that no delivery will settle any more, ends here: `[erased]` is never approved or sent.
     const end = (r: { id: string; status: string }) => r.status === "draft" ? { status: "discarded", discarded_by: eraserActor(t), discarded_at: now }
       : r.status === "approved" && !taken.some((d) => d.id === r.id) ? { status: "failed", settled_at: now } : {};
-    const rows = await rewrite<{ id: string; body: string; status: string }>(tx, "inbox_replies", "id=ANY($2::uuid[])", [t, ids],
+    const rows = await rewriteRows<{ id: string; body: string; status: string }>(tx, "inbox_replies", "id=ANY($2::uuid[])", [t, ids],
       (r) => ({ body: ERASED, ...end(r) }));
 
     const texts = new Map(rows.map((r) => [r.id, r.body])), textOf = (reply: string) => texts.get(reply) ?? ERASED, byReply = new Map(replies.map((r) => [r.id, r]));

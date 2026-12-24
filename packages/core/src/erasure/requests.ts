@@ -3,7 +3,7 @@ import * as C from "@zs/contracts";
 import type { Transaction } from "@zs/db";
 import type { ActionHandler } from "../actions/dispatch.js";
 import { qFirst, qHit } from "../common.js";
-import { actionHandler, clockInstant, countRows, iso, lockKey, tenantVisible } from "../crm/rows.js";
+import { actionHandler, clockInstant, countRows, iso, lockKey, notErased, tenantVisible } from "../crm/rows.js";
 import { requireMember } from "../members/access.js";
 
 const HOUR_MS = 3_600_000, OPEN = "status IN ('waiting','erasing')";
@@ -47,7 +47,7 @@ const target = (type: string, visible: (tx: Transaction, t: C.Target) => Promise
   if (!(await visible(tx, t))) throw new C.NotFound();
   return { tenantId: t.tenantId, type, id: t.id };
 };
-const has = (table: string) => (tx: Transaction, t: C.Target) => qHit(tx, `SELECT 1 FROM ${table} WHERE tenant_id=$1 AND id=$2`, [t.tenantId, t.id]);
+const has = (table: string) => (tx: Transaction, t: C.Target) => qHit(tx, `SELECT 1 FROM ${table} WHERE tenant_id=$1 AND id=$2${notErased(table)}`, [t.tenantId, t.id]);
 
 /** DR-13: a name as somebody reads and types it: single spaces, any case, and the curly marks that a phone puts in by itself. */
 const typed = (name: string) => name.normalize("NFC").replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();

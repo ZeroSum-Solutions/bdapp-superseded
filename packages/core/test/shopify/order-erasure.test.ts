@@ -218,6 +218,19 @@ describe("customers/redact (C-34)", () => {
     expect(again).not.toContain(o.track);
   });
 
+  it("erases a reply and its proposal that an agent's own record points at", async () => {
+    const o = await drafted(), item = randomUUID(), run = randomUUID(), page = randomUUID(), at = new Date(env.clock.now());
+    await env.rows("INSERT INTO booking_pages (tenant_id,id,title,created_at) VALUES ($1,$2,'Page',$3)", [env.a, page, at]);
+    await env.rows(`INSERT INTO intake_items (tenant_id,id,page_id,submitted_name,submitted_email,status,contact_id,created_at)
+      VALUES ($1,$2,$3,'Visitor','visitor@example.test','new_contact',$4,$5)`, [env.a, item, page, o.contactId, at]);
+    await env.rows("INSERT INTO agent_runs (tenant_id,id,started_at,max_decisions) VALUES ($1,$2,$3,1)", [env.a, run, at]);
+    await env.rows(`INSERT INTO agent_followups (tenant_id,id,run_id,intake_item_id,contact_id,outcome,reply_id,approval_id,created_at)
+      SELECT $1,$2,$3,$4,$5,'drafted',$6,id,$7 FROM approvals WHERE target_id=$6`, [env.a, randomUUID(), run, item, o.contactId, o.replyId, at]);
+    expect(await send("customers/redact", customer([o]))).toEqual({ status: 200 });
+    expect([await holding([o]), await texts([o])]).toEqual([[], ["[erased]"]]);
+    expect(await env.count("SELECT 1 FROM agent_followups WHERE reply_id=$1", [o.replyId])).toBe(1);
+  });
+
   it("changes a key that names the order, and leaves one that only holds its digits by chance", async () => {
     const o = await drafted(), id = (await env.one<{ id: string }>("SELECT id FROM approvals WHERE target_id=$1", [o.replyId])).id;
     const chance = `00000000-0000-4000-8000-${o.orderId}`;
@@ -297,7 +310,7 @@ describe("customers/redact (C-34)", () => {
     await disconnect(env.a);
     const works = env.service;
     env.service = (work) => works((tx) => work({ ...tx, query: (async (sql: string, p?: unknown[]) => {
-      if (sql.startsWith("DELETE FROM inbox_replies")) throw new Error("lost connection");
+      if (sql.startsWith("WITH gone AS (DELETE FROM inbox_replies")) throw new Error("lost connection");
       return tx.query(sql, p);
     }) as typeof tx.query }));
     try { await expect(send("customers/redact", customer([o]), { id })).rejects.toThrow("lost connection"); } finally { env.service = works; }
@@ -348,7 +361,7 @@ describe("customers/redact (C-34)", () => {
     // A new proposal comes too late, whatever it asks for, then and at any time after. So its words are never kept.
     for (const type of ["inbox.reply.send", "inbox.reply.discard"]) {
       const late = await drafted();
-      expect(await meanwhile(late, /^DELETE FROM inbox_replies/, () => propose(late, s(), type))).toMatchObject({ refused: { reason: "not_draft", status: "discarded" } });
+      expect(await meanwhile(late, /^SELECT to_jsonb.x. AS row FROM inbox_replies/, () => propose(late, s(), type))).toMatchObject({ refused: { reason: "not_draft", status: "discarded" } });
       await expectErr(propose(late, s(), type), "Conflict", { reason: "not_draft", status: "discarded" });
       expect([await status(late), await holding([late])]).toEqual(["discarded", []]);
     }
@@ -358,19 +371,19 @@ describe("customers/redact (C-34)", () => {
     expect((await propose({ replyId: plain, number: "", track: "" })).result.status).toBe("pending");
     // The row that a step waits for goes and comes back. It is there, so nobody is told that it is not theirs.
     const [dropped, resumed, noted] = [await drafted(), await drafted(), await drafted()];
-    expect(await meanwhile(dropped, /^INSERT INTO inbox_replies/, () => s().discardReply(dropped.replyId, {}, randomUUID())))
+    expect(await meanwhile(dropped, /^WITH gone AS .DELETE FROM inbox_replies/, () => s().discardReply(dropped.replyId, {}, randomUUID())))
       .toMatchObject({ refused: { reason: "not_draft", status: "discarded" } });
     await approveOnly(resumed);
-    expect(await meanwhile(resumed, /^INSERT INTO inbox_replies/, () => approve(resumed))).toMatchObject({ refused: { reason: "not_draft" } });
+    expect(await meanwhile(resumed, /^WITH gone AS .DELETE FROM inbox_replies/, () => approve(resumed))).toMatchObject({ refused: { reason: "not_draft" } });
     const id = await approveOnly(noted, "Fine");
-    expect(await meanwhile(noted, /^INSERT INTO approvals/, () => s().revokeApproval(id, {}, randomUUID()))).toMatchObject({ refused: { reason: "approval_not_revocable" } });
+    expect(await meanwhile(noted, /^WITH gone AS .DELETE FROM approvals/, () => s().revokeApproval(id, {}, randomUUID()))).toMatchObject({ refused: { reason: "approval_not_revocable" } });
     // The first proposal's row goes and comes back too when it has a note. A new proposal still finds it there.
     const locked = await drafted();
     await approveOnly(locked, "Fine");
-    expect(await meanwhile(locked, /^INSERT INTO approvals/, () => propose(locked))).toMatchObject({ refused: { reason: "not_draft" } });
+    expect(await meanwhile(locked, /^WITH gone AS .DELETE FROM approvals/, () => propose(locked))).toMatchObject({ refused: { reason: "not_draft" } });
     // A discard that the erasure had not reached yet stands, although its proposal was withdrawn by then.
     const early = await drafted();
-    expect(await meanwhile(early, /^DELETE FROM inbox_replies/, () => s().discardReply(early.replyId, {}, randomUUID()))).toMatchObject({ value: { result: { status: "discarded" } } });
+    expect(await meanwhile(early, /^SELECT to_jsonb.x. AS row FROM inbox_replies/, () => s().discardReply(early.replyId, {}, randomUUID()))).toMatchObject({ value: { result: { status: "discarded" } } });
   });
 
   it("holds a proposal that was being saved when the erasure began, before anyone can approve it", async () => {

@@ -1291,7 +1291,8 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
     a word of its own; one with a digit counts wherever it stands, because a key too many costs only a replay.
     IDs, times, who did what, the outcome and the contact's address on the proposal stay, so an answered customer still counts as
     answered. No role may change a reply's text (`inbox-home.md` I-4) or a rejected or withdrawn proposal (`approvals.md` A-2), so
-    the worker, as the service role, deletes such a row and writes it again without the words.
+    the worker, as the service role, deletes such a row and writes it again without the words, in one statement, so a record that
+    points at the row (an agent's draft) never misses it.
   - Nothing goes out afterwards. Every open or given approval of the reply is revoked, by an actor that the server derives
     for the tenant. A draft becomes `discarded`, and an approved reply whose send was not taken in yet becomes `failed` and its event is
     marked done. The delivery worker reads the approval before every attempt (`delivery.md` D-6), so a retry, and a repeat after an

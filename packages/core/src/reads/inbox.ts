@@ -45,14 +45,16 @@ interface ThreadRow {
   kind: ThreadKind; id: string; last_activity_at: Date;
   needs_reply: boolean; needs_review: boolean; drafts: number; sort_value: string;
 }
+/** data-retention.md DR-8: a deleted customer has no thread. Read once, from the index of the deleted ones. */
+const LIVE = "contact_id <> ALL (ARRAY(SELECT id FROM crm_contacts WHERE tenant_id=$1 AND erased_at IS NOT NULL))";
 const threads = (k: string, id: string, email: boolean) => `
   WITH requests AS (
-    SELECT contact_id, max(created_at) AS last_in FROM intake_items WHERE tenant_id=$1 AND contact_id IS NOT NULL
+    SELECT contact_id, max(created_at) AS last_in FROM intake_items WHERE tenant_id=$1 AND contact_id IS NOT NULL AND ${LIVE}
        AND (${k}::text IS NULL OR (${k} = 'customer' AND contact_id = ${id}::uuid)) GROUP BY contact_id
   ), replies AS (
     SELECT contact_id, max(greatest(created_at, approved_at, settled_at)) AS last_out,
            max(approved_at) AS last_approved, (count(*) FILTER (WHERE status = 'draft'))::int AS drafts
-      FROM inbox_replies WHERE tenant_id=$1 AND status <> 'discarded'
+      FROM inbox_replies WHERE tenant_id=$1 AND status <> 'discarded' AND ${LIVE}
        AND (${k}::text IS NULL OR (${k} = 'customer' AND contact_id = ${id}::uuid)) GROUP BY contact_id
   ), threads AS (
     SELECT 'customer'::text AS kind, coalesce(q.contact_id, r.contact_id) AS id,

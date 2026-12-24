@@ -32,7 +32,7 @@ function enrichmentConfig(config: unknown): EnrichmentConfig {
 }
 const resolveContact = async (tx: Transaction, target: Target): Promise<Target | null> => {
   if (target.type !== "contact") throw new ValidationFailed("This action requires a contact target");
-  return (await qHit(tx, "SELECT 1 FROM crm_contacts WHERE tenant_id=$1 AND id=$2", [target.tenantId, target.id]))
+  return (await qHit(tx, "SELECT 1 FROM crm_contacts WHERE tenant_id=$1 AND id=$2 AND erased_at IS NULL", [target.tenantId, target.id]))
     ? { tenantId: target.tenantId, type: "contact", id: target.id } : null;
 };
 /** Upserts crm_contact_profile with fixed column names and bumps revision on conflict. */

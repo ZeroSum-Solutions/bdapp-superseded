@@ -15,6 +15,7 @@ const withConsent = async (tx: Transaction, tenantId: string, rows: readonly Con
   return rows.map((r) => contactRecord(r, byContact.get(r.id) ?? new Map()));
 };
 const CONTACT_NAME_KEY = "lower(coalesce(display_name, normalized_email, e164_phone))"; // Matches index crm_contacts_tenant_name.
+/** A deleted customer is in no list or search. Asked for by ID it is there, because a deal or booking still says whose it was (DR-8). */
 export async function listContacts(tx: Transaction, tenantId: string, query: ListContactsQuery): Promise<ContactPage> {
   const search = query.search ? likePattern(query.search) : null, ids = query.ids ? query.ids.toLowerCase().split(",") : null;
   const kind: CursorKind = query.sort === "name" ? "contacts.name" : "contacts.recent";
@@ -25,7 +26,7 @@ export async function listContacts(tx: Transaction, tenantId: string, query: Lis
     `SELECT ${contactColumns}, ${byName ? CONTACT_NAME_KEY : timestampToMicros("created_at")} AS sort_value
        FROM crm_contacts WHERE tenant_id=$1
         AND ($4::text IS NULL OR display_name ILIKE $4 OR normalized_email ILIKE $4 OR e164_phone ILIKE $4)
-        AND ($5::uuid[] IS NULL OR id = ANY($5)) ${pos}
+        AND CASE WHEN $5::uuid[] IS NULL THEN erased_at IS NULL ELSE id = ANY($5) END ${pos}
       ORDER BY ${byName ? `${CONTACT_NAME_KEY}, id` : "created_at DESC, id"} LIMIT $2 OFFSET $3`,
     [tenantId, query.limit + 1, query.offset, search, ids, ...(cursor ?? [])]);
   const records = await withConsent(tx, tenantId, rows);
@@ -33,7 +34,7 @@ export async function listContacts(tx: Transaction, tenantId: string, query: Lis
 }
 export async function getContact(tx: Transaction, tenantId: string, id: string): Promise<ContactRecord> {
   const [contact] = await withConsent(tx, tenantId,
-    await qAll<ContactRow>(tx, `SELECT ${contactColumns} FROM crm_contacts WHERE tenant_id=$1 AND id=$2`, [tenantId, id]));
+    await qAll<ContactRow>(tx, `SELECT ${contactColumns} FROM crm_contacts WHERE tenant_id=$1 AND id=$2 AND erased_at IS NULL`, [tenantId, id]));
   if (!contact) throw new NotFound("Contact not found");
   return contact;
 }

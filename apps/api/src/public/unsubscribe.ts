@@ -37,6 +37,8 @@ const CONFIRM_HTML = page("Unsubscribe", [
 ].join("\n"));
 const DONE_HTML = page("Unsubscribed",
   '<h1>You are unsubscribed</h1>\n<p>This business will send no more emails to this address.</p>');
+const ERASED_HTML = page("Nothing to stop",
+  '<h1>Nothing to stop</h1>\n<p>This business deleted your details and no longer has this address, so it sends no emails to it.</p>');
 
 export function unsubscribeRoutes(
   edge: EdgeDependencies, config: UnsubscribeConfig, requestEdge: (c: Context<AppEnv>) => EdgeDependencies,
@@ -57,13 +59,12 @@ export function unsubscribeRoutes(
   return new Hono<AppEnv>().use("/unsubscribe/*", noStore).use("/unsubscribe/*", limitBody(PUBLIC_BODY_LIMIT))
     .get("/unsubscribe/:token", async (c) => {
       const token = c.req.param("token");
-      await (await admit(c, token, "read")).check(token);
-      return c.html(CONFIRM_HTML, 200, PAGE_HEADERS);
+      const { erased } = await (await admit(c, token, "read")).check(token);
+      return c.html(erased ? ERASED_HTML : CONFIRM_HTML, 200, PAGE_HEADERS);
     })
     .post("/unsubscribe/:token", async (c) => {
       const token = c.req.param("token"), session = await admit(c, token, "write");
       await c.req.arrayBuffer();
-      await session.unsubscribe(token);
-      return c.html(DONE_HTML, 200, PAGE_HEADERS);
+      return c.html(await session.unsubscribe(token) ? DONE_HTML : ERASED_HTML, 200, PAGE_HEADERS);
     });
 }

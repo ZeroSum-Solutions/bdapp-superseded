@@ -1,12 +1,13 @@
 # M3d: prepaid wallet and message delivery
 
-Status: draft contract for M3d (2026-10-20), revision 8 (2026-12-24), with a D-6 addition on 2026-11-11 (a queued review
+Status: draft contract for M3d (2026-10-20), revision 9 (2026-12-24), with a D-6 addition on 2026-11-11 (a queued review
 request needs a `completed` booking at send time). Revision 6 (ZSB-41, `approvals.md` A-16): an
 approved send binds the normalized destination and the rendered subject and body as shown to the
 approver; D-1's event carries the bound `destination`, the content digest covers it, and D-6
 blocks `destination_changed` when the contact's address is no longer the bound one. Revision 7 (ZSB-73): D-6 says
 that an order reply blocked that way is never approved for another address. Revision 8 (ZSB-29): D-12, the hold of
-a tenant stop; D-3 skips held messages; D-8, a definite `failed` answer ends the dedupe window. Code follows this file;
+a tenant stop; D-3 skips held messages; D-8, a definite `failed` answer ends the dedupe window. Revision 9 (ZSB-31): D-9,
+the link of a deleted customer. Code follows this file;
 a change to a numbered rule needs a new revision of this file first. Revision 5 changes D-6 and
 D-9 so a one-click unsubscribe stops marketing email only, and adds D-11 (wallet reservations
 for any priced job). D-11 is built (migration `20261023300000_wallet_job_reservations.sql`,
@@ -201,7 +202,8 @@ member cannot take a recipient's key first:
   checks the token before any database work: a forged token is rate limited per caller
   address, a valid one per delivery, because one-click POSTs come from a few mailbox-provider
   servers that every recipient shares. The counts are shared by every API instance
-  (public-intake.md P-10).
+  (public-intake.md P-10). Once the customer is deleted (`data-retention.md` DR-10), a valid token changes
+  nothing: the page says that the business no longer has the address and sends no email to it.
 - SMS: an inbound message whose whole text is a stop keyword (`STOP`, `STOPALL`,
   `UNSUBSCRIBE`, `CANCEL`, `END`, `QUIT`, `REVOKE`, `OPTOUT`, any case, surrounding
   space and punctuation ignored) suppresses the sender's number with reason `stop` and gets

@@ -25,7 +25,7 @@ async function requireStage(tx: Transaction, t: string, pipelineId: string, stag
 const createDealHandler = actionHandler(createTarget("crm_deals", "deal", "deal"), createDealCommandSchema,
   async ({ tx, binding: { tenantId: t }, now, payload: input }) => {
     // C-13: parent ownership (TenantDenied) before stage membership (ValidationFailed).
-    const contactOk = await rowOwned(tx, "SELECT 1 FROM crm_contacts WHERE tenant_id=$1 AND id=$2 FOR KEY SHARE", [t, input.contactId]);
+    const contactOk = await rowOwned(tx, "SELECT 1 FROM crm_contacts WHERE tenant_id=$1 AND id=$2 AND erased_at IS NULL FOR KEY SHARE", [t, input.contactId]);
     await requireStage(tx, t, input.pipelineId, input.stageId, contactOk, "The stage does not belong to the pipeline");
     return { result: dealRecord((await one<DealRow>(tx,
       `INSERT INTO crm_deals (tenant_id,id,contact_id,pipeline_id,stage_id,title,revision,created_at,updated_at)

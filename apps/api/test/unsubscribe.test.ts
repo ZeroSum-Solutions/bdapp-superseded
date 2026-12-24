@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { signUnsubscribeToken } from "@zs/core";
+import { eraseCustomer, signUnsubscribeToken } from "@zs/core";
 import { PREVIOUS_UNSUBSCRIBE_SECRET, UNSUBSCRIBE_SECRET } from "./helpers.js";
 import {
   countActions, countRows, ipSeq, listSuppressions, seedDelivery, supOf, useHarness, withHarness, type TenantSetup,
@@ -61,6 +61,18 @@ describe("unsubscribe (RFC 8058, D-9)", () => {
     expect([(await view(prevTok)).status, (await oneClick(prevTok)).status, bigRes.status,
       (await supOf(h, h.a.tenantId, rot.address!)).length, (await supOf(h, h.a.tenantId, bigTarget.address!)).length])
       .toEqual([200, 200, 413, 1, 0]);
+  });
+
+  it("tells a deleted customer that there is nothing left to stop, and records nothing (data-retention.md DR-10)", async () => {
+    const h = getH(), { token, deliveryId, address } = await sent(h.a), tenantId = h.a.tenantId;
+    await h.fixture.service(async (tx) => eraseCustomer(tx, { tenantId,
+      contactId: (await tx.query<{ id: string }>("SELECT contact_id AS id FROM message_deliveries WHERE id=$1", [deliveryId])).rows[0]!.id }, new Date()));
+    const before = [await listSuppressions(h, tenantId), await countActions(h, tenantId)];
+    for (const res of [await view(token), await oneClick(token)]) {
+      expect([res.status, /Nothing to stop/.test(res.text), /<form/.test(res.text), res.headers.get("cache-control")]).toEqual([200, true, false, "no-store"]);
+      expect(res.text).not.toContain(address);
+    }
+    expect([await listSuppressions(h, tenantId), await countActions(h, tenantId)]).toEqual(before);
   });
 
   it("answers shared 404 for forged/unusable/cross-tenant tokens; rate-limits in Postgres; 404s when off", async () => {

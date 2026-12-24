@@ -21,6 +21,7 @@ export const crmContacts = pgTable("crm_contacts", {
   tenantId: uuid("tenant_id").notNull(), id: uuid("id").notNull(), displayName: text("display_name"),
   normalizedEmail: text("normalized_email").default(sql`('unset-' || gen_random_uuid()::text || '@placeholder.invalid')`),
   e164Phone: text("e164_phone"), createdAt: ts("created_at").notNull(), updatedAt: ts("updated_at").notNull(),
+  erasedAt: ts("erased_at"), // data-retention.md DR-8: only the deletion worker sets it, and then the row never changes.
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.id] }),
   fk("crm_contacts_tenant_id_fkey", [t.tenantId], [tenants.tenantId]),
@@ -33,6 +34,7 @@ export const crmContacts = pgTable("crm_contacts", {
   uniqueIndex("crm_contacts_tenant_phone").on(t.tenantId, t.e164Phone).where(sql`${t.e164Phone} IS NOT NULL`),
   index("crm_contacts_tenant_recent").on(t.tenantId, t.createdAt.desc().nullsFirst(), t.id),
   index("crm_contacts_tenant_name").on(t.tenantId, sql`lower(COALESCE(${t.displayName}, ${t.normalizedEmail}, ${t.e164Phone}))`, t.id),
+  index("crm_contacts_erased").on(t.tenantId, t.id).where(sql`${t.erasedAt} IS NOT NULL`),
   tenantPolicy(t.tenantId),
 ]).enableRLS();
 

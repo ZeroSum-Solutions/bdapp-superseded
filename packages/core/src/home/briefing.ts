@@ -48,7 +48,7 @@ export async function homeBriefing(
     threads: () => countWaitingThreads(tx, tid),
     bookings_today: () => count(tx, "bookings WHERE tenant_id=$1 AND status='confirmed' AND starts_at>=$2 AND starts_at<$3",
       [tid, new Date(today.from), new Date(today.to)]),
-    new_leads: () => count(tx, "crm_contacts WHERE tenant_id=$1 AND created_at>$2", [tid, since]),
+    new_leads: () => count(tx, "crm_contacts WHERE tenant_id=$1 AND created_at>$2 AND erased_at IS NULL", [tid, since]),
     reply_drafts: () => count(tx, "inbox_replies WHERE tenant_id=$1 AND drafted_by=ANY($2::uuid[]) AND created_at>$3",
       [tid, seatPrincipals(tid, "assistant"), since]),
     reminders: () => queued(tx, tid, "appointment_reminder", since),

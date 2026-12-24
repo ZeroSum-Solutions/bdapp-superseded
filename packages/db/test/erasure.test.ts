@@ -91,3 +91,16 @@ it("lets the API's login only take a waiting request back, and keeps a closed on
     await expectCode(t.admin((tx) => tx.query(`UPDATE erasure_requests SET due_at=now()${W}`, [tid, closed])), "23514", "erasure_requests_guard");
   }
 });
+
+it("keeps a deleted customer as it is, and lets only the service role delete one (DR-8)", async () => {
+  const [gone, here] = [await seedContact(t.s, tid), await seedContact(t.s, tid)];
+  await t.s.exec("UPDATE crm_contacts SET display_name='Deleted customer', erased_at=$3 WHERE tenant_id=$1 AND id=$2", [tid, gone, AT]);
+  for (const set of ["display_name='Mira'", "erased_at=NULL", "updated_at=now()"])
+    for (const [who, run] of writers())
+      await expectCode(run((tx) => tx.query(`UPDATE crm_contacts SET ${set} WHERE tenant_id=$1 AND id=$2`, [tid, gone])), "23514", "crm_contacts_erased_guard", `${who} ${set}`);
+  await expectCode(t.a.exec("UPDATE crm_contacts SET display_name='Mira' WHERE tenant_id=$1 AND id=$2", [tid, gone]), "23514", "crm_contacts_erased_guard");
+  await expectCode(t.a.exec("UPDATE crm_contacts SET erased_at=now() WHERE tenant_id=$1 AND id=$2", [tid, here]), "42501");
+  await expectCode(t.a.exec("INSERT INTO crm_contacts (tenant_id,id,display_name,created_at,updated_at,erased_at) VALUES ($1,$2,'Mira',now(),now(),now())",
+    [tid, randomUUID()]), "42501", "crm_contacts_erased_guard");
+  expect((await t.b.exec("UPDATE crm_contacts SET display_name='Mira' WHERE id=$1", [here])).rowCount).toBe(0);
+});

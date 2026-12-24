@@ -7,6 +7,7 @@ import { recordSmsStatus } from "../delivery/sms-status.js";
 import { liftSuppression, recordSmsReply, recordSuppression, smsKeyword, suppressionTargetId } from "../delivery/suppression.js";
 import { TWILIO_OPTED_OUT_ERROR, type TwilioInbound, type TwilioStatusCallback } from "../delivery/twilio-webhook.js";
 import { verifyUnsubscribeToken, type UnsubscribeSecrets } from "../delivery/unsubscribe.js";
+import { isErasedAddress } from "../erasure/blank.js";
 import { directCommand, loadDelivery, only, parseInput, serviceActor } from "./dispatch-util.js";
 import { directDispatch, type EdgeDependencies } from "./session.js";
 
@@ -31,21 +32,27 @@ export function createUnsubscribeSession(deps: EdgeDependencies, secrets: Unsubs
     const ref = verifyUnsubscribeToken(secrets, token);
     if (!ref) throw new C.NotFound();
     const found = await deps.db.tenant(ref.tenantId, async (tx) => {
-      const d = await qFirst<{ channel: C.DeliveryChannel; recipient_address: string | null }>(tx,
-        "SELECT channel,recipient_address FROM message_deliveries WHERE tenant_id=$1 AND id=$2", [ref.tenantId, ref.deliveryId]);
+      const d = await qFirst<{ channel: C.DeliveryChannel; recipient_address: string | null; erased: boolean }>(tx,
+        `SELECT channel, recipient_address, EXISTS (SELECT 1 FROM crm_contacts c WHERE c.tenant_id=d.tenant_id AND c.id=d.contact_id
+          AND c.erased_at IS NOT NULL) AS erased FROM message_deliveries d WHERE tenant_id=$1 AND id=$2`, [ref.tenantId, ref.deliveryId]);
+      if (d?.erased && d.channel === "email") return "erased" as const;
       if (d) return d.channel === "email" && d.recipient_address
         ? { address: d.recipient_address, source: `email:${ref.deliveryId}` } : null;
       const s = await qFirst<{ recipient_address: string }>(tx,
         "SELECT recipient_address FROM outreach_sends WHERE tenant_id=$1 AND id=$2", [ref.tenantId, ref.deliveryId]);
+      if (s && isErasedAddress(s.recipient_address)) return "erased" as const;
       return s ? { address: s.recipient_address.toLowerCase(), source: `outreach:${ref.deliveryId}` } : null;
     });
     if (!found) throw new C.NotFound();
-    return { ref, ...found };
+    return found === "erased" ? null : { ref, ...found };
   }
   return {
-    check: async (token: string): Promise<{ valid: true }> => (await resolve(token), { valid: true }),
+    /** `erased`: the customer was deleted (data-retention.md DR-10), so there is no address left to stop. */
+    check: async (token: string): Promise<{ valid: true; erased?: true }> => (await resolve(token) ? { valid: true } : { valid: true, erased: true }),
     unsubscribe: async (token: string) => {
-      const { ref, address, source } = await resolve(token);
+      const found = await resolve(token);
+      if (!found) return null;
+      const { ref, address, source } = found;
       const run = directDispatch(deps, ref.tenantId, unsubscribeActorId(ref.tenantId), only(C.SUPPRESSION_RECORD_ACTION));
       return suppressCmd(run, ref.tenantId, `unsubscribe:${ref.deliveryId}`, "email", address, "unsubscribe", source);
     },

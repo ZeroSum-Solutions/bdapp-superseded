@@ -1096,7 +1096,8 @@ against the pinned Supabase Root 2021 CA.
    | `DELIVERY_CRON_SCHEDULE`, `BILLING_CRON_SCHEDULE`, `CALENDAR_CRON_SCHEDULE`, `ACTIVEPIECES_CRON_SCHEDULE`, `FOLLOWUP_CRON_SCHEDULE`, `CONNECTIONS_CRON_SCHEDULE`, `OUTREACH_CRON_SCHEDULE`, `INTAKE_SWEEP_CRON_SCHEDULE`, `APPROVAL_ALERTS_CRON_SCHEDULE` (build time) | **no** (the API build fails if one is set) | yes (production deployment only) |
 
    Apply `20261225090000_erasure_requests.sql` before the workers and the API that come with it, whether
-   `ERASURES` is on or not: both read `actions.text_erased_at` on every write.
+   `ERASURES` is on or not: both read `actions.text_erased_at` on every write. The same holds for
+   `20261225100000_customer_erasure.sql`: contacts and the Inbox read `crm_contacts.erased_at`.
 
    For approval alerts, apply `20261224110000_approval_alerts.sql` first, deploy the new API to every
    instance, then set `WEB_PUSH_PUBLIC_KEY`. Without the migration, the new API cannot change an owner

@@ -1,6 +1,6 @@
 # M3c: Inbox v1 and Home
 
-Status: contract for M3c (2026-10-20), revision 9 (2026-12-24). Code follows this file; a change to a
+Status: contract for M3c (2026-10-20), revision 10 (2026-12-24). Code follows this file; a change to a
 numbered rule needs a new revision of this file first. Revision 2 sends replies through M3b's
 approval records (`approvals.md`): I-5..I-8, H-6 and H-8 changed, and `inbox.approve` gave way
 to M3b's `approve`. Revision 3 (hub review): I-4 keeps each step's record through later steps,
@@ -14,6 +14,7 @@ The I-6 notes of 2026-11-22 (ZSB-41) follow `approvals.md` A-16 and `delivery.md
 revision 6: the proposal and the send event bind the customer's address. Revision 6 (ZSB-73): I-3, I-5 and I-6 name
 the order reply (`connections.md` C-33). Revision 7 (ZSB-73): I-4 names its erasure (C-34).
 Revision 8 (ZSB-35): H-9 to H-13, the briefing on Home. Revision 9 (ZSB-35): H-14, how Home shows it and reads it aloud.
+Revision 10 (ZSB-31): I-4 names the deletion of a customer (`data-retention.md` DR-4), who has no thread afterwards.
 
 Scope: the owner's Inbox (one thread per customer, built from what people send through the
 website forms and the bookings they make, plus the business's replies) and Home (leads,
@@ -76,7 +77,8 @@ author and draft time unchanged for every role, the table owner included
 (settling included) rewrites it. So an approval of a reply ID is an approval of those exact words.
 The one exception takes words away and adds none: when Shopify asks for an order to be erased, the worker replaces the row of an
 order reply by the same row with the text `[erased]`, after revoking its approvals; a draft becomes `discarded` with it, and an
-approved reply that no delivery will settle becomes `failed` (`connections.md` C-34).
+approved reply that no delivery will settle becomes `failed` (`connections.md` C-34). The deletion of a customer does the same
+to every reply to them, and their thread leaves the Inbox (`data-retention.md` DR-4, DR-8).
 
 **I-5. Draft.** `inbox.reply.draft` `{ replyId, contactId, subject, body }`, permission
 `inbox.drafts` (owners and staff). `replyId` derives from the idempotency key. The body is

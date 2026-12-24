@@ -637,7 +637,9 @@ the service role and the table owner included:
   than `INBOUND_EMAIL_RETENTION_DAYS` (default 90, open decision 3) that are `rejected`, or were
   never bound or linked to a contact (`provider = gmail` rows included). Address, time, kind and
   links stay, so flood limits and sender threads still work.
-- **Deletion.** A person's request to be erased deletes rows instead: `pnpm
+- **Deletion.** The deletion of a customer (`data-retention.md` DR-7) deletes their rows: those linked
+  to the contact, and those from one of their addresses that nobody linked to another contact. For a
+  sender who is no customer, a request to be erased deletes rows by hand: `pnpm
   db:hosted-inbound-erase --tenant <id> --address <email>` (Mac only, service role, dry-run,
   backup and receipt per AGENTS.md) deletes every `inbound_emails` row of that sender in that
   tenant, both providers, with their `in` references. Only the service role may delete. It ships

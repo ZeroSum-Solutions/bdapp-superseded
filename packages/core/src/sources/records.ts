@@ -2,6 +2,7 @@
 import { Conflict, type Permission, type SourceRecord, type SourceSubject, type SourceSubjectType } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
 import { qAll, qHit } from "../common.js";
+import { notErased } from "../crm/rows.js";
 
 type Meta = { readonly table: string; readonly permission: Permission };
 export const SOURCE_SUBJECTS: Readonly<Record<SourceSubjectType, Meta>> = Object.freeze({
@@ -26,7 +27,7 @@ export const sourceRecord = (r: SourceRow, now: Date): SourceRecord => ({
   recordedAt: r.recorded_at.toISOString(), updatedAt: r.updated_at.toISOString(),
 });
 export const subjectExists = (tx: Transaction, tId: string, s: SourceSubject) =>
-  qHit(tx, `SELECT 1 FROM ${SOURCE_SUBJECTS[s.type].table} WHERE tenant_id=$1 AND id=$2`, [tId, s.id]);
+  qHit(tx, `SELECT 1 FROM ${SOURCE_SUBJECTS[s.type].table} WHERE tenant_id=$1 AND id=$2${notErased(SOURCE_SUBJECTS[s.type].table)}`, [tId, s.id]);
 export const listSourceRecords = async (tx: Transaction, tId: string, s: SourceSubject, now: Date) =>
   (await qAll<SourceRow>(tx, `SELECT ${sourceColumns} FROM source_records
     WHERE tenant_id=$1 AND subject_type=$2::source_subject_type AND subject_id=$3 ORDER BY observed_at DESC,source`,

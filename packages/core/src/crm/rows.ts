@@ -40,6 +40,8 @@ export const idInUse = (type: IdEntity): Conflict => new Conflict(`The ${type} I
 export const stageArchived = (msg = "The stage is archived") => new Conflict(msg, { reason: "stage_archived" });
 export const rowOwned = async (tx: Transaction, sql: string, params: readonly unknown[]): Promise<boolean> =>
   (await tx.query(sql, [...params])).rowCount === 1;
+/** data-retention.md DR-8: a deleted customer reads like one that never was. */
+export const notErased = (table: string): string => (table === "crm_contacts" ? " AND erased_at IS NULL" : "");
 export const countRows = async (tx: Transaction, sql: string, params: readonly unknown[]): Promise<number> =>
   Number((await one<{ n: string }>(tx, sql, params))!.n);
 export const tenantVisible = (tx: Transaction, tenantId: string): Promise<boolean> =>

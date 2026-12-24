@@ -85,7 +85,7 @@ const defaultSubject = (businessName: string): string => {
 };
 export const draftReplyHandler = actionHandler(createTarget("inbox_replies", "inbox_reply", "reply", WRONG_TARGET),
   draftReplyCommandSchema, async ({ tx, binding: { tenantId: t, actorId }, now, payload: p }) => {
-    if (!(await rowOwned(tx, "SELECT 1 FROM crm_contacts WHERE tenant_id=$1 AND id=$2", [t, p.contactId])))
+    if (!(await rowOwned(tx, "SELECT 1 FROM crm_contacts WHERE tenant_id=$1 AND id=$2 AND erased_at IS NULL", [t, p.contactId])))
       throw new TenantDenied("Contact is not owned by this tenant");
     const subject = p.subject ?? defaultSubject((await qFirst<{ name: string }>(tx,
       "SELECT name FROM tenants WHERE tenant_id=$1", [t]))!.name);

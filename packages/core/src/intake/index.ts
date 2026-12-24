@@ -49,7 +49,7 @@ const reviewHandler = <P extends { intakeItemId: string }>(
   return { result: { ...item } };
 }, { upgradeStoredResult: addDisclosureText });
 const linkIntakeItemHandler = reviewHandler(linkIntakeItemCommandSchema, async (tx, t, actorId, at, payload) => {
-  if (!(await rowOwned(tx, "SELECT id FROM crm_contacts WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [t, payload.contactId])))
+  if (!(await rowOwned(tx, "SELECT id FROM crm_contacts WHERE tenant_id=$1 AND id=$2 AND erased_at IS NULL FOR UPDATE", [t, payload.contactId])))
     throw new TenantDenied("Contact is not owned by this tenant");
   // P-8: fill only channels lacking recorded evidence; existing grants/denials stay.
   const filled = await tx.query(`INSERT INTO crm_contact_consent (tenant_id,contact_id,channel,status,source,recorded_at)
