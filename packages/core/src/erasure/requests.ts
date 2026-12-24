@@ -99,4 +99,12 @@ export const erasureHandlers: Readonly<Record<string, ActionHandler>> = Object.f
     if (!done) throw new C.Conflict("The deletion is not done");
     return { result: { outcome: "completed", counts: done.counts } };
   }),
+  [C.BUSINESS_ERASURE_FINISH_ACTION]: actionHandler(target("tenant", async (tx, t) => t.id === t.tenantId && tenantVisible(tx, t.tenantId)), C.finishBusinessErasureCommandSchema,
+    async ({ tx, binding: { tenantId: t, actorId }, payload: { requestId } }) => {
+      if (actorId !== erasureActorId(t)) throw new C.TenantDenied();
+      const done = await qFirst<{ counts: ErasureCounts }>(tx, `SELECT counts FROM erasure_requests
+        WHERE tenant_id=$1 AND id=$2 AND scope='business' AND status='erasing' AND last_pass_at IS NOT NULL`, [t, requestId]);
+      if (!done) throw new C.Conflict("The deletion is not done");
+      return { result: { outcome: "completed", counts: done.counts } };
+    }),
 });

@@ -8,6 +8,8 @@ export const ERASURE_CANCEL_ACTION = "erasure.cancel";
 export const ERASURE_TARGET = "erasure_request";
 /** DR-12: the worker's own receipt, on the same contact. No member, token or approval can run it. */
 export const CUSTOMER_ERASURE_FINISH_ACTION = "customer.erasure.finish";
+/** DR-15: the same, on the business. */
+export const BUSINESS_ERASURE_FINISH_ACTION = "business.erasure.finish";
 /** DR-5, DR-13: how long an owner can take it back. */
 export const CUSTOMER_ERASURE_WAIT_HOURS = 24;
 export const BUSINESS_ERASURE_WAIT_HOURS = 7 * 24;
@@ -30,6 +32,7 @@ export const businessErasureInputSchema = obj({ businessName: cpText(200) });
 export const requestBusinessErasureCommandSchema = tenantCmdSchema(BUSINESS_ERASURE_REQUEST_ACTION, "tenant", businessErasureInputSchema);
 export const cancelErasureCommandSchema = cmdSchema(ERASURE_CANCEL_ACTION, ERASURE_TARGET, emptyObjectSchema);
 export const finishCustomerErasureCommandSchema = cmdSchema(CUSTOMER_ERASURE_FINISH_ACTION, "contact", obj({ requestId: idSchema }));
+export const finishBusinessErasureCommandSchema = tenantCmdSchema(BUSINESS_ERASURE_FINISH_ACTION, "tenant", obj({ requestId: idSchema }));
 /** How many of each kind of record, and nothing else. */
 export const erasureFinishedSchema = actionOutSchema(obj({ outcome: z.literal("completed"), counts: z.record(z.string(), nonnegInt) }));
 /** `changed` is false when an open request was already there. */

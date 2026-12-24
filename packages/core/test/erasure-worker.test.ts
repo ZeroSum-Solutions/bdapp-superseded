@@ -14,13 +14,13 @@ beforeAll(async () => {
 afterAll(async () => { await env?.close(); });
 beforeEach(() => { reports = []; env.clk.now = START; });
 
-const NONE = { firstPasses: 0, finished: 0, errors: 0, budgetSpent: false };
+const NONE = { firstPasses: 0, finished: 0, stopped: 0, errors: 0, budgetSpent: false };
 /** `before` and `inside` see each of the worker's own transactions by its number, from 1, and can stop it or do something first. */
 const worker = (o: { before?: (n: number) => unknown; inside?: (n: number) => unknown; db?: Env["database"]["db"]; budgetMs?: number } = {}) => {
   let n = 0;
   return createErasureWorker({
     service: async (work) => { const i = n += 1; await o.before?.(i); return env.service(async (tx) => { const out = await work(tx); await o.inside?.(i); return out; }); },
-    db: o.db ?? env.database.db, clock: env.clk.clock, generateId: uid, budgetMs: o.budgetMs ?? 15_000, report: (e) => { reports = [...reports, e]; },
+    db: o.db ?? env.database.db, business: undefined as never, clock: env.clk.clock, generateId: uid, budgetMs: o.budgetMs ?? 15_000, report: (e) => { reports = [...reports, e]; },
   });
 };
 const boom = (at: number) => (n: number) => { if (n === at) throw new Error("ravel@example.test broke it"); };

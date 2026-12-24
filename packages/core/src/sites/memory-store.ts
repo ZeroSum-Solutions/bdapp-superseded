@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import type { SiteObjectStore, SitePutCondition, SiteStoredObject } from "@zs/contracts";
+import type { SiteObjectLister, SiteObjectStore, SitePutCondition, SiteStoredObject } from "@zs/contracts";
 
-export interface MemorySiteStore extends SiteObjectStore {
+export interface MemorySiteStore extends SiteObjectStore, SiteObjectLister {
   keys(): string[];
   reads(): string[];
   writes(): string[];
@@ -37,6 +37,7 @@ export function createMemorySiteStore(): MemorySiteStore {
       objects.set(key, { body: body.slice(), contentType: options.contentType, etag });
       return { etag };
     },
+    async list(prefix) { return [...objects.keys()].filter((key) => key.startsWith(prefix)).sort().slice(0, 1_000); },
     async delete(key) { writeLog.push(key); objects.delete(key); },
     keys: () => [...objects.keys()].sort(),
     reads: () => [...readLog],

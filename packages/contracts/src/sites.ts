@@ -116,6 +116,8 @@ export interface SiteObjectStore {
   delete(key: string): Promise<void>;
 }
 export type SiteObjectReader = Pick<SiteObjectStore, "get">;
+/** The first keys under a prefix, at most 1,000, for a deletion that asks again until there are none (data-retention.md DR-15). */
+export interface SiteObjectLister { list(prefix: string): Promise<readonly string[]> }
 
 /** H-15 step 7 / X-12: refuse server-derived top-level keys on token publish/preview specs. */
 export const TOKEN_SPEC_REFUSED_KEYS = Object.freeze(["tenantId", "origin", "trackBase", "signup"] as const);
