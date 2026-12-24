@@ -86,11 +86,12 @@ export async function eraseOrderReplies(tx: Transaction, scope: OrderScope, now:
       (r) => ({ body: ERASED, ...end(r) }));
 
     const texts = new Map(rows.map((r) => [r.id, r.body])), textOf = (reply: string) => texts.get(reply) ?? ERASED, byReply = new Map(replies.map((r) => [r.id, r]));
+    // Locked, as the events below: age may be emptying one of them right now (data-retention.md DR-17), and what it took must not come back.
     const actions = await qAll<{ id: string; type: string; reply: string; key: string; payload: { action?: object }; result: { actionType?: string } }>(tx,
       `SELECT x.id, x.action_type AS type, r.reply, x.idempotency_key AS key, x.payload, x.result
          FROM (SELECT i AS target, i AS reply FROM unnest($2::text[]) i UNION
            SELECT id::text, target_id::text FROM approvals WHERE tenant_id=$1 AND target_type='inbox_reply' AND target_id=ANY($2::uuid[])) r
-         JOIN actions x ON x.tenant_id=$1 AND x.target->>'id'=r.target`, [t, ids]);
+         JOIN actions x ON x.tenant_id=$1 AND x.target->>'id'=r.target ORDER BY x.id FOR UPDATE OF x`, [t, ids]);
     const clean = actions.map((a) => {
       const r = byReply.get(a.reply)!, text = textOf(a.reply);
       // What a caller proposed is as they sent it: in the request, and for anything but a send also in every answer about the proposal.
@@ -104,7 +105,7 @@ export async function eraseOrderReplies(tx: Transaction, scope: OrderScope, now:
         FROM jsonb_to_recordset($2::jsonb) AS x(id uuid, key text, payload jsonb, result jsonb) WHERE a.tenant_id=$1 AND a.id=x.id`, [t, js(clean)]);
     const replyOf = new Map(actions.map((a) => [a.id, a.reply]));
     const events = await qAll<{ id: string; action_id: string; payload: unknown }>(tx,
-      "SELECT id, action_id, payload FROM outbox WHERE tenant_id=$1 AND action_id=ANY($2::uuid[])", [t, actions.map((a) => a.id)]);
+      "SELECT id, action_id, payload FROM outbox WHERE tenant_id=$1 AND action_id=ANY($2::uuid[]) ORDER BY id FOR UPDATE", [t, actions.map((a) => a.id)]);
     await tx.query(`UPDATE outbox o SET payload=x.payload FROM jsonb_to_recordset($2::jsonb) AS x(id uuid, payload jsonb) WHERE o.tenant_id=$1 AND o.id=x.id`,
       [t, js(events.map((e) => ({ id: e.id, payload: blank(e.payload, textOf(replyOf.get(e.action_id)!)) })))]);
   }

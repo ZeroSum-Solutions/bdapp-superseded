@@ -11,9 +11,11 @@ export const RETENTION_DAYS = Object.freeze({ copies: 90, signUps: 30 });
 /** Rows of one kind in one transaction. */
 export const COPIES_PER_STEP = 500;
 
-/** What a message still needs until it is settled: the worker reads its event, its action and its body, and an owner can hold it for as long as they like. */
+/** Not over yet: an owner can hold one for as long as they like, and one that the worker gave up on without an answer waits for an operator (delivery.md D-7, D-8). */
+const open = (d: string) => `(${d}.status IN ('pending','leased','uncertain') OR ${d}.outcome_unknown OR ${d}.final_reason IS NOT DISTINCT FROM 'worker_error')`;
+/** What a message still needs until then: its event, its action and its body. */
 const unsettled = (action: string) => `EXISTS (SELECT 1 FROM outbox e LEFT JOIN message_deliveries d ON d.tenant_id=e.tenant_id AND d.action_id=e.action_id
-  WHERE e.tenant_id=x.tenant_id AND e.action_id=${action} AND e.event_type='${MESSAGE_SEND_REQUESTED}' AND (e.processed_at IS NULL OR d.status IN ('pending','leased','uncertain')))`;
+  WHERE e.tenant_id=x.tenant_id AND e.action_id=${action} AND e.event_type='${MESSAGE_SEND_REQUESTED}' AND (e.processed_at IS NULL OR ${open("d")}))`;
 /** Rows that another transaction has are left for the next run. */
 const oldest = (table: string, columns: string, keep = "") =>
   `SELECT x.tenant_id, x.id, ${columns} FROM ${table} x WHERE x.text_erased_at IS NULL AND x.created_at<$1 ${keep} ORDER BY x.created_at LIMIT ${COPIES_PER_STEP} FOR UPDATE OF x SKIP LOCKED`;
@@ -41,7 +43,7 @@ const STEPS = {
     JSON.stringify(rows.map((r) => ({ tenant_id: r.tenant_id, id: r.id, payload: blankText(r.payload) }))), now);
   },
   /** The reply in the Inbox is the customer's record and stays, and so does the address: a later deletion finds the customer's older ones here (DR-7). */
-  messages: (tx: Transaction, before: Date, now: Date) => update(tx, `WITH n AS (${oldest("message_deliveries", "NULL", "AND x.status IN ('sent','blocked','dead')")})
+  messages: (tx: Transaction, before: Date, now: Date) => update(tx, `WITH n AS (${oldest("message_deliveries", "NULL", `AND NOT ${open("x")}`)})
     UPDATE message_deliveries d SET subject=NULL, body='${ERASED}', last_error=NULL, text_erased_at=$2,
       request=CASE WHEN d.request IS NULL THEN NULL ELSE '{"subject":null,"text":"${ERASED}","headers":{}}'::json END FROM n WHERE d.tenant_id=n.tenant_id AND d.id=n.id`, before, now),
   webhooks: (tx: Transaction, before: Date, now: Date) => update(tx, `WITH n AS (${oldest("webhook_deliveries", "NULL", "AND x.status IN ('delivered','dead')")})
@@ -53,7 +55,8 @@ type Kind = keyof typeof STEPS;
 export interface SignUpUsers {
   /** Not more often than it is worth: each look asks the sign-in service for every user. */
   due(): Promise<boolean>;
-  unused(before: Date): Promise<readonly { readonly id: string; readonly email: string }[]>;
+  /** Fails when `inTime` says no before it has seen them all. */
+  unused(before: Date, inTime: () => boolean): Promise<readonly { readonly id: string; readonly email: string }[]>;
   /** Looks again first, because the person may have followed the link just now. False when they have. */
   remove(id: string, before: Date): Promise<boolean>;
 }
@@ -83,7 +86,7 @@ export function createRetentionWorker(cfg: {
       await attempt("sign_ups", async () => {
         if (!await cfg.signUps.due()) return;
         const before = ago(days.signUps);
-        for (const { id, email } of await cfg.signUps.unused(before)) {
+        for (const { id, email } of await cfg.signUps.unused(before, inTime)) {
           if (!inTime()) return;
           // Somebody invited them since, or an operator made a business for them: they will sign in as this user.
           const expected = await cfg.service((tx) => qHit(tx, `SELECT 1 FROM tenant_members WHERE user_id=$1 OR lower(email)=lower($2)

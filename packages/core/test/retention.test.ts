@@ -92,15 +92,19 @@ describe("copies that were kept for a retry", () => {
     for (const key of [plain, named, called]) await s().upsertContact(c, key);
     env.clk.now = OLD; await run();
     await expectErr(s().upsertContact(c, plain), "IdempotencyConflict");
+    const before = await env.cnt("actions", "true");
+    for (const key of [named, called]) await expectErr(s().upsertContact(c, key), "Conflict");
+    expect(await env.cnt("actions", "true")).toBe(before);
     expect(await env.cnt("actions", "idempotency_key=ANY($1)", [[named, called]])).toBe(0);
     expect((await env.rows<{ ok: boolean }>("SELECT idempotency_key='redacted:'||id AS ok FROM actions WHERE result->'contact'->>'id'=(SELECT result->'contact'->>'id' FROM actions WHERE idempotency_key=$1) ORDER BY 1", [plain])).map((r) => r.ok)).toEqual([false, true, true]);
   });
 
   it("keeps what is still read: a message on its way, an order reply's draft, and the answers of a setup", async () => {
-    // One that nobody has taken yet, one that an owner stopped, and one whose answer never came.
-    const [unread, held, unknown] = [await approvedReply("Isolde"), await approvedReply("Isolda"), await approvedReply("Isolt")];
+    // One that nobody has taken yet, one that an owner stopped, one whose answer never came, and two that the worker gave up on, for an operator to look up.
+    const [unread, held, unknown, lost, broken] = [await approvedReply("Isolde"), await approvedReply("Isolda"), await approvedReply("Isolt"), await approvedReply("Isla"), await approvedReply("Iseult")];
     const event = async (action: string) => (await env.one<{ id: string }>("SELECT id FROM outbox WHERE action_id=$1", [action])).id;
-    for (const [m, o] of [[held, { status: "pending" }], [unknown, { status: "uncertain", outcome_unknown: true }]] as const) {
+    for (const [m, o] of [[held, { status: "pending" }], [unknown, { status: "uncertain", outcome_unknown: true }],
+      [lost, { status: "dead", outcome_unknown: true, final_reason: "outcome_unknown" }], [broken, { status: "dead", final_reason: "worker_error" }]] as const) {
       await env.exec("UPDATE outbox SET processed_at=$2 WHERE action_id=$1", [m.action, at(0)]);
       await put("message_deliveries", { tenant_id: env.a, id: uid(), outbox_id: await event(m.action), message_id: m.id, channel: "email", purpose: "transactional", contact_id: m.c, action_id: m.action, subject: "Dear",
         body: "Isol, hello", next_attempt_at: at(400 * DAY), idempotency_key: uid(), created_at: at(0), updated_at: at(0), ...o });
@@ -116,14 +120,16 @@ describe("copies that were kept for a retry", () => {
 
     env.clk.now = OLD; await run();
     const kept = async (ids: readonly (string | undefined)[], table = "actions", by = "id") => Promise.all(ids.map((id) => env.cnt(table, `${by}=$1 AND text_erased_at IS NULL`, [id])));
-    const messages = [unread.action, held.action, unknown.action];
-    expect([await kept([draft, freed, setup]), await kept(messages), await kept(messages, "outbox", "action_id"), await kept(messages, "message_deliveries", "action_id")]).toEqual([[1, 0, 1], [1, 1, 1], [1, 1, 1], [0, 1, 1]]);
+    const messages = [unread, held, unknown, lost, broken].map((m) => m.action);
+    expect([await kept([draft, freed, setup]), await kept(messages), await kept(messages, "outbox", "action_id"), await kept(messages, "message_deliveries", "action_id")]).toEqual([[1, 0, 1], [1, 1, 1, 1, 1], [1, 1, 1, 1, 1], [0, 1, 1, 1, 1]]);
     // Its approval ended long ago, so the worker settles the one that waited without sending it. The next call empties that.
     await env.exec("UPDATE message_deliveries SET next_attempt_at=$2 WHERE action_id=$1", [held.action, at(0)]);
     await deliver();
     expect(await env.one("SELECT status, final_reason FROM message_deliveries WHERE action_id=$1", [held.action])).toEqual({ status: "blocked", final_reason: "approval_revoked" });
+    await env.exec("UPDATE message_deliveries SET outcome_unknown=false, final_reason='settled_not_sent' WHERE action_id=ANY($1::uuid[])", [[lost.action, broken.action]]);
     await run();
-    expect([await kept([held.action]), await kept([held.action], "outbox", "action_id"), await kept([held.action], "message_deliveries", "action_id")]).toEqual([[0], [0], [0]]);
+    const over = [held.action, lost.action, broken.action];
+    expect([await kept(over), await kept(over, "outbox", "action_id"), await kept(over, "message_deliveries", "action_id")]).toEqual([[0, 0, 0], [0, 0, 0], [0, 0, 0]]);
   });
 
   it("still tells a webhook what a deal was worth when it is won later (activepieces.md W-4)", async () => {
@@ -215,6 +221,12 @@ describe("sign-ups that nobody finished (sign-up.md SU-4)", () => {
     expect(await run({ signUps })).toEqual({ emptied: 0, signUps: 2, errors: 0 });
     expect(removed).toEqual([[lone!.id, at(-30 * DAY)], [last!.id, at(-30 * DAY)]]);
     expect(await run({ signUps: { ...signUps, due: async () => false } })).toEqual({ emptied: 0, signUps: 0, errors: 0 });
+  });
+
+  it("tells the list how much time is left", async () => {
+    let asked: boolean[] = [];
+    await run({ budgetMs: 1_000, signUps: { ...NOBODY, due: async () => true, unused: async (_before, inTime) => { asked = [inTime()]; env.clk.now += 1_000; asked = [...asked, inTime()]; return []; } } });
+    expect(asked).toEqual([true, false]);
   });
 
   it("stops at its time, and says that it failed without an address", async () => {

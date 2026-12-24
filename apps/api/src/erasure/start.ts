@@ -7,12 +7,16 @@ import { createR2SiteStore } from "../sites/r2-s3.js";
 import { createSupabaseAuthAdmin } from "../supabase-auth-admin.js";
 import type { ErasureEnv } from "./config.js";
 
-export const SIGN_UP_SWEEP = { key: "erasure:sign-ups", rule: { limit: 1, windowMs: 3_600_000 } } as const;
+/** Each look reads the whole list of users, and one that fails is an alert. */
+export const SIGN_UP_SWEEP = { key: "erasure:sign-ups", rule: { limit: 1, windowMs: 6 * 3_600_000 } } as const;
+/** `retentionErrors` apart from `errors`: neither hides the other from the alert (cron-outcome.ts). */
+export type ErasureCronSummary = ErasureRunSummary & Omit<RetentionSummary, "errors"> & { readonly retentionErrors: number };
 
 export const startErasure = (env: ErasureEnv, deps: { readonly clock: { now(): Date }; readonly generateId: () => string; readonly fetch?: typeof fetch }) =>
   withDualPools(env, { runtimeApp: "zs-erasure", serviceApp: "zs-erasure-service", label: "Deletion", runtimeMax: 1 },
-    ({ servicePool, db }): { runner: { run(): Promise<ErasureRunSummary & RetentionSummary> } } => {
-      const send = deps.fetch ?? fetch, auth = createSupabaseAuthAdmin({ projectRef: env.projectRef, serviceKey: env.serviceKey, fetch: send });
+    ({ servicePool, db }): { runner: { run(): Promise<ErasureCronSummary> } } => {
+      // A call that hangs must leave time for the answer: Vercel stops the function at 30 s.
+      const send = deps.fetch ?? fetch, auth = createSupabaseAuthAdmin({ projectRef: env.projectRef, serviceKey: env.serviceKey, fetch: send, timeoutMs: 5_000 });
       const service = serviceOf(servicePool), limiter = createPostgresRateLimiter(db, deps.clock);
       const deletions = createErasureWorker({
         service, db, clock: deps.clock, generateId: deps.generateId, budgetMs: env.budgetMs,
@@ -26,13 +30,13 @@ export const startErasure = (env: ErasureEnv, deps: { readonly clock: { now(): D
         service, clock: deps.clock, days: env.days, report: (event) => console.error("Retention step failed", event),
         signUps: {
           due: async () => (await limiter.take([SIGN_UP_SWEEP])).ok,
-          unused: (before) => auth.unusedSignUps(before), remove: (id, before) => auth.deleteUnusedSignUp(id, before),
+          unused: (before, inTime) => auth.unusedSignUps(before, inTime), remove: (id, before) => auth.deleteUnusedSignUp(id, before),
         },
       });
       return { runner: { async run() {
         const started = deps.clock.now().getTime(), done = await deletions.run();
         // What an owner asked for goes first. What only got old can wait for the next call.
-        const old = await retention.run(env.budgetMs - (deps.clock.now().getTime() - started));
-        return { ...done, ...old, errors: done.errors + old.errors };
+        const { errors: retentionErrors, ...old } = await retention.run(env.budgetMs - (deps.clock.now().getTime() - started));
+        return { ...done, ...old, retentionErrors };
       } } };
     });

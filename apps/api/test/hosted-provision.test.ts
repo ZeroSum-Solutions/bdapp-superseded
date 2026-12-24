@@ -96,6 +96,9 @@ describe("assertServiceKey, redactSecrets, Auth admin, and CLI parsing", () => {
     expect([await admin.deleteUnusedSignUp(three, before), g.users.has(three)]).toEqual([true, false]);
     // A list whose end it cannot reach is no answer.
     await expect(mkAdmin(g, { perPage: 1, maxPages: 1 }).unusedSignUps(before)).rejects.toThrow(/more than 1 pages/);
+    let looks = 0; const asked = g.requests.length;
+    await expect(mkAdmin(g, { perPage: 1 }).unusedSignUps(before, () => ++looks < 2)).rejects.toThrow(/no time left/);
+    expect(g.requests.length - asked).toBe(1);
   });
 });
 describe("runHostedProvisionOwner", () => {

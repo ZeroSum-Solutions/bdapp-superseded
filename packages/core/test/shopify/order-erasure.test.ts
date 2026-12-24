@@ -9,6 +9,7 @@ import type { JsonValue } from "@zs/contracts";
 import { derivedId } from "../../src/edge/ids.js";
 import { memberDispatch } from "../../src/edge/session.js";
 import { sealToken } from "../../src/shopify/seal.js";
+import { holdWork, waitForLock } from "../edge-helpers.js";
 import { createTestEnv, expectErr, makeDeliveryWorker, makeGate, mkCmd, type TestEnv } from "../kit.js";
 import { CLIENT_ID, CLIENT_SECRET, FakeShopify, SHOP, SHOP_GID, signWebhook } from "./fake-shopify.js";
 
@@ -447,6 +448,18 @@ describe("customers/redact (C-34)", () => {
     const calls = provider.calls.length, holds = await held();
     for (let i = 0; i < 4; i += 1) await deliver();
     expect([provider.calls.length, (await delivery(o)).final_reason, [holds, await held()], await holding([o, fresh])]).toEqual([calls, "outcome_unknown", [1, 1], []]);
+  });
+
+  it("does not bring back what age is emptying at the same moment (data-retention.md DR-17)", async () => {
+    const o = await drafted(); await approve(o); await deliver();
+    const mine = (await env.rows<{ id: string }>("SELECT id FROM actions WHERE target->>'id'=$1 AND result->>'connectionId' IS NULL", [o.replyId])).map((a) => a.id); expect(mine.length).toBeGreaterThan(0);
+    const age = await holdWork(env.service, async (tx) => {
+      await tx.query("UPDATE actions SET payload='{\"by\":\"age\"}', text_erased_at=$2 WHERE id=ANY($1::uuid[])", [mine, env.clock.now()]);
+    });
+    const erasure = send("customers/redact", customer([o]));
+    try { await waitForLock(env.database.pool, age.pid); } finally { age.release(); }
+    await age.done; await erasure;
+    expect((await env.rows<{ payload: object }>("SELECT payload FROM actions WHERE id=ANY($1::uuid[])", [mine])).map((a) => a.payload)).toEqual(mine.map(() => ({ by: "age" })));
   });
 
   it("holds when an approval, a send or a discard runs at the same moment", async () => {

@@ -46,7 +46,7 @@ export interface SupabaseAuthAdmin extends AuthAdmin {
   deleteUser(userId: string): Promise<void>;
   generateLink(input: { email: string; confirmUrl: string }): Promise<string | null>;
   /** Users that a sign-up made before `before` (sign-up.md SU-4) and nobody ever used: no sign-in, no tenant, and no link sent since. */
-  unusedSignUps(before: Date): Promise<{ id: string; email: string }[]>;
+  unusedSignUps(before: Date, inTime?: () => boolean): Promise<{ id: string; email: string }[]>;
   /** Asks again first. False, and nothing deleted, when somebody has used it. */
   deleteUnusedSignUp(userId: string, before: Date): Promise<boolean>;
 }
@@ -99,9 +99,10 @@ export function createSupabaseAuthAdmin(options: SupabaseAuthAdminOptions): Supa
     return parsed.success ? parsed.data : (() => { throw new AuthAdminError(op, "the reply is not a user"); })();
   };
   /** Every page, or an error: a list without its end is no answer. */
-  const listUsers = async (op: string, filter = "") => {
+  const listUsers = async (op: string, filter = "", inTime = () => true) => {
     const users: AdminUser[] = [];
     for (let page = 1; ; page += 1) {
+      if (!inTime()) throw new AuthAdminError(op, "no time left for the whole list");
       if (page > maxPages) throw new AuthAdminError(op, `more than ${maxPages} pages of users; refusing to guess`);
       const reply = await call(op, `${base}?page=${page}&per_page=${perPage}${filter && `&filter=${encodeURIComponent(filter)}`}`, { statuses: [200] });
       const list = userListSchema.safeParse(reply.body);
@@ -147,8 +148,8 @@ export function createSupabaseAuthAdmin(options: SupabaseAuthAdminOptions): Supa
       return target.toString();
     },
     async deleteUser(userId) { await call("delete user", userUrl(userId), { method: "DELETE", statuses: [200, 204] }); },
-    async unusedSignUps(before) {
-      return (await listUsers("list users")).filter((u) => isUnusedSignUp(u, before)).map((u) => ({ id: u.id, email: u.email! }));
+    async unusedSignUps(before, inTime) {
+      return (await listUsers("list users", "", inTime)).filter((u) => isUnusedSignUp(u, before)).map((u) => ({ id: u.id, email: u.email! }));
     },
     async deleteUnusedSignUp(userId, before) {
       const reply = await call("read user", userUrl(userId), { statuses: [200, 404] });

@@ -31,7 +31,9 @@ const RULES: Readonly<Record<string, (r: Counts) => string | null>> = {
   outreach: (r) => check(n(rec(r.counts).stepsFailed), n(rec(r.counts).stepsSucceeded), "outreach mailbox step", "failures"),
   connections: (r) => check(n(r.failed), n(r.succeeded), "connections work item", "failures"),
   "approval-alerts": (r) => check(sum(r, ["errors", "refused", "unknown"]), sum(r, ["sent", "gone"]), "alert", "failures"),
-  erasure: (r) => check(n(r.errors), sum(r, ["firstPasses", "finished", "stopped", "emptied", "signUps"]), "deletion step"),
+  // Something gets too old in nearly every call, so that says nothing about the deletions, nor they about it.
+  erasure: (r) => check(n(r.errors), sum(r, ["firstPasses", "finished", "stopped"]), "deletion step")
+    ?? (n(r.retentionErrors) > 0 ? `${n(r.retentionErrors)} retention step(s) of the run failed` : null),
 };
 
 export const runFailure = (job: string, result: object): string | null => RULES[job]?.(result as Counts) ?? null;

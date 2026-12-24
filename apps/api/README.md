@@ -1573,8 +1573,8 @@ before the API's switch.
 Each deletion takes two passes, at least 15 minutes apart, and then one receipt in the action log. A business also loses its site, its files
 and, last, its members' sign-in. One that is still paying or connected somewhere when its week is over is `stopped` instead, and nothing of it
 is deleted: the owner closes that first and asks again. The call answers
-`{ ran: true, firstPasses, finished, stopped, emptied, signUps, errors, budgetSpent }`. A step that fails is tried again after 2 minutes, then 4, up to about an hour, for as long as it
-takes, and nothing of it is half done. A call in which every step failed raises a cron alert. Two overlapping calls never take the same
+`{ ran: true, firstPasses, finished, stopped, errors, budgetSpent, emptied, signUps, retentionErrors }`. A step that fails is tried again after 2 minutes, then 4, up to about an hour, for as long as it
+takes, and nothing of it is half done. A call in which every deletion step failed raises a cron alert, and so does any retention error. Two overlapping calls never take the same
 request. The log names the business, the request, the step and an error code, never the customer. A large business can take several calls:
 each goes on where the last one stopped.
 

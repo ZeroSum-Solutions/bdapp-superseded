@@ -39,7 +39,7 @@ describe("parseErasureEnv", () => {
 });
 
 describe("GET /cron/erasure", () => {
-  cronSuite({ path: PATH, killSwitch: "ERASURE_WORKER", name: "Deletion", summary: { firstPasses: 1, finished: 0, stopped: 0, emptied: 3, signUps: 0, errors: 0, budgetSpent: false } });
+  cronSuite({ path: PATH, killSwitch: "ERASURE_WORKER", name: "Deletion", summary: { firstPasses: 1, finished: 0, stopped: 0, emptied: 3, signUps: 0, retentionErrors: 0, errors: 0, budgetSpent: false } });
 
   // The worker's clock moves on by days; the owner's session would end on the way, so the API's stands still.
   let h: ApiHarness, now = Date.parse(NOW);
@@ -58,7 +58,7 @@ describe("GET /cron/erasure", () => {
       const app = cronRoutes({ cronSecret: CRON_SECRET, runner: started.runner, path: PATH, killSwitch: "ERASURE_WORKER", name: "Deletion" });
       const run = async () => (await app.request(PATH, authed)).json(), owner = api(h.app, h.a.token);
       const made = await owner.post("/v1/crm/contacts", { displayName: "Ravel Quill", email: "ravel@example.test" });
-      const id = (made.body as { result: { contact: { id: string } } }).result.contact.id, idle = { ran: true, firstPasses: 0, finished: 0, stopped: 0, emptied: 0, signUps: 0, errors: 0, budgetSpent: false };
+      const id = (made.body as { result: { contact: { id: string } } }).result.contact.id, idle = { ran: true, firstPasses: 0, finished: 0, stopped: 0, emptied: 0, signUps: 0, retentionErrors: 0, errors: 0, budgetSpent: false };
       expect((await owner.post(`/v1/contacts/${id}/erasure`)).status).toBe(201);
       expect(await run()).toEqual(idle);
       now += 24 * 3_600_000;
@@ -99,7 +99,7 @@ describe("GET /cron/erasure", () => {
     const started = await start(elsewhere);
     try {
       const app = cronRoutes({ cronSecret: CRON_SECRET, runner: started.runner, path: PATH, killSwitch: "ERASURE_WORKER", name: "Deletion" });
-      const run = async () => (await app.request(PATH, authed)).json(), idle = { ran: true, firstPasses: 0, finished: 0, stopped: 0, emptied: 0, signUps: 0, errors: 0, budgetSpent: false };
+      const run = async () => (await app.request(PATH, authed)).json(), idle = { ran: true, firstPasses: 0, finished: 0, stopped: 0, emptied: 0, signUps: 0, retentionErrors: 0, errors: 0, budgetSpent: false };
       expect((await owner.post("/v1/erasures/business", { businessName: name })).status).toBe(201);
       now += 7 * 24 * 3_600_000; expect([await run(), files.size, users.size]).toEqual([{ ...idle, firstPasses: 1 }, 0, had]);
       expect((await owner.get("/v1/crm/contacts")).status).toBe(403);
@@ -122,22 +122,23 @@ describe("GET /cron/erasure", () => {
     await action("old", day(91)); await action("young", day(89));
     // Not with longer periods, and not when the deletions have used up the time of the call.
     const patient = await start(auth.fetch, { ERASURE_COPY_DAYS: "92", ERASURE_SIGN_UP_DAYS: "32" }); let calls = 0;
-    const late = await start(auth.fetch, {}, { now: () => new Date(now + 4_000 * calls++) }), none = { firstPasses: 0, finished: 0, stopped: 0, emptied: 0, signUps: 0, errors: 0 };
+    const late = await start(auth.fetch, {}, { now: () => new Date(now + 4_000 * calls++) }), none = { firstPasses: 0, finished: 0, stopped: 0, emptied: 0, signUps: 0, retentionErrors: 0, errors: 0 };
     try { expect([await patient.runner.run(), await late.runner.run()]).toMatchObject([none, none]); } finally { await patient.close(); await late.close(); }
-    now += 3_600_000;
+    now += 6 * 3_600_000;
     const started = await start(auth.fetch), log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       const app = cronRoutes({ cronSecret: CRON_SECRET, runner: started.runner, path: PATH, killSwitch: "ERASURE_WORKER", name: "Deletion" });
-      const run = async () => (await app.request(PATH, authed)).json(), idle = { ran: true, firstPasses: 0, finished: 0, stopped: 0, emptied: 0, signUps: 0, errors: 0, budgetSpent: false };
+      const run = async () => (await app.request(PATH, authed)).json(), idle = { ran: true, firstPasses: 0, finished: 0, stopped: 0, emptied: 0, signUps: 0, retentionErrors: 0, errors: 0, budgetSpent: false };
       expect(await run()).toEqual({ ...idle, emptied: 1, signUps: 2 });
       expect((await h.database.pool.query("SELECT idempotency_key, payload FROM actions WHERE idempotency_key IN ('old','young') ORDER BY 1")).rows)
         .toEqual([{ idempotency_key: "old", payload: { displayName: "[erased]" } }, { idempotency_key: "young", payload: { displayName: "Ravel" } }]);
       expect([[...auth.users.keys()], unused.some((u) => auth.users.has(u))]).toEqual([used, false]);
-      // It asks for the list of users once an hour, not with every call.
+      // It asks for the list of users every six hours, not with every call.
       const asked = () => auth.requests.filter((r) => /\/admin\/users\?/.test(r.url)).length;
+      now += 5 * 3_600_000;
       expect([await run(), asked()]).toEqual([idle, 2]);
       now += 3_600_000; auth.failAll(500);
-      expect([await run(), asked(), log.mock.calls]).toEqual([{ ...idle, errors: 1 }, 3, [["Retention step failed", { step: "sign_ups", code: "AuthAdminError" }]]]);
+      expect([await run(), asked(), log.mock.calls]).toEqual([{ ...idle, retentionErrors: 1 }, 3, [["Retention step failed", { step: "sign_ups", code: "AuthAdminError" }]]]);
     } finally { log.mockRestore(); await started.close(); }
   }, 30_000);
 });

@@ -108,7 +108,7 @@ catch-webhook server on 127.0.0.1. The Mac sets the variables in W-14 when this 
   action ran, and when. Nothing about who decided or why.
 - **W-14 Operating it.** Owners list each endpoint's deliveries (newest first) and replay a
   dead letter, which re-queues it with a fresh attempt budget under the same event ID. One that ended because its
-  customer was deleted (`customer_erased`, `data-retention.md` DR-8) cannot be replayed. The
+  customer was deleted (`customer_erased`, `data-retention.md` DR-8), or that is so old that its body is gone (DR-17), cannot be replayed. The
   worker runs only with `ACTIVEPIECES_WEBHOOK_WORKER=on`, from Vercel Cron
   (`GET /cron/activepieces`, `Bearer CRON_SECRET`, its own function in the workers Vercel project,
   not the API's) or `pnpm

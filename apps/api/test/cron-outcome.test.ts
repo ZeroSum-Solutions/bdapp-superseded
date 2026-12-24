@@ -26,7 +26,9 @@ describe("runFailure", () => {
       { tenants: 0, sent: 0, gone: 0, refused: 0, unknown: 0, errors: 0 }],
     ["erasure", { firstPasses: 0, finished: 0, stopped: 0, errors: 2 }, { firstPasses: 1, finished: 0, stopped: 0, errors: 1 }, { firstPasses: 0, finished: 0, stopped: 0, errors: 0 }],
     ["erasure", { errors: 1 }, { firstPasses: 0, finished: 0, stopped: 1, errors: 1 }, { stopped: 1, errors: 0 }],
-    ["erasure", { firstPasses: 0, emptied: 0, signUps: 0, errors: 1 }, { firstPasses: 0, emptied: 7, signUps: 0, errors: 1 }, { emptied: 0, signUps: 2, errors: 0 }],
+    // What got too old hides no deletion that fails, and a deletion that works hides no copy that stays.
+    ["erasure", { errors: 1, emptied: 7, signUps: 1, retentionErrors: 0 }, { errors: 1, finished: 1, emptied: 0, retentionErrors: 0 }, { errors: 0, emptied: 0, retentionErrors: 0 }],
+    ["erasure", { errors: 0, finished: 3, emptied: 7, retentionErrors: 1 }, { errors: 0, emptied: 7, retentionErrors: 0 }, { errors: 0 }],
   ])("%s: only-failures alerts; success or idle does not", (job, allFailed, someOk, noWork) => {
     expect([runFailure(job, allFailed), runFailure(job, someOk), runFailure(job, noWork)])
       .toEqual([expect.stringMatching(/failed/), null, null]);
