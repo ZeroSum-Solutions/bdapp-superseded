@@ -21,13 +21,15 @@ beforeAll(async () => {
 }, 60_000);
 
 describe("deleting a business", () => {
-  it("is refused while none is running, to every role, and to the API's login always (DR-15)", async () => {
-    const guarded = (await t.admin((tx) => tx.query<{ name: string }>(`SELECT DISTINCT c.relname AS name FROM pg_trigger g JOIN pg_class c ON c.oid=g.tgrelid JOIN pg_proc p ON p.oid=g.tgfoid
-      WHERE p.proname IN ('business_erasure_only','booking_page_disclosures_append_only','site_history_append_only','voice_textback_append_only') ORDER BY 1`))).rows.map((r) => r.name);
-    expect(guarded.length).toBe(45);
+  it("is refused while none is running, to the service role and the API's login, and in a history to every role (DR-15)", async () => {
+    const by = async (...functions: string[]) => (await t.admin((tx) => tx.query<{ name: string }>(`SELECT DISTINCT c.relname AS name FROM pg_trigger g JOIN pg_class c ON c.oid=g.tgrelid
+      JOIN pg_proc p ON p.oid=g.tgfoid WHERE p.proname=ANY($1) ORDER BY 1`, [functions]))).rows.map((r) => r.name);
+    const history = await by("booking_page_disclosures_append_only", "site_history_append_only", "voice_textback_append_only"), guarded = [...await by("business_erasure_only"), ...history];
+    expect([guarded.length, history.length]).toEqual([45, 6]);
     const all = async (note: string) => {
-      for (const name of guarded) for (const [who, run] of [["service", t.s.run], ["owner of the table", (w: Parameters<typeof t.s.run>[0]) => t.admin(w)]] as const)
-        await expectCode(run((tx) => tx.query(`DELETE FROM ${name} WHERE tenant_id=$1`, [note === "neighbour" ? t.b.id : t.a.id])), "42501", undefined, `${note} ${who} ${name}`);
+      const gone = (name: string) => (tx: Parameters<Parameters<typeof t.s.run>[0]>[0]) => tx.query(`DELETE FROM ${name} WHERE tenant_id=$1`, [note === "neighbour" ? t.b.id : t.a.id]);
+      for (const name of guarded) await expectCode(t.s.run(gone(name)), "42501", undefined, `${note} service ${name}`);
+      for (const name of history) await expectCode(t.admin(gone(name)), "42501", undefined, `${note} owner ${name}`);
     };
     await all("waiting");
     await expectCode(erase(), "42501", "erase_business_rows");

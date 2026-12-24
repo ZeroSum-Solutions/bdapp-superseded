@@ -1,14 +1,15 @@
 # Data retention and deletion
 
-Status: revision 4 (2026-12-24, ZSB-31, backlog B14). Built: the receipt guard (DR-2), asking for a deletion and
-taking it back (DR-5, DR-6, DR-13, the request side of DR-14) and `ERASURES` (DR-20), and what a row of DR-17 calls
-"built". One customer can be deleted: the eraser (DR-3, DR-4, DR-7 to DR-10, DR-18) and the worker that runs it (DR-11, DR-12,
-DR-19). The worker leaves a request for the whole business alone until slice 5, so `ERASURES` stays off. Revision 2 says how the typed name is compared (DR-13) and that
+Status: revision 5 (2026-12-24, ZSB-31, backlog B14). Built: the receipt guard (DR-2), asking for a deletion and
+taking it back (DR-5, DR-6, DR-13, DR-14), `ERASURES` (DR-20), the eraser of one customer (DR-3, DR-4, DR-7 to DR-10,
+DR-18), the deletion of a whole business (DR-15, DR-16), the worker that runs both (DR-11, DR-12, DR-19), and what a row of
+DR-17 calls "built". The screens and the periods of DR-17 come next. Revision 2 says how the typed name is compared (DR-13) and that
 the columns only the worker uses come with the worker. Revision 3 says which open proposals end and where a deleted
 customer still shows a name (DR-8), adds rejected requests (DR-7), says when a text names an address and when it does not
 (DR-7), empties proposals more strictly (DR-3), adds "lost" outreach emails to the list (DR-10) and row IDs to what the second pass gets
 (DR-11), and splits the eraser from its worker (Slices). Revision 4 replaces the lease by a claim that counts, has the second pass clear
-what the first one kept, and says who is a new customer between the passes (DR-11). Code follows this file; a change to a numbered rule needs a new
+what the first one kept, and says who is a new customer between the passes (DR-11). Revision 5 puts the steps of DR-15 in the order in which they are
+built, names the reasons to stop (DR-14), and adds to the list of DR-16 what the build found. Code follows this file; a change to a numbered rule needs a new
 revision of this file first.
 
 Scope: what personal data the hub stores and for how long; how an owner deletes one customer, or the whole
@@ -187,31 +188,42 @@ the business works as before.
 **DR-14. Close these first.** The request is refused with 409 `close_first` and a list while the business
 has a paid plan that will renew, or a connected store, calendar or mailbox. Each has its own screen that
 ends it at the other company too, and the hub does not guess there. It is checked again at the due time: a
-request that fails then ends as `stopped`, with the list, and deletes nothing. A wallet balance does not
+request that fails then ends as `stopped`, with the list in `stop_reason` (`plan`, `connection`, `calendar`, `mailbox`), and deletes
+nothing. The owner closes those and asks again, which starts a new week. A wallet balance does not
 block. The page shows it, and says that it is lost and that a refund has to be asked for first.
 
-**DR-15. The order.** The worker takes these steps, each in its own transactions and each safe to repeat:
-1. the disconnected connections go, then members, tokens, alert devices and the public host names, so that
-   nobody gets in and the site is offline. The user IDs of the members are kept on the request until step 4;
-2. the files go: every object under the tenant's own prefix;
-3. customers are erased as in DR-8, and then the rows are deleted, children first;
-4. the sign-in users of the former members go, so that a person can sign up again. A user is found by ID,
-   never by email, and goes only when its tenant claim names this tenant;
-5. the tenant is renamed "Deleted business", without its owner's email address;
-6. the receipt `business.erasure.finish` is written, with counts, and the request is finished.
+**DR-15. The order.** The worker takes these steps. Each is a transaction of its own and can be repeated, so a crash or the end
+of a run loses nothing, and a large business can take several runs:
+1. it checks DR-14 again, and keeps the user IDs of the members and the public host names in the request's trace, which only it can read;
+2. the site goes offline: the pointer of each host name says that it is retired. A publish that was under way cannot undo that;
+3. the rows go, at most about 2,000 of each kind at a time. Connections, access tokens, members and host names are
+   first, so that nobody gets in, and then children before their parents. There is no pass per customer: their rows go with the rest. What stays
+   (DR-16) gives up its text, the tenant is renamed "Deleted business" and loses its owner's email address, and an open deletion of one of its
+   customers ends as `stopped` with the reason `business`. Money that was held in the wallet for work that is gone is released. The hold of a message
+   ends with the message: the delivery worker finds no address and ends it unsent;
+4. the files go: every object under the tenant's own prefix in the store;
+5. at least 15 minutes later steps 2 to 4 run once more, for what was being saved during the first pass;
+6. the sign-in users of the former members go, so that a person can sign up again. A user is found by ID,
+   never by email. One who is in another team, or whose token names another business, stays;
+7. the receipt `business.erasure.finish` is written, with counts, and the request is finished. A plan that has ended does not stop it (PL-8).
 
-Rows are deleted by one database function that only the service role may call. The database itself checks
+Rows are deleted by one database function, `erase_business_rows`, that only the service role may call. The database itself checks
 that this tenant's own deletion is running. Outside of one, append-only tables stay append-only for every
-role, and for every other tenant they do so during one.
+role, and for every other tenant they do so during one. The function has no table that it does not name, and a test compares it with the
+database's catalog, so a new table fails the build until somebody decides whether it goes or stays.
 
 **DR-16. What stays of a deleted business.**
-- receipts, with empty working copies;
+- receipts, with empty working copies, and the event of the last one;
 - money: the plan, invoice, checkout and wallet records, for 7 years, for tax and disputes;
 - proof of consent to a text-back, for 4 years, the time in which a person in the United States can sue over
   a text;
 - the rows these three point at, without any text: a contact, a call, the wording version it heard, a
   delivery and its event;
-- the tenant row and the deletion request.
+- the tenant row and the deletion requests, with the contact that one names;
+- in the store, one small file for each public host name. It says that the name is retired, and nothing about whose it was.
+
+Shopify's record of an installed app names a shop and no tenant. Disconnecting the store (DR-14) ends it, and Shopify's own request
+deletes what is left 48 hours after the app is removed (`connections.md` C-24).
 
 A tester code that the business used stays used and names it by ID, as `tenant_plans.tester_code_id` names the
 code. Neither holds an address by then. An unused code belongs to no business, so no deletion reaches it, even
@@ -368,7 +380,8 @@ that only the worker uses come with the worker.
   customer), `status` (`waiting`, `erasing`, `finished`, `cancelled`, `stopped`), `requested_by`,
   `requested_at`, `due_at`, `cancelled_by`, `cancelled_at`, `first_pass_at`, `last_pass_at`, `finished_at`,
   `counts`, `trace` (DR-11), `attempts` and `next_attempt_at` (`20261225110000_erasure_worker.sql`). Slice 5
-  adds `stop_reason` and `user_ids` (DR-14, DR-15). At most one open request per contact and one per
+  adds `stop_reason` (DR-14), the functions of DR-15, and the service role's right to delete from 39 more tables, each behind a trigger that asks for a running
+  deletion (`20261225120000_business_erasure.sql`). A business keeps its trace (DR-15) until the request is finished. At most one open request per contact and one per
   business. Forced RLS. The API's login can read its tenant's rows, insert a waiting one and cancel a
   waiting one. It can do nothing else, and it reads by column: not the trace, nor a column that comes
   later.
@@ -399,7 +412,7 @@ Each is one small pull request, in this order.
 | DR-10 | A stored "no", a past marketing message and an outreach email that is being started end up on the list; the old unsubscribe link answers |
 | DR-8, DR-18 | After the deletion the customer's text is nowhere: replies, drafts, model call records, deliveries, events, approvals, working copies. The log lists the same actions in the same words |
 | DR-11 | A draft, a call, a voicemail that is being left, a transcript and a delivery that commit during the first pass are gone after the second; the same person, back as a new customer, keeps everything; the addresses are cleared; a crash after each step, then a repeat |
-| DR-14, DR-15 | Every reason to stop; a business on a lapsed plan; a member whose email belongs to another tenant's user; a crash after every step; the neighbour tenant's row counts are unchanged; a delete outside a running deletion is refused |
+| DR-14, DR-15 | Every reason to stop, and again at the due time; a business on a lapsed plan; a member who is in another team, and one whose token names another business; a crash before and after the commit of every step; a run without time; a store and a sign-in service that do not answer; a message on its way; the neighbour's rows and files are unchanged; a delete outside a running deletion is refused |
 | DR-16 | What is left of a deleted business is exactly the list, with no text in it |
 
 ## Known limits

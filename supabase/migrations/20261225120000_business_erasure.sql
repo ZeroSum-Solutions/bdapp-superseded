@@ -27,12 +27,14 @@ LANGUAGE sql STABLE SET search_path TO 'pg_catalog', 'pg_temp' AS $$
     SELECT 1 FROM public.erasure_requests r WHERE r.tenant_id = p_tenant AND r.scope = 'business' AND r.status = 'erasing');
 $$;
 
--- DR-15. Tables that nobody could delete from until now. The service role gets the right, and this trigger limits it to a business that is
--- being deleted. `browser_credentials` has no trigger: a member can already delete one.
+-- DR-15. Tables that no role but their owner could delete from until now. The service role gets the right, and this trigger limits it to a
+-- business that is being deleted. The owner of the table (an operator, a migration) keeps what it could do. `browser_credentials` has no
+-- trigger: a member can already delete one.
 CREATE FUNCTION public.business_erasure_only() RETURNS trigger
 LANGUAGE plpgsql SET search_path TO 'pg_catalog', 'pg_temp' AS $$
 BEGIN
-  IF NOT public.business_erasure_running(OLD.tenant_id) THEN
+  IF NOT public.business_erasure_running(OLD.tenant_id)
+    AND NOT pg_has_role(current_user, (SELECT c.relowner FROM pg_class c WHERE c.oid = TG_RELID), 'MEMBER') THEN
     RAISE EXCEPTION 'A row of % goes only with its business', TG_TABLE_NAME
       USING ERRCODE = 'insufficient_privilege', SCHEMA = 'public', TABLE = TG_TABLE_NAME, CONSTRAINT = 'business_erasure_only';
   END IF;
