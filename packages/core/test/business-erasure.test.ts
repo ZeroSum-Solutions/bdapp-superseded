@@ -114,8 +114,15 @@ describe("a business whose week is over (DR-15, DR-16)", () => {
     const both = await env.addMember(p.t, "staff"), moved = await env.addMember(p.t, "staff");
     await put("tenant_members", { tenant_id: neighbour, id: uid(), email: "both@example.test", user_id: both.userId, role: "staff", created_at: at(0), updated_at: at(0) });
     claims.set(both.userId, p.t); claims.set(moved.userId, neighbour);
+    // Nobody can tell whose the user of this one is, so it stays. This one left the team before the request: only a receipt still names them.
+    const unnamed = (await env.addMember(p.t, "staff")).userId, former = await env.addMember(p.t, "staff"); claims.set(former.userId, p.t);
+    await env.session(former.userId, p.t).upsertContact({ displayName: "Quilline", email: "quilline@example.test" }, uid());
+    await p.me.removeMember(former.memberId, uid());
+    let removed: string[] = [];
+    const users = { remove: async (id: string) => { removed = [...removed, id]; claims.delete(id); } };
     const before = await rowsOf(neighbour);
 
+    const live = (await store.get(siteObjectKeys.host(p.host)))!.body;
     env.clk.now = START + WEEK - 1;
     expect(await worker().run()).toMatchObject({ finished: 0, stopped: 0 }); // The customer's own deletion was due long ago, and has had its first pass.
     expect((await row(p.request))["status"]).toBe("waiting");
@@ -126,15 +133,17 @@ describe("a business whose week is over (DR-15, DR-16)", () => {
     for (const actor of [p.owner, p.staff]) await expectErr(env.session(actor, p.t).listContacts({ limit: 1 }), "TenantDenied");
     expect(await row(p.customers)).toMatchObject({ status: "stopped", stop_reason: ["business"], trace: null });
     expect(await env.one("SELECT status FROM wallet_reservations WHERE id=$1", [hold.id])).toEqual({ status: "released" });
-    expect(claims.size).toBe(5);
+    expect(claims.size).toBe(6);
 
-    // Something that was being saved during the first pass has committed since.
+    // Something that was being saved during the first pass has committed since, and a publish that was under way has put the site back.
+    await store.put(siteObjectKeys.host(p.host), live, { contentType: "application/json" });
     await put("crm_contacts", { tenant_id: p.t, id: uid(), display_name: "Quill, late", normalized_email: "late.quill@example.test", created_at: at(WEEK), updated_at: at(WEEK) });
     await store.put(siteObjectKeys.blob(p.t, "f".repeat(64)), new TextEncoder().encode(NAME), { contentType: "text/plain" });
     env.clk.add(GAP - 1); expect(await worker().run()).toEqual(NONE);
-    env.clk.add(1); expect(await worker().run()).toEqual({ ...NONE, finished: 1 });
+    env.clk.add(1); expect(await worker({ users }).run()).toEqual({ ...NONE, finished: 1 });
     const { counts } = await expectGone(p);
-    expect(counts).toMatchObject({ tenant_members: 4, site_hosts: 1, inbox_replies: 1, files: 5, users: 2 });
+    expect(counts).toMatchObject({ tenant_members: 5, site_hosts: 1, inbox_replies: 1, files: 5, users: 3 });
+    expect([[...removed].sort(), removed.includes(unnamed)]).toEqual([[p.owner, p.staff, former.userId].sort(), false]);
     expect(counts["crm_contacts"]).toBeGreaterThanOrEqual(2);
     expect([claims.get(both.userId), claims.get(moved.userId), claims.get(nOwner)]).toEqual([p.t, neighbour, neighbour]);
     expect([await rowsOf(neighbour), store.keys().includes(siteObjectKeys.blob(neighbour, "a".repeat(64)))]).toEqual([before, true]);
@@ -182,6 +191,8 @@ describe("what can go wrong", () => {
     const p = await business(); await p.erase.cancel(p.customers, uid()); env.clk.now = START + WEEK;
     const down = async () => { throw new Error(`no answer about ${NAME}`); };
     expect(await worker({ files: { get: down } }).run()).toEqual({ ...NONE, errors: 1 });
+    // What the check found stays true meanwhile: nobody can get in and add to it.
+    await expectErr(p.me.listContacts({ limit: 1 }), "TenantDenied");
     env.clk.add(HOUR); expect(await worker({ budgetMs: 1_000, tick: 400 }).run()).toEqual({ ...NONE, budgetSpent: true });
     // It goes on at once, not after the wait that follows a failure.
     expect((await row(p.request))["next_attempt_at"]).toEqual(new Date(env.clk.now));
@@ -205,9 +216,36 @@ describe("what can go wrong", () => {
     await env.exec("UPDATE message_deliveries SET status='pending', outcome_unknown=false, next_attempt_at=$2 WHERE tenant_id=$1", [p.t, at(WEEK)]);
     env.clk.now = START + WEEK; await worker().run(); await toTheEnd(p);
     const calls = provider.calls.length;
+    expect(await held()).toEqual([{ status: "pending", money: "held" }]);
     for (let i = 0; i < 3; i += 1) { env.clk.add(HOUR); await deliveries.runOnce(); }
     expect([provider.calls.length, await held(), await env.one("SELECT balance::int, reserved::int FROM wallets WHERE tenant_id=$1", [p.t])]).toEqual([calls, [{ status: "blocked", money: "released" }], { balance: 900, reserved: 20 }]);
     await expectGone(p);
+  });
+
+  it("sends nothing from the moment it starts, whatever is gone already, and leaves the customers' own requests alone", async () => {
+    const provider = createFakeProvider({ clock: env.clk.clock }), deliveries = makeDeliveryWorker({ ...env, clock: env.clk.clock } as never, provider, { settle: true });
+    for (let i = 0; i < 12; i += 1) await deliveries.runOnce(); // What the tests above left.
+    const p = await business(), calls = provider.calls.length;
+    // A large business is deleted in many steps, and other workers run between two of them. This one has lost no address, approval or stop yet.
+    await env.exec("UPDATE erasure_requests SET status='erasing', next_attempt_at=$2 WHERE id=$1", [p.request, at(30 * DAY)]);
+    env.clk.now = START + WEEK;
+    for (let i = 0; i < 3; i += 1) await deliveries.runOnce();
+    expect([provider.calls.length, await env.rows("SELECT status, final_reason FROM message_deliveries WHERE tenant_id=$1", [p.t])]).toEqual([calls, [{ status: "blocked", final_reason: "no_address" }]]);
+    expect(await worker().run()).toEqual(NONE);
+    expect((await row(p.customers))["status"]).toBe("waiting");
+    await env.exec("UPDATE erasure_requests SET next_attempt_at=$2 WHERE id=$1", [p.request, at(WEEK)]);
+    await toTheEnd(p);
+    await expectGone(p);
+  });
+
+  it("lets a business that takes many runs go behind another whose turn has come", async () => {
+    const [big, small] = [await business(), await business()]; for (const p of [big, small]) await p.erase.cancel(p.customers, uid());
+    env.clk.now = START + WEEK;
+    await env.exec("UPDATE erasure_requests SET next_attempt_at=$2 WHERE id=$1", [big.request, at(WEEK)]);
+    await env.exec("UPDATE erasure_requests SET next_attempt_at=$2 WHERE id=$1", [small.request, at(WEEK - HOUR)]);
+    await worker({ stop: 2 }).run();
+    expect([(await row(small.request))["first_pass_at"], (await row(big.request))["first_pass_at"]]).toEqual([null, at(WEEK)]);
+    await toTheEnd(small); await toTheEnd(big);
   });
 });
 

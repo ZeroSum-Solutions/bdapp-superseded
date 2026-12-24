@@ -87,19 +87,25 @@ END $$;
 GRANT DELETE ON public.booking_page_disclosures, public.site_activations, public.site_release_files, public.site_releases,
   public.voice_textback_disclosures, public.browser_credentials TO service_role;
 GRANT UPDATE (incoming_twiml) ON public.voice_calls TO service_role;
+GRANT UPDATE (enabled) ON public.webhook_endpoints TO service_role;
 
 -- DR-15, DR-16. One step: at most about `p_limit` rows of each kind, in one transaction. It answers how many rows of each table it deleted
--- or emptied, and `{}` once nothing is left to do. Children go before their parents, and who can get in goes first.
+-- or emptied, and `{}` once nothing is left to do. Children go before their parents. Who can get in goes in the first step, however many
+-- they are, so nobody can add to the business, or change it, once that has committed.
 CREATE FUNCTION public.erase_business_rows(p_tenant uuid, p_now timestamptz, p_limit integer) RETURNS jsonb
 LANGUAGE plpgsql SET search_path TO 'pg_catalog', 'pg_temp' AS $$
 DECLARE
   step text; pair text[]; keep text; n bigint; m bigint; total bigint := 0; counts jsonb := '{}';
   -- What the action log reads of a result (actions_receipt_guard).
   words CONSTANT text[] := ARRAY['outcome', 'status', 'notice', 'customerNotice', 'changed', 'applied', 'id', 'approvalId'];
+  ways_in CONSTANT text[] := ARRAY['connection_attempts', 'shopify_claims', 'connections', 'automation_token_sites', 'automation_token_usage',
+    'automation_tokens', 'tenant_members', 'site_hosts'];
 BEGIN
   IF NOT public.business_erasure_running(p_tenant) THEN
     RAISE EXCEPTION 'This business is not being deleted' USING ERRCODE = 'insufficient_privilege', CONSTRAINT = 'erase_business_rows';
   END IF;
+  -- The marks say which events a webhook has had already, and they go before it does.
+  UPDATE public.webhook_endpoints SET enabled = false WHERE tenant_id = p_tenant AND enabled;
   -- `a+b` name each other, so they go in one statement. Alerts, devices and briefings go with their member or approval (ON DELETE CASCADE).
   FOREACH step IN ARRAY ARRAY[
     'connection_attempts', 'shopify_claims', 'connections', 'automation_token_sites', 'automation_token_usage', 'automation_tokens',
@@ -119,7 +125,7 @@ BEGIN
     'suppressions', 'business_profiles',
     -- Of these, the rows stay that money, a proof of consent or a deletion request points at.
     'sms_status_events', 'message_delivery_attempts', 'message_deliveries', 'outbox', 'voice_calls', 'voice_textback_disclosures', 'crm_contacts'] LOOP
-    EXIT WHEN total >= p_limit;
+    EXIT WHEN total >= p_limit AND step <> ALL (ways_in);
     pair := string_to_array(step, '+'); m := 0;
     IF cardinality(pair) = 2 THEN
       EXECUTE format('WITH a AS (DELETE FROM public.%I WHERE tenant_id=$1 RETURNING 1), b AS (DELETE FROM public.%I WHERE tenant_id=$1 RETURNING 1)
@@ -135,9 +141,9 @@ BEGIN
           AND NOT EXISTS (SELECT 1 FROM public.message_deliveries k WHERE k.tenant_id=x.tenant_id AND k.contact_id=x.id)
           AND NOT EXISTS (SELECT 1 FROM public.erasure_requests k WHERE k.tenant_id=x.tenant_id AND k.contact_id=x.id)'
         ELSE '' END;
-      -- Rows of these two point at others of their own table, so all go at once.
+      -- Rows of the last two point at others of their own table, so all go at once.
       EXECUTE format('DELETE FROM public.%1$I WHERE tenant_id=$1 AND ctid = ANY (ARRAY(SELECT x.ctid FROM public.%1$I x WHERE x.tenant_id=$1 %2$s LIMIT $2))', step, keep)
-        USING p_tenant, CASE WHEN step IN ('bookings', 'inbound_emails') THEN NULL ELSE p_limit END;
+        USING p_tenant, CASE WHEN step = ANY (ways_in || ARRAY['bookings', 'inbound_emails']) THEN NULL ELSE p_limit END;
       GET DIAGNOSTICS n = ROW_COUNT;
     END IF;
     IF n > 0 THEN counts := counts || jsonb_build_object(pair[1], n); END IF;
@@ -151,25 +157,30 @@ BEGIN
       result = (SELECT coalesce(jsonb_object_agg(w, a.result->w), '{}') FROM unnest(words) w WHERE a.result->w IS NOT NULL)
         || CASE WHEN a.result#>'{contact,id}' IS NULL THEN '{}' ELSE jsonb_build_object('contact', jsonb_build_object('id', a.result#>'{contact,id}')) END
     WHERE a.tenant_id = p_tenant AND a.ctid = ANY (ARRAY(SELECT x.ctid FROM public.actions x WHERE x.tenant_id = p_tenant
-      AND (x.payload <> '{}' OR x.idempotency_key <> 'redacted:' || x.id) LIMIT p_limit));
+      AND (x.payload <> '{}' OR x.idempotency_key <> 'redacted:' || x.id OR x.text_erased_at IS NULL) LIMIT p_limit));
   GET DIAGNOSTICS n = ROW_COUNT;
   IF n > 0 THEN counts := counts || jsonb_build_object('actions', n); END IF;
-  UPDATE public.outbox SET payload = '{}', processed_at = coalesce(processed_at, p_now) WHERE tenant_id = p_tenant AND payload <> '{}';
+  UPDATE public.outbox SET payload = '{}', processed_at = coalesce(processed_at, p_now) WHERE tenant_id = p_tenant
+    AND ctid = ANY (ARRAY(SELECT x.ctid FROM public.outbox x WHERE x.tenant_id = p_tenant AND x.payload <> '{}' LIMIT p_limit));
   GET DIAGNOSTICS n = ROW_COUNT;
   IF n > 0 THEN counts := counts || jsonb_build_object('outbox', coalesce((counts->>'outbox')::bigint, 0) + n); END IF;
-  -- The delivery worker ends one that is still on its way, and gives the money back: it finds no address (delivery.md).
+  -- The delivery worker ends one that is still on its way, and gives the money back: it sends nothing for a business that is being deleted,
+  -- and finds no address afterwards (delivery.md D-6).
   UPDATE public.message_deliveries SET subject = NULL, body = '[erased]', recipient_address = NULL, bound_address = NULL, last_error = NULL,
       request = CASE WHEN request IS NULL THEN NULL ELSE '{}'::json END, updated_at = p_now
-    WHERE tenant_id = p_tenant AND (body <> '[erased]' OR subject IS NOT NULL OR recipient_address IS NOT NULL OR bound_address IS NOT NULL
-      OR last_error IS NOT NULL OR request::text <> '{}');
+    WHERE tenant_id = p_tenant AND ctid = ANY (ARRAY(SELECT x.ctid FROM public.message_deliveries x WHERE x.tenant_id = p_tenant
+      AND (x.body <> '[erased]' OR x.subject IS NOT NULL OR x.recipient_address IS NOT NULL OR x.bound_address IS NOT NULL
+        OR x.last_error IS NOT NULL OR x.request::text <> '{}') LIMIT p_limit));
   GET DIAGNOSTICS n = ROW_COUNT;
   IF n > 0 THEN counts := counts || jsonb_build_object('message_deliveries', coalesce((counts->>'message_deliveries')::bigint, 0) + n); END IF;
   UPDATE public.voice_calls SET from_e164 = NULL, incoming_twiml = '<Response/>'
-    WHERE tenant_id = p_tenant AND (from_e164 IS NOT NULL OR incoming_twiml <> '<Response/>');
+    WHERE tenant_id = p_tenant AND ctid = ANY (ARRAY(SELECT x.ctid FROM public.voice_calls x WHERE x.tenant_id = p_tenant
+      AND (x.from_e164 IS NOT NULL OR x.incoming_twiml <> '<Response/>') LIMIT p_limit));
   GET DIAGNOSTICS n = ROW_COUNT;
   IF n > 0 THEN counts := counts || jsonb_build_object('voice_calls', coalesce((counts->>'voice_calls')::bigint, 0) + n); END IF;
   UPDATE public.crm_contacts SET display_name = 'Deleted customer', normalized_email = id::text || '@erased.invalid', e164_phone = NULL,
-      erased_at = p_now, updated_at = p_now WHERE tenant_id = p_tenant AND erased_at IS NULL;
+      erased_at = p_now, updated_at = p_now
+    WHERE tenant_id = p_tenant AND ctid = ANY (ARRAY(SELECT x.ctid FROM public.crm_contacts x WHERE x.tenant_id = p_tenant AND x.erased_at IS NULL LIMIT p_limit));
   GET DIAGNOSTICS n = ROW_COUNT;
   IF n > 0 THEN counts := counts || jsonb_build_object('crm_contacts', coalesce((counts->>'crm_contacts')::bigint, 0) + n); END IF;
   -- Nothing is left for the deletion of one customer to do.

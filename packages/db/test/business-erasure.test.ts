@@ -54,9 +54,25 @@ describe("deleting a business", () => {
     await t.s.exec("INSERT INTO message_deliveries (tenant_id,id,outbox_id,message_id,channel,purpose,contact_id,action_id,subject,body,next_attempt_at,idempotency_key,recipient_address,request,created_at,updated_at)"
       + " VALUES ($1,$2,$3,$2,'email','transactional',$4,$3,'Hi Mira','Hi Mira',$5,'k-1','mira@example.test','{\"text\":\"Hi Mira\"}',$5,$5)", [t.a.id, delivery, action, contact, AT]);
     await t.s.exec("INSERT INTO wallet_reservations (tenant_id,id,delivery_id,amount,status,created_at,job_kind,job_id) VALUES ($1,$2,$3,5,'held',$4,'message_delivery',$3)", [t.a.id, reservation, delivery, AT]);
-    // The small steps of a big business end where one big step does.
-    let steps = 0;
-    for (let c = await erase(t.a.id, 3); Object.keys(c).length; c = await erase(t.a.id, 3)) steps += 1;
+    // More than one step of what stays, and nothing to go by but the mark that is missing.
+    const more = Array.from({ length: 8 }, () => randomUUID());
+    for (const id of more) {
+      await t.s.exec("INSERT INTO crm_contacts (tenant_id,id,display_name,normalized_email,created_at,updated_at) VALUES ($1,$2,'Mira',$3,$4,$4)", [t.a.id, id, `mira-${id}@example.test`, AT]);
+      await t.s.exec("INSERT INTO actions (tenant_id,id,actor_id,action_type,target,payload,idempotency_key,result,created_at) VALUES ($1,$2,$2,'test.order','{}','{}',$4,'{\"name\":\"Mira\"}',$3)", [t.a.id, id, AT, `redacted:${id}`]);
+      await t.s.exec("INSERT INTO outbox (tenant_id,id,action_id,event_type,payload,created_at) VALUES ($1,$2,$2,'message.send_requested','{\"body\":\"Hi Mira\"}',$3)", [t.a.id, id, AT]);
+      await t.s.exec("INSERT INTO message_deliveries (tenant_id,id,outbox_id,message_id,channel,purpose,contact_id,action_id,body,next_attempt_at,idempotency_key,created_at,updated_at)"
+        + " VALUES ($1,$2,$2,$2,'email','transactional',$2,$2,'Hi Mira',$3,$4,$3,$3)", [t.a.id, id, AT, `k-${id}`]);
+      await t.s.exec("INSERT INTO wallet_reservations (tenant_id,id,delivery_id,amount,status,created_at,job_kind,job_id) VALUES ($1,$2,$2,5,'held',$3,'message_delivery',$2)", [t.a.id, id, AT]);
+    }
+    // The first step, however small, takes every way in, and stops the webhooks before the marks of what they had are gone.
+    let last = await erase(t.a.id, 1), steps = 1;
+    for (const name of ["connections", "automation_tokens", "tenant_members", "site_hosts"]) expect(await t.s.rows(`SELECT 1 FROM ${name} WHERE tenant_id=$1`, [t.a.id]), name).toEqual([]);
+    expect(await t.s.rows("SELECT enabled FROM webhook_endpoints WHERE tenant_id=$1", [t.a.id])).toEqual([{ enabled: false }]);
+    // The small steps of a big business end where one big step does, and none of them is a big one.
+    for (last = await erase(t.a.id, 3); Object.keys(last).length; last = await erase(t.a.id, 3)) {
+      steps += 1; // At most 3 rows deleted and 3 emptied.
+      for (const name of ["actions", "outbox", "message_deliveries", "crm_contacts"]) expect(last[name] ?? 0, name).toBeLessThanOrEqual(6);
+    }
     expect(steps).toBeGreaterThan(20);
     const left = await rowsOf(t.a.id);
     expect(Object.keys(left).filter((name) => left[name]!.length).sort()).toEqual(STAYS);

@@ -10,7 +10,7 @@ import { releaseReservation } from "../wallet/index.js";
 import type { ErasureCounts } from "./customer.js";
 import { closeFirst } from "./requests.js";
 
-/** What the rows said and the last steps need: who signed in here, and the public host names (DR-15). */
+/** What the rows said and the last steps need: who may have signed in here, and the public host names (DR-15). */
 export interface BusinessTrace { readonly users: readonly string[]; readonly hosts: readonly DetachedHost[] }
 /** The sign-in service. `tenantOf` is the business that a user's token names, or null for a user who is gone. */
 export interface AuthUsers { tenantOf(userId: string): Promise<string | null>; remove(userId: string): Promise<void> }
@@ -18,11 +18,15 @@ export interface BusinessPorts { readonly files: SiteObjectStore & SiteObjectLis
 /** Rows of each kind in one transaction. */
 export const ROWS_PER_STEP = 2_000;
 
-/** DR-14 again, now that it is due. Whatever is still open stops the deletion before anything is gone. */
+/**
+ * DR-14 again, now that it is due. Whatever is still open stops the deletion before anything is gone. Somebody who left the team earlier has
+ * no row, only receipts of what they did. An actor who is no user, such as an agent, is found nowhere by the last step.
+ */
 export async function beginBusiness(tx: Transaction, t: string): Promise<{ readonly stop: readonly string[] } | { readonly trace: BusinessTrace }> {
   const stop = await closeFirst(tx, t);
   if (stop.length > 0) return { stop };
-  const users = await qAll<{ user_id: string }>(tx, "SELECT DISTINCT user_id FROM tenant_members WHERE tenant_id=$1 AND user_id IS NOT NULL ORDER BY 1", [t]);
+  const users = await qAll<{ user_id: string }>(tx, `SELECT user_id FROM tenant_members WHERE tenant_id=$1 AND user_id IS NOT NULL
+    UNION SELECT actor_id FROM actions WHERE tenant_id=$1 ORDER BY 1`, [t]);
   const hosts = await qAll<{ host: string; assignment: string }>(tx, "SELECT host, assignment FROM site_hosts WHERE tenant_id=$1 ORDER BY host", [t]);
   return { trace: { users: users.map((u) => u.user_id), hosts: hosts.map((h) => ({ host: h.host, assignment: Number(h.assignment) })) } };
 }

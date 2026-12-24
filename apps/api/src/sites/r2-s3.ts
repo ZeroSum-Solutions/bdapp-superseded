@@ -119,8 +119,9 @@ export function createR2SiteStore(config: R2SiteStoreConfig, deps: R2SiteStoreDe
       const res = await request("list", "GET", `/${config.bucket}`, { query: `list-type=2&max-keys=500&prefix=${enc(fullKey("list", under))}` });
       if (res.status !== 200) return fail("list", res);
       const xml = await res.text(), keys = [...xml.matchAll(/<Key>([^<]*)<\/Key>/g)].map((m) => unxml(m[1]!));
+      const counted = xml.match(/<KeyCount>(\d+)<\/KeyCount>/)?.[1] ?? String(xml.match(/<Contents>/g)?.length ?? 0);
       // "No objects" ends a deletion, so an answer that is not a whole list must never look like one.
-      failIf(!xml.includes("</ListBucketResult>") || xml.match(/<KeyCount>(\d+)<\/KeyCount>/)?.[1] !== String(keys.length)
+      failIf(!xml.includes("</ListBucketResult>") || counted !== String(keys.length)
         || (keys.length === 0 && !xml.includes("<IsTruncated>false</IsTruncated>")), "R2 list answered without a list");
       failIf(keys.some((key) => !key.startsWith(prefix + under)), "R2 list answered with another prefix");
       return keys.map((key) => key.slice(prefix.length));
