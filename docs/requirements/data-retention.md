@@ -1,7 +1,9 @@
 # Data retention and deletion
 
-Status: revision 1 (2026-12-24, ZSB-31, backlog B14). Contract only; nothing here is built yet, except where
-a row of the inventory says "built". Code follows this file; a change to a numbered rule needs a new
+Status: revision 2 (2026-12-24, ZSB-31, backlog B14). Built: the receipt guard (DR-2), asking for a deletion and
+taking it back (DR-5, DR-6, DR-13, the request side of DR-14) and `ERASURES` (DR-20), and what a row of DR-17 calls
+"built". Nothing is erased yet, so `ERASURES` stays off. Revision 2 says how the typed name is compared (DR-13) and that
+the columns only the worker uses come with the worker. Code follows this file; a change to a numbered rule needs a new
 revision of this file first.
 
 Scope: what personal data the hub stores and for how long; how an owner deletes one customer, or the whole
@@ -85,7 +87,7 @@ it back (`erasure.cancel`). A second request while one is open returns the open 
 
 **DR-6. Who.** Only owners hold the new permission `erase`. It is read from the live membership in the
 action's own transaction, on a replay too. `customer.erasure.request` and `business.erasure.request` are in
-`NEVER_APPROVED_ACTIONS`: nobody can propose one for approval, and no approval can run one. The MCP and
+`NEVER_APPROVED_ACTIONS`, as is `erasure.cancel`: nobody can propose one for approval, and no approval can run one. The MCP and
 automation surfaces have no erasure tool. Asking, and taking back, work on a read-only plan (`plans.md`
 PL-8), and so do the two receipts of the worker (DR-12, DR-15), because a business that closes has often
 ended its plan. Another tenant's contact or request is 404.
@@ -147,7 +149,8 @@ system finished.
 
 **DR-13. The request.** Owners find "Delete this business" in the account menu, at `/account/delete`. The
 page offers the export first (`data-export.md`), says what stays (DR-16) and asks for the business's name in
-a text box. `POST /v1/erasures/business` runs `business.erasure.request` on the tenant, due 7 days later.
+a text box. Case, extra spaces and curly quote marks do not matter there; another name is 409
+`name_mismatch`. `POST /v1/erasures/business` runs `business.erasure.request` on the tenant, due 7 days later.
 Every member sees a notice with the date from then on, and any owner can cancel it there. Until the due time
 the business works as before.
 
@@ -323,8 +326,8 @@ error text. They are for the operator, and all but the last alert of a job have 
 
 ## Data model
 
-One migration for DR-2, DR-3 and the request; one for deleting a business. Free timestamps are chosen when
-they are written.
+Each slice brings its own migration: `20261225090000_erasure_requests.sql` holds DR-2 and the request; the columns
+that only the worker uses come with the worker.
 
 - `actions` gets `text_erased_at` and the guard of DR-2.
 - `crm_contacts` gets `erased_at` and a guard: a row with it set never changes.
