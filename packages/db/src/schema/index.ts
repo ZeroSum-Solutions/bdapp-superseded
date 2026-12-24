@@ -17,6 +17,7 @@ export const actions = pgTable("actions", {
   actionType: text("action_type").notNull(), target: jsonb("target").$type<Target>().notNull(),
   payload: jsonb("payload").$type<JsonValue>().notNull(), approvalReference: jsonb("approval_reference").$type<ApprovalReference>(),
   idempotencyKey: text("idempotency_key").notNull(), result: jsonb("result").$type<JsonValue>().notNull(), createdAt: ts("created_at").notNull(),
+  textErasedAt: ts("text_erased_at"),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.id] }),
   fk("actions_tenant_id_fkey", [t.tenantId], [tenants.tenantId]),

@@ -353,6 +353,7 @@ describe("limits (PL-8), founding (PL-11), providers (PL-14/17), Portal (PL-6), 
       "outreach.mailbox.disconnect", "booking.self_cancel", "inbound.email.receive",
       "agent.task.expire", "agent.task.complete", "agent.task.fail", "agent.task.wait", "agent.task.settle", "agent.task.cancel",
       "agent.tenant.stop", "agent.send.discard", "alert.device.remove", "tenant.export",
+      "customer.erasure.request", "business.erasure.request", "erasure.cancel",
     ].sort());
     expect(PLAN_CHECKOUT_CREATE_ACTION).toBe("plan.checkout.create");
     const roT = await p.b.tenant();

@@ -107,6 +107,7 @@ export async function createServer(
       },
     } }),
     ...(env.outreach === null ? {} : { outreach: env.outreach }), ...(env.alerts === null ? {} : { alerts: env.alerts }),
+    erasures: env.erasures,
     ...(ap === null ? {} : { activepieces: { keySecrets: ap.keySecrets, urlPolicy: { allowLoopback: ap.allowLoopback } } }),
     onError: (error) => console.error("Unhandled API error", error), ready: () => checkDatabase(pool),
   });

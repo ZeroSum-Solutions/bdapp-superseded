@@ -11,6 +11,7 @@ import {
   type shopifyClaimConfirmResponseSchema, type shopifyClaimViewSchema,
 } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
+import { keepReceipt } from "../actions/receipt.js";
 import { setShopifyBilling } from "../billing/shopify-plans.js";
 import { asObj, pgErrCode, qAll, qFirst, qHit, safeReport, tryJson } from "../common.js";
 import { shopifyListWindow } from "../connections/catalog.js";
@@ -666,7 +667,7 @@ export function createShopifyNativeWorker(deps: ShopifyNativeDeps) {
     for (const r of hist) {
       const key = redactStoreIdentity(r.idempotency_key, id) === r.idempotency_key ? r.idempotency_key : `redacted:${r.id}`;
       await tx.query("UPDATE actions SET idempotency_key=$3, payload=$4::jsonb, result=$5::jsonb WHERE tenant_id=$1 AND id=$2",
-        [r.tenant_id, r.id, key, js(r.payload), js(r.result)]);
+        [r.tenant_id, r.id, key, js(r.payload), JSON.stringify(keepReceipt(r.result, redactStoreIdentity(r.result, id)))]);
     }
     const evs = await qAll<{ tenant_id: string; id: string; payload: unknown }>(tx,
       `SELECT tenant_id, id, payload FROM outbox

@@ -26,6 +26,7 @@ import { smsStatusHandlers } from "../delivery/sms-status.js";
 import { suppressionHandlers } from "../delivery/suppression.js";
 import { documentIntakeHandlers } from "../document-intake/handlers.js";
 import { enrichmentHandlers } from "../enrichment/handlers.js";
+import { erasureHandlers } from "../erasure/requests.js";
 import { exportHandlers } from "../export/handlers.js";
 import { briefingHandlers, homeBriefing } from "../home/briefing.js";
 import * as img from "../images/handlers.js";
@@ -104,7 +105,7 @@ const dispatch = createDispatcher({
   ...browserHandlers, ...businessHandlers, ...enrichmentHandlers, ...outreachHandlers, ...transcriptionHandlers,
   ...img.imageHandlers, ...documentIntakeHandlers, ...setup.setupHandlers,
   ...agents.agentTaskHandlers, ...agents.agentStopHandlers, ...alerts.alertHandlers,
-  ...exportHandlers, ...briefingHandlers,
+  ...exportHandlers, ...briefingHandlers, ...erasureHandlers,
 });
 const permMap = (entries: ReadonlyArray<readonly [C.Permission, readonly string[]]>) =>
   Object.fromEntries(entries.flatMap(([p, list]) => list.map((a) => [a, p] as const))) as Record<string, C.Permission>;
@@ -130,6 +131,7 @@ export const ACTION_PERMISSIONS: Readonly<Record<string, C.Permission>> = Object
     ["outreach", [C.OUTREACH_CAMPAIGN_CREATE_ACTION, C.OUTREACH_PROSPECTS_IMPORT_ACTION, C.OUTREACH_CAMPAIGN_ACTIVATE_ACTION,
       C.OUTREACH_CAMPAIGN_PAUSE_ACTION, C.OUTREACH_PROSPECT_STOP_ACTION]],
     ["export", [C.EXPORT_START_ACTION]],
+    ["erase", [C.CUSTOMER_ERASURE_REQUEST_ACTION, C.BUSINESS_ERASURE_REQUEST_ACTION, C.ERASURE_CANCEL_ACTION]],
   ]),
   ...agents.AGENT_MEMBER_PERMISSIONS, ...BROWSER_MEMBER_PERMISSIONS, ...agents.AGENT_STOP_PERMISSIONS, ...alerts.ALERT_PERMISSIONS,
 });

@@ -1,5 +1,5 @@
 import {
-  ActionError, ENRICHMENT_ERROR_CODES, OUTREACH_ERROR_CODES, Refused,
+  ActionError, ENRICHMENT_ERROR_CODES, OUTREACH_ERROR_CODES, Refused, erasureCloseFirstSchema,
   type ApiErrorBody, type ApiErrorCode, type JsonValue,
 } from "@zs/contracts";
 import { DatabaseUnavailable } from "@zs/db";
@@ -47,6 +47,7 @@ const CONFLICT_REASONS = new Set([
   "billing_provider", "plan_read_only", "plan_limit", "plan_price_hold", "company_budget",
   "store_not_connected", "store_needs_reconnect", "order_access_denied", "order_reply_address",
   "agents_stopped", "not_stopped", "not_held", "hold_changed", "outcome_unknown", "export_limit", "export_expired",
+  "name_mismatch", "close_first", "erasure_closed",
 ]);
 const PLAN_LIMIT_RESOURCES = new Set([
   "seats", "bookableResources", "managedConnections", "automationTokens", "sitePublishesPerDay", "modelAgents", "emailsPerMonth",
@@ -74,6 +75,7 @@ const REASON_DETAILS: Readonly<Record<string, (d: Readonly<Record<string, JsonVa
   checkout_open: (d) => typeof d.checkoutUrl === "string" && STRIPE_CHECKOUT_URL.test(d.checkoutUrl) ? { checkoutUrl: d.checkoutUrl } : {},
   plan_limit: (d) => typeof d.resource === "string" && PLAN_LIMIT_RESOURCES.has(d.resource) && isCount(d.limit) && isCount(d.used)
     ? { resource: d.resource, limit: d.limit, used: d.used } : {},
+  close_first: (d) => { const list = erasureCloseFirstSchema.array().safeParse(d.closeFirst); return list.success ? { closeFirst: list.data } : {}; },
 };
 /** Allowlist only documented detail keys; SQL codes and constraint names never leave the server. */
 function conflictDetails(d: Readonly<Record<string, JsonValue>>): Record<string, JsonValue> {

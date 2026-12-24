@@ -17,6 +17,7 @@ const ourFunctions = async (tx: Transaction, roles = ["authenticated", "service_
 
 const SP_FNS = new Set(["booking_overrides_valid(jsonb)", "booking_weekly_valid(jsonb)"]);
 const OUR_FNS = [
+  "actions_receipt_guard()",
   "agent_model_calls_guard()", "agent_runs_guard()", "agent_tasks_guard()", "approvals_transition()", "automation_token_sites_check()",
   "automation_token_sites_creation_only()", "automation_token_usage_grow_only()", "automation_tokens_revoke_only()",
   "booking_cancel_guard()", "booking_contacts_contact_deleted()", "booking_contacts_guard()", "booking_overrides_valid(jsonb)",
@@ -27,7 +28,7 @@ const OUR_FNS = [
   "calendar_connections_runtime_guard()", "catalog_attributes_valid(jsonb)", "catalog_revision_step()", "connections_guard()",
   "connections_native_guard()", "connections_org_budget(timestamp with time zone,text,text)", "connections_take_attempt()",
   "crm_contacts_clear_region_attest()", "crm_deals_stage_live()", "crm_deals_won_at()", "crm_stages_archive_empty()",
-  "document_intake_bbox_valid(jsonb)", "document_intake_jobs_transition()", "document_intake_rows_guard()", "image_variants_guard()",
+  "document_intake_bbox_valid(jsonb)", "document_intake_jobs_transition()", "document_intake_rows_guard()", "erasure_requests_guard()", "image_variants_guard()",
   "inbound_email_addresses_create()", "inbound_email_new_handle()", "inbound_email_route(text)", "inbound_emails_guard()",
   "inbound_emails_references_valid(text[])", "inbox_replies_guard()", "outreach_campaigns_runtime_guard()",
   "outreach_mailboxes_runtime_status()", "outreach_prospects_runtime_guard()",

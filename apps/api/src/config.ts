@@ -9,7 +9,7 @@ import { assertLocalDatabaseUrl } from "@zs/db";
 import { trustedProxyList, type ClientIpConfig } from "./public/client-ip.js";
 import { parseGoogleEnv } from "./calendar/google-env.js";
 import { parseConnectionsApiEnv } from "./connections/api-env.js";
-import { int, LOOPBACK, pgHostOf } from "./env-schema.js";
+import { int, LOOPBACK, pgHostOf, switchSchema } from "./env-schema.js";
 
 export { jwtSecretSchema, PLACEHOLDER_JWT_SECRET } from "@zs/core";
 export { assertLocalDatabaseUrl, assertLocalPool, describeDatabase, type LocalDatabaseTarget } from "@zs/db";
@@ -79,6 +79,7 @@ const envSchema = z.object({
   DATABASE_CA_CERT: z.string().includes("BEGIN CERTIFICATE").optional(),
   DATABASE_POOL_MAX: int(1, 50).default(10), DATABASE_CONNECT_TIMEOUT_MS: int(100, 60_000).default(5000),
   REQUEST_TIMEOUT_MS: int(100, 60_000).default(10_000),
+  ERASURES: switchSchema,
   WEB_PUSH_PUBLIC_KEY: webPushPublicKeySchema.refine(isCurvePoint, "Not a point of the P-256 curve").optional(),
   SITES_STORE: z.enum(["r2", "memory"]).optional(), SITE_COMPILER: z.enum(["plain"]).default("plain"),
   R2_ENDPOINT: z.url({ protocol: /^https$/ }).optional(), R2_BUCKET: z.string().min(3).max(63).optional(),
@@ -253,6 +254,7 @@ export function parseServerEnv(env: EnvMap) {
     google: parseGoogleEnv(env), connections: parseConnectionsApiEnv(env), twilioWebhook: parseTwilio(d),
     activepieces: apKeys && { keySecrets: apKeys, allowLoopback }, images,
     outreach: tenants.length === 0 ? null : { tenants },
+    erasures: d.ERASURES === "on",
     alerts: d.WEB_PUSH_PUBLIC_KEY === undefined ? null : { publicKey: d.WEB_PUSH_PUBLIC_KEY },
     documentIntake: d.DOCUMENT_INTAKE_WORKER_TOKEN === undefined ? null : { workerToken: d.DOCUMENT_INTAKE_WORKER_TOKEN },
   };

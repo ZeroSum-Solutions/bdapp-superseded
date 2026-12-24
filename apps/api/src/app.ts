@@ -8,7 +8,7 @@ import {
 } from "@zs/contracts";
 import {
   apiErrorBody, AuthUnavailable, authenticate, ConnectionsRefused, createBookingLinkProvider, createBrowserSession,
-  createConnectionsSession, createDocumentIntakeSession, createEnrichmentSession, createExportSession, createFollowUpAgent,
+  createConnectionsSession, createDocumentIntakeSession, createEnrichmentSession, createErasureSession, createExportSession, createFollowUpAgent,
   createOutreachSession, createShopifyClaimsSession, createTemplateSession, createTemplatedAgents, createTranscriptionSession, DatabaseUnavailable,
   mapError, SiteStoreUnavailable, type AutomationEdgeConfig, type DocumentIntakeConfig, type EnrichmentConfigInput,
   type FollowUpAgentConfig, type ImageDependencies, type OutreachAccessInput, type Session, type SessionCheck,
@@ -20,7 +20,7 @@ import { responseHeaders } from "./response-headers.js";
 import { CORE_V1_ROUTES, MEDIA_UPLOAD_PATH, SITE_BLOB_PATH, mediaRoutes, siteRoutes } from "./routes/core.js";
 import {
   AUTOMATION_SITES_PREFIX, activepiecesRoutes, agentKindRoutes, agentStopRoutes, automationSiteRoutes, connectionsRoutes,
-  enrichmentRoutes, exportRoutes, followUpRoutes, outreachRoutes, shopifyClaimsRoutes,
+  enrichmentRoutes, erasureRoutes, exportRoutes, followUpRoutes, outreachRoutes, shopifyClaimsRoutes,
 } from "./routes/features.js";
 import {
   browserRoutes, browserRunnerRoutes, intakeMemberRoutes, intakeWorkerAuth, intakeWorkerRoutes,
@@ -60,6 +60,8 @@ export interface AppDependencies {
   readonly documentIntake?: DocumentIntakeConfig & DocumentIntakeApiConfig; readonly outreach?: OutreachAccessInput;
   /** approvals.md A-18: the public half of the key pair that signs alerts. Absent, no phone can turn them on. */
   readonly alerts?: { readonly publicKey: string };
+  /** data-retention.md DR-20: `ERASURES`. Off, the routes are a 404. */
+  readonly erasures?: boolean;
   readonly onError?: (error: unknown) => void; readonly ready?: () => Promise<boolean>;
 }
 export interface AppEnv { Variables: { session: Session; signal: AbortSignal; deadline: number } }
@@ -206,6 +208,7 @@ export function createApp(deps: AppDependencies) {
   if (browser) app.route("/v1/browser", browserRoutes(browser, (c) =>
     createBrowserSession(requestEdge(c), c.var.session.principal, { config: browser.config, artifacts: browser.artifacts })));
   app.route("/v1", enrichmentRoutes((c) => createEnrichmentSession(requestEdge(c), c.var.session.principal, enrichment)));
+  if (deps.erasures) app.route("/v1", erasureRoutes((c) => createErasureSession(requestEdge(c), c.var.session.principal)));
   app.route("/v1/exports", exportRoutes((c) => createExportSession(requestEdge(c), c.var.session.principal)));
   if (transcription) app.route("/v1/transcriptions", transcriptionRoutes(transcriptionFor));
   if (intake) app.route("/v1/document-intake", intakeMemberRoutes(intakeFor));

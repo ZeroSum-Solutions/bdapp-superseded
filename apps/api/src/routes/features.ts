@@ -1,7 +1,7 @@
 import { CONNECT_ATTEMPT_HEADER, CONNECT_GRANT_HEADER, SITE_BLOB_MAX_BYTES } from "@zs/contracts";
 import {
   apiErrorBody, createAutomationAdmin, createAutomationInbound, createAutomationSites, type AutomationEdgeConfig,
-  type AutomationKeySecrets, type EdgeDependencies, type EnrichmentSession, type ExportSession, type FollowUpAgent,
+  type AutomationKeySecrets, type EdgeDependencies, type EnrichmentSession, type ErasureSession, type ExportSession, type FollowUpAgent,
   type TemplateSession, type TemplatedAgents, type createConnectionsSession, type createOutreachSession, type createShopifyClaimsSession,
 } from "@zs/core";
 import { takeTokenLimit } from "../mcp/routes.js";
@@ -110,6 +110,15 @@ export const outreachRoutes = (session: (c: AppContext) => ReturnType<typeof cre
   ["post", "/campaigns/:id/pause", (c) => session(c).pauseCampaign(pid(c), key(c))],
   ["post", "/prospects/:id/stop", (c) => session(c).stopProspect(pid(c), key(c))],
   ["get", "/mailboxes", (c) => session(c).listMailboxes()],
+]);
+
+/** data-retention.md DR-5, DR-13. */
+export const erasureRoutes = (session: (c: AppContext) => ErasureSession) => routes([
+  ["get", "/contacts/:id/erasure", (c) => session(c).customerState(pid(c))],
+  ["post", "/contacts/:id/erasure", (c) => session(c).requestCustomer(pid(c), key(c)), 201],
+  ["get", "/erasures/business", (c) => session(c).businessState()],
+  ["post", "/erasures/business", async (c) => session(c).requestBusiness(await body(c), key(c)), 201],
+  ["post", "/erasures/:id/cancel", (c) => session(c).cancel(pid(c), key(c))],
 ]);
 
 /** data-export.md EX-4, EX-6. */

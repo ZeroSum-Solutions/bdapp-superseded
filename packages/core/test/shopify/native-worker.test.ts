@@ -96,7 +96,11 @@ beforeAll(async () => { db = await createTestDatabase(); fx = await createTwoTen
   b = { tenantId: fx.b.tenantId, ...(await addMember(fx, fx.b.tenantId, "owner")) };
 }, 120_000);
 afterAll(async () => { await db?.close(); });
-beforeEach(async () => { for (const t of ["outbox", "actions", "connections", "shopify_claims", "shopify_installs",
+beforeEach(async () => {
+  // A receipt is never removed, not even by the table's owner (data-retention.md DR-2). Between two tests the guard steps aside.
+  await q("DELETE FROM outbox"); await q("ALTER TABLE actions DISABLE TRIGGER actions_receipt_guard");
+  await q("DELETE FROM actions"); await q("ALTER TABLE actions ENABLE TRIGGER actions_receipt_guard");
+  for (const t of ["connections", "shopify_claims", "shopify_installs",
     "shopify_locks", "shopify_webhook_events", "tenant_plans"]) await q(`DELETE FROM ${t}`);
   await q("DELETE FROM tenant_members WHERE lower(email)=$1", [OWNER_EMAIL]);
   fake = new FakeShopify(); clock = makeClock(); fake.now = () => clock.now();

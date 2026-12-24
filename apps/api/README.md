@@ -175,6 +175,7 @@ have held messages: the older API can neither resume them nor stop their agents 
 | `PUBLIC_TRUSTED_PROXIES` | Optional, instead of the header: comma-separated CIDRs whose `X-Forwarded-For` entries count. |
 | `PUBLIC_RATE_ADDRESS_WRITES`, `PUBLIC_RATE_ADDRESS_READS`, `PUBLIC_RATE_TENANT_WRITES` | Optional overrides of the public rate limits. |
 | `WEB_PUSH_PUBLIC_KEY` | Optional: lets an owner turn alerts on (approvals.md A-18): the public half of the key pair that signs them, a P-256 point in base64url (87 characters). Not a secret. Unset, `POST /v1/alerts/devices` is 404 and `GET /v1/alerts` answers `publicKey: null`. |
+| `ERASURES` | `on` or `off`, default `off`: whether owners can ask for a deletion (data-retention.md DR-20). Off, the five routes are 404. Leave it off in production until the worker that applies a deletion is built and on: a request would wait for ever. |
 | `SITES_STORE` | Optional: turns site publishing on. `r2` stores releases in Cloudflare R2 (needs the four `R2_*` variables); `memory` keeps them in the process, loopback `DATABASE_URL` only. Unset, every `/v1/sites` route answers 404 and nothing is written. |
 | `SITE_COMPILER` | `plain` (the default and only value): the built-in compiler for `{ kind: "plain" }` specs. The server always dispatches on the spec's `kind` (see "Sites", step 1). The Mish publisher is passed to `createServer` in code, not named here. |
 | `R2_ENDPOINT` | `r2` only: `https://<account-id>.r2.cloudflarestorage.com`. https only. |
@@ -311,6 +312,11 @@ The verifiers (`createHs256Verifier`, `createJwksVerifier`) and the steps above 
 | `GET /v1/me?[include=profile]` | `{ tenantId, userId, memberId, role, permissions }`, any member. `include=profile` adds `businessName` (the tenant's name) and `email` (the membership's own address) (2026-10-22, audit U1-2/U3-1, so the dashboard names the right business and person); without it the shape is unchanged, so an older dashboard keeps working |
 | `POST /v1/exports` | With `Idempotency-Key` and no body: 201 `{ actionId, result: { startedAt, expiresAt, rows } }`, the owner's data export (data-export.md): `actionId` is the export's ID and `rows` counts each file. The same key replays it. Works on a read-only plan. 409 `export_limit` after 5 starts in 24 hours. Owners only |
 | `GET /v1/exports/:id/files/:file?[after]` | `{ file, items, nextAfter }`, one page of `contacts`, `deals`, `bookings`, `replies`, `company-facts`, `approvals` or `actions`, in ID order (not by date); pass `nextAfter` back as `after` until it is null. Only for the owner who started the export, for one hour: then 409 `export_expired`; 404 for any other ID. `Cache-Control: no-store` |
+| `GET /v1/contacts/:id/erasure` | `{ request, upcomingBookings }`: the planned deletion of this customer, or null, and how many bookings they still have (data-retention.md DR-5, DR-9). 404 while `ERASURES` is off, as the four below. Owners and staff |
+| `POST /v1/contacts/:id/erasure` | With `Idempotency-Key` and no body: 201 `{ actionId, result: { changed, request: { id, scope, contactId, status, requestedAt, dueAt } } }`. The customer is deleted 24 hours later. `changed` is false when a deletion was already planned. Works on a read-only plan. Owners only |
+| `GET /v1/erasures/business` | `{ request, closeFirst }`: the planned deletion of the whole business, or null. `closeFirst` lists what has to be ended first (`plan`, `connection`, `calendar`, `mailbox`), and is null for staff. Any member |
+| `POST /v1/erasures/business` `{ businessName }` | 201 as above, due after 7 days. 409 `name_mismatch`, or `close_first` with `closeFirst`. Owners only |
+| `POST /v1/erasures/:id/cancel` | 200 with the cancelled request; any owner, until the deletion starts. 409 `erasure_closed` after that. Owners only |
 | `GET /v1/members` | `{ items: Member[] }`, owners only |
 | `POST /v1/members` `{ email, role }` | 201 pending invite (no user yet); 409 `member_exists`; owners only |
 | `POST /v1/members/:id/role` `{ role }` | 200 member; 409 `last_owner` when it would leave no owner; owners only |
@@ -1074,6 +1080,7 @@ against the pinned Supabase Root 2021 CA.
    | `FOLLOWUP_AGENT`, `FOLLOWUP_DATABASE_URL`, `FOLLOWUP_SERVICE_DATABASE_URL`, `FOLLOWUP_MODEL`, `FOLLOWUP_SLOT_MINUTES`, `FOLLOWUP_MAX_CANDIDATES`, `FOLLOWUP_MODEL_TIMEOUT_MS`, `FOLLOWUP_RUN_BUDGET_MS`, `FOLLOWUP_INTERVAL_MS`, `AGENT_MODEL_PERSONAL_DATA`, `AGENT_MODEL_NO_PERSONAL_DATA`, `AGENT_TEMPLATED`, `AGENT_TEMPLATED_MAX_CANDIDATES`, `AGENT_STALL_AFTER_MS`, `CEREBRAS_API_KEY`, `CEREBRAS_MODEL`, `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL`, `COMPOSIO_API_KEY` | **no** | yes |
    | `OUTREACH_WORKER`, `OUTREACH_DATABASE_URL`, `OUTREACH_RUNTIME_DATABASE_URL`, `OUTREACH_GOOGLE_CLIENT_ID`, `OUTREACH_GOOGLE_CLIENT_SECRET`, `OUTREACH_TOKEN_PRIVATE_KEY`, `OUTREACH_SEND_ENABLED`, `OUTREACH_GMAIL_BASE_URL`, `OUTREACH_MAILBOX_DAILY_LIMIT`, `OUTREACH_SENDS_PER_TICK`, `OUTREACH_MIN_GAP_MS`, `OUTREACH_PROBE_DELAY_MS`, `OUTREACH_RUN_BUDGET_MS` | **no** | yes |
    | `INTAKE_SWEEP_WORKER`, `INTAKE_SWEEP_DATABASE_URL`, `INTAKE_SWEEP_SERVICE_DATABASE_URL`, `INTAKE_SWEEP_BATCH`, `INTAKE_SWEEP_RUN_BUDGET_MS` (with `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, listed above) | **no** | yes |
+   | `ERASURES` (no secret) | yes (off: the routes are 404) | no |
    | `WEB_PUSH_PUBLIC_KEY` (no secret) | yes (lets owners turn alerts on) | yes (the same value) |
    | `APPROVAL_ALERTS_WORKER`, `APPROVAL_ALERTS_DATABASE_URL`, `APPROVAL_ALERTS_SERVICE_DATABASE_URL`, `APPROVAL_ALERTS_RUN_BUDGET_MS`, `WEB_PUSH_PRIVATE_KEY`, `WEB_PUSH_CONTACT` | **no** | yes |
    | `OUTREACH_TENANTS` (the tenant allowlist, comma-separated tenant UUIDs; no secret) | yes (turns `/v1/outreach` on) | yes |
@@ -1087,6 +1094,9 @@ against the pinned Supabase Root 2021 CA.
    | `ORDER_REPLIES` (the switch of order replies; no secret; the same value in both projects) | yes (off: the route is 404) | yes |
    | `CONNECTIONS_WORKER_URL`, `CONNECTIONS_STATE_SECRET`, `CONNECTIONS_STATE_PREVIOUS_SECRET`, `CONNECTIONS_RETURN_URL`, `CONNECTIONS_EMBEDDED_ADDRESS_SECRET` (the API side only; the last one also on the dashboard project) | yes | no |
    | `DELIVERY_CRON_SCHEDULE`, `BILLING_CRON_SCHEDULE`, `CALENDAR_CRON_SCHEDULE`, `ACTIVEPIECES_CRON_SCHEDULE`, `FOLLOWUP_CRON_SCHEDULE`, `CONNECTIONS_CRON_SCHEDULE`, `OUTREACH_CRON_SCHEDULE`, `INTAKE_SWEEP_CRON_SCHEDULE`, `APPROVAL_ALERTS_CRON_SCHEDULE` (build time) | **no** (the API build fails if one is set) | yes (production deployment only) |
+
+   Apply `20261225090000_erasure_requests.sql` before the API that comes with it, whether `ERASURES` is on or
+   not: the new API reads `actions.text_erased_at` on every write.
 
    For approval alerts, apply `20261224110000_approval_alerts.sql` first, deploy the new API to every
    instance, then set `WEB_PUSH_PUBLIC_KEY`. Without the migration, the new API cannot change an owner

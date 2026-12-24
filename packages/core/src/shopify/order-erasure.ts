@@ -1,6 +1,7 @@
 // Connections C-34: finds and erases the order data that drafted order replies left in the hub. Runs as the service role.
 import { MESSAGE_SEND_REQUESTED, ORDER_REPLY_DRAFT_ACTION, contactEmailInputSchema } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
+import { keepReceipt } from "../actions/receipt.js";
 import { asObj, qAll } from "../common.js";
 import { ORDER_REPLY_SUMMARY } from "../connections/order-replies.js";
 import { serviceActor } from "../edge/dispatch-util.js";
@@ -102,7 +103,7 @@ export async function eraseOrderReplies(tx: Transaction, scope: OrderScope, now:
       const payload = blank(sent, text) as object;
       const answer = a.type.startsWith("approval.") && a.result.actionType !== SEND_REPLY_ACTION ? { ...a.result, payload: { replyId: a.reply } } : a.result;
       return { id: a.id, key: names(a.key, r) ? `redacted:${a.id}` : a.key, payload: a.id === r.draft ? { ...payload, orderNumber: ERASED } : payload,
-        result: a.id === r.draft ? { ...a.result, connectionId: null, orderId: null } : blank(answer, text) };
+        result: a.id === r.draft ? { ...a.result, connectionId: null, orderId: null } : keepReceipt(a.result, blank(answer, text)) };
     });
     await tx.query(`UPDATE actions a SET idempotency_key=x.key, payload=x.payload, result=x.result
         FROM jsonb_to_recordset($2::jsonb) AS x(id uuid, key text, payload jsonb, result jsonb) WHERE a.tenant_id=$1 AND a.id=x.id`, [t, js(clean)]);

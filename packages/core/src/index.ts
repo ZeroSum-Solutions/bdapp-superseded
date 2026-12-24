@@ -51,6 +51,7 @@ export * from "./calendar/index.js";
 export * from "./automation/index.js";
 export * from "./connections/index.js";
 export * from "./export/index.js";
+export * from "./erasure/index.js";
 export {
   captureReservation, creditWallet, debitWallet, DEFAULT_JOB_REGISTRY, findStaleHolds, repayOwed, getWallet,
   heldReservation, heldReservationForJob, jobRowLock, releaseReservation, reserveForJob, reserveFunds, STALE_HOLD_MS,

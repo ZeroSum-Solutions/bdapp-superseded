@@ -40,7 +40,7 @@ const mustParse = <T>(s: Parser<T>, v: unknown, msg?: string): T => {
   if (!p.success) throw new C.ValidationFailed(msg ?? p.error.message);
   return p.data;
 };
-const STORED_SQL = `SELECT id, jsonb_build_object('tenantId',tenant_id,'actorId',actor_id,'actionType',action_type,
+const STORED_SQL = `SELECT id, text_erased_at IS NOT NULL AS erased, jsonb_build_object('tenantId',tenant_id,'actorId',actor_id,'actionType',action_type,
   'target',target,'payload',payload,'approvalReference',approval_reference) AS binding, result
   FROM actions WHERE tenant_id=$1 AND idempotency_key=$2`;
 export function createDispatcher<Config = DispatchConfig>(handlers: Readonly<Record<string, ActionHandler<Config>>>) {
@@ -62,9 +62,10 @@ export function createDispatcher<Config = DispatchConfig>(handlers: Readonly<Rec
       // Lock before lookup so concurrent same-key callers see the winner; 55P03 -> retryable 503.
       await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`${binding.tenantId}:${key}`])
         .catch((e: unknown) => { throw pgErrCode(e) === "55P03" ? new DatabaseUnavailable("in_progress", { cause: e }) : e; });
-      const stored = await qFirst<{ id: string; binding: C.ActionBinding; result: C.JsonValue }>(tx, STORED_SQL, [binding.tenantId, key]);
+      const stored = await qFirst<{ id: string; erased: boolean; binding: C.ActionBinding; result: C.JsonValue }>(tx, STORED_SQL, [binding.tenantId, key]);
       if (stored) {
-        if (stored.binding.actionType !== binding.actionType
+        // data-retention.md DR-3: nothing is left to compare a repeat with, or to answer it with.
+        if (stored.erased || stored.binding.actionType !== binding.actionType
           || canonical(stored.binding.payload) !== canonical(binding.payload)) throw new C.IdempotencyConflict();
         if (canonical(stored.binding) !== canonical(binding)) throw new C.BindingMismatch();
         const result = handler.upgradeStoredResult
