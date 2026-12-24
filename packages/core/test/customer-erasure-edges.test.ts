@@ -4,7 +4,7 @@ import type { Transaction } from "@zs/db";
 import { businessEvents } from "../src/automation/events.js";
 import { blankText } from "../src/erasure/blank.js";
 import { eraseCustomer, type CustomerTrace } from "../src/erasure/customer.js";
-import { createFakeProvider } from "../src/index.js";
+import { createFakeProvider, createVoiceSession } from "../src/index.js";
 import { DAY, holdWork, openTwoTenant, uid, waitForLock } from "./edge-helpers.js";
 import { makeDeliveryWorker } from "./kit.js";
 
@@ -91,6 +91,25 @@ describe("somebody else's records", () => {
     expect(await env.cnt("outbox", "payload::text LIKE '%mira@example.test%'", [])).toBe(0);
     expect(await approvalsOf(id)).toMatchObject([{ status: "approved", summary: "[erased]" }]);
     expect((await row("inbox_replies", id))["body"]).toBe("Please write to mira@example.test");
+  });
+
+  it("says that a message to somebody else is still on its way, and empties what is left of it once it has gone (DR-8)", async () => {
+    const provider = createFakeProvider({ clock: env.clk.clock }), w = makeDeliveryWorker({ ...env, clock: env.clk.clock } as never, provider, { settle: true });
+    const [mira, partner] = [await contact("mirab@example.test"), await contact("partner3@halden.test")];
+    const id = (await s().draftReply({ contactId: partner, subject: "Meet mirab@example.test", body: "They are here at 9" }, uid())).result.id as string;
+    await s().approveReply(id, {}, uid());
+    const left = async () => [await env.cnt("outbox", "payload::text LIKE '%mirab@example.test%'", []), (await approvalsOf(id)).map((a) => [a["status"], /mirab@/.test(`${a["summary"]}`)])];
+    // Nobody has read its event yet; then the provider does not answer, and it waits for the next try.
+    const first = await erase(mira);
+    expect([first.waiting, await left()]).toEqual([true, [1, [["approved", true]]]]);
+    provider.queue("timeout"); for (let i = 0; i < 12; i += 1) await w.runOnce();
+    expect((await env.one("SELECT status FROM message_deliveries WHERE message_id=$1", [id]))["status"]).toBe("uncertain");
+    const second = await erase(mira, first.trace);
+    expect([second.waiting, await left()]).toEqual([true, [0, [["approved", true]]]]);
+    await env.exec("UPDATE message_deliveries SET status='pending', outcome_unknown=false, next_attempt_at=$2 WHERE message_id=$1", [id, at(0)]);
+    await w.runOnce();
+    expect([JSON.stringify(provider.calls).includes("They are here at 9"), (await row("inbox_replies", id))["status"]]).toEqual([true, "sent"]);
+    expect([(await erase(mira, first.trace)).waiting, await left(), (await row("inbox_replies", id))["subject"]]).toEqual([false, [0, [["approved", false]]], "Meet mirab@example.test"]);
   });
 
   it("keeps the business's own records when the customer is an owner who tests with the business's address", async () => {
@@ -207,18 +226,37 @@ describe("what is still found", () => {
     expect(await row("transcription_jobs", queued)).toMatchObject({ status: "dead_letter", last_error_code: "customer_erased" });
     expect([(await erase(c, trace)).counts["transcripts"], await env.cnt("transcripts", "job_id=$1", [done])]).toEqual([1, 0]);
   });
+
+  it("finds, by the second pass, the voicemail that was being left during the first", async () => {
+    const c = await contact("talking@example.test", "+15550130004"), sid = `CA${uid().replace(/-/g, "")}`, now = at(0), job = uid();
+    await put("voice_calls", { tenant_id: t, call_sid: sid, from_e164: "+15550130004", to_e164: "+15550199999", dial_status: "no-answer", offered: false, offer_reason: "disabled", mailbox_open: true,
+      incoming_twiml: "<Response/>", created_at: now });
+    const { trace } = await erase(c);
+    await createVoiceSession(env.deps(), { webhookBaseUrl: "https://hub.example", limiter: { take: async () => ({ ok: true }) } as never })
+      .recording(t, { CallSid: sid, RecordingSid: `RE${uid().replace(/-/g, "")}`, RecordingStatus: "completed", RecordingDuration: "9" }, undefined);
+    const mail = await env.one("SELECT id, contact_id, caller_e164 FROM voicemails WHERE call_sid=$1", [sid]);
+    expect(mail).toMatchObject({ contact_id: null, caller_e164: null });
+    await put("transcription_jobs", { tenant_id: t, id: job, source_kind: "voicemail", source_id: mail["id"], status: "completed", next_attempt_at: now, created_at: now, updated_at: now });
+    await put("transcripts", { tenant_id: t, id: uid(), job_id: job, source_kind: "voicemail", source_id: mail["id"], attempt: 1, model_ids: "{}", language: "en",
+      duration_ms: 900, speaker_count: 1, segments: JSON.stringify([{ text: "This is Tal" }]), created_at: now, expires_at: at(90 * DAY) });
+    expect((await erase(c, trace)).counts).toMatchObject({ voicemails: 1, transcripts: 1 });
+    expect([await env.cnt("transcripts", "job_id=$1", [job]), (await row("voicemails", mail["id"] as string))["audio_expires_at"]]).toEqual([0, now]);
+  });
 });
 
 describe("what other systems hear (DR-8)", () => {
   it("tells no webhook about a deleted visitor as a new lead, and still tells it about the booking", async () => {
     const [item, booking, room, page] = [uid(), uid(), uid(), (await env.one("SELECT id FROM booking_pages WHERE tenant_id=$1", [t]))["id"]], c = await contact("lead@example.test");
     await put("intake_items", { tenant_id: t, id: item, page_id: page, submitted_name: "Lead", submitted_email: "lead@example.test", notes: "Parking?", status: "new_contact", contact_id: c, created_at: at(0) });
-    const event = { tenant_id: t, id: uid(), event_type: "booking.public_request", created_at: at(0), payload: { actionId: uid(), result: { bookingId: booking, intakeItemId: item, contactId: c, outcome: "new_contact", resourceId: room,
-      startsAt: "2026-12-26T09:00:00.000Z", endsAt: "2026-12-26T10:00:00.000Z" } } };
-    const types = () => env.service(async (tx) => (await businessEvents(tx, event)).map((e) => e.type));
+    const [action, event] = [uid(), uid()], payload = { actionId: action, result: { bookingId: booking, intakeItemId: item, contactId: c, outcome: "new_contact", resourceId: room,
+      startsAt: "2026-12-26T09:00:00.000Z", endsAt: "2026-12-26T10:00:00.000Z" }, note: "lead@example.test" };
+    await put("actions", { tenant_id: t, id: action, actor_id: owner, action_type: "booking.public_request", target: JSON.stringify({ type: "booking", id: booking }), payload: "{}", idempotency_key: uid(), result: "{}", created_at: at(0) });
+    await put("outbox", { tenant_id: t, id: event, action_id: action, event_type: "booking.public_request", payload: JSON.stringify(payload), created_at: at(0) });
+    // As the webhook worker reads it: the stored event, with the words that the deletion left in it.
+    const types = async () => { const stored = await row("outbox", event); return env.service(async (tx) => (await businessEvents(tx, stored as never)).map((e) => e.type)); };
     expect(await types()).toEqual(["lead.created", "booking.created", "message.received"]);
     await erase(c);
-    expect(await types()).toEqual(["booking.created"]);
+    expect([await types(), ((await row("outbox", event))["payload"] as { note: string }).note]).toEqual([["booking.created"], "[erased]"]);
   });
 });
 

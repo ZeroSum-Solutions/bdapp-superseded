@@ -55,11 +55,14 @@ async function addressesOf(tx: Transaction, t: string, c: string, known: Custome
   };
 }
 
-/** One pass over one customer. A second pass finds only what was committed during the first, so its counts add up with the first's. */
+/**
+ * One pass over one customer. A second pass finds only what was committed during the first, so its counts add up with the first's.
+ * `waiting` says that a message to somebody else names the customer and is still on its way, so its approval or event stays for now (DR-8).
+ */
 export async function eraseCustomer(
   tx: Transaction, { tenantId: t, contactId: c, known = { emails: [], phones: [], ids: [] } }: { readonly tenantId: string; readonly contactId: string; readonly known?: CustomerTrace },
   now: Date,
-): Promise<{ counts: ErasureCounts; trace: CustomerTrace }> {
+): Promise<{ counts: ErasureCounts; trace: CustomerTrace; waiting: boolean }> {
   const actor = erasureActorId(t), { emails, phones, named } = await addressesOf(tx, t, c, known), before = known.ids;
   const ids = async (sql: string, ...params: unknown[]) => (await qAll<{ id: string }>(tx, sql, [t, ...params])).map((r) => r.id);
   const counts: ErasureCounts = {};
@@ -75,12 +78,14 @@ export async function eraseCustomer(
     OR EXISTS (SELECT 1 FROM booking_contacts l WHERE l.tenant_id=b.tenant_id AND l.booking_id=b.id AND l.contact_id=$2))`, c, requests);
   const deals = await ids("SELECT id FROM crm_deals WHERE tenant_id=$1 AND contact_id=$2", c);
   const replies = await ids("SELECT id FROM inbox_replies WHERE tenant_id=$1 AND contact_id=$2", c);
-  const voicemails = await ids("SELECT id FROM voicemails WHERE tenant_id=$1 AND (contact_id=$2 OR id::text=ANY($4) OR (contact_id IS NULL AND caller_e164=ANY($3)))", c, phones, before);
+  // A voicemail that was being left during the first pass has neither a contact nor a number, only its call.
+  const voicemails = await ids("SELECT id FROM voicemails WHERE tenant_id=$1 AND (contact_id=$2 OR id::text=ANY($4) OR (contact_id IS NULL AND (caller_e164=ANY($3) OR call_sid=ANY($4))))", c, phones, before);
   const calls = await ids(`SELECT v.call_sid AS id FROM voice_calls v WHERE v.tenant_id=$1 AND (v.from_e164=ANY($3)
       OR EXISTS (SELECT 1 FROM voicemails m WHERE m.tenant_id=v.tenant_id AND m.call_sid=v.call_sid AND m.id=ANY($4)))
     AND NOT EXISTS (SELECT 1 FROM voicemails m WHERE m.tenant_id=v.tenant_id AND m.call_sid=v.call_sid AND m.contact_id<>$2)
     AND NOT EXISTS (SELECT 1 FROM voice_textback_consents k WHERE k.tenant_id=v.tenant_id AND k.call_sid=v.call_sid AND k.contact_id<>$2)`, c, phones, voicemails);
   const jobs = await ids("SELECT id FROM transcription_jobs WHERE tenant_id=$1 AND source_kind='voicemail' AND source_id=ANY($2::uuid[])", voicemails);
+  // A duplicate is the same message once more, so it goes with the first, wherever it is linked.
   const received = await ids(`WITH RECURSIVE mine AS (
       SELECT id FROM inbound_emails WHERE tenant_id=$1 AND (contact_id=$2 OR (contact_id IS NULL AND lower(from_address)=ANY($3)))
       UNION SELECT e.id FROM inbound_emails e JOIN mine ON e.duplicate_of=mine.id WHERE e.tenant_id=$1) SELECT id FROM mine`, c, emails);
@@ -91,22 +96,26 @@ export async function eraseCustomer(
     ...deliveries.flatMap((d) => [d.id, d.message_id])]);
 
   // DR-7 (4). An ID is looked up as a whole value, an address as a whole address, in any case. The plain search comes first: it is a
-  // quick no for almost every row of a long history, and the careful one is slow.
+  // quick no for almost every row of a long history, and the careful one is slow. `= ANY` looks an ID up in a hash; `&&` would compare each
+  // word of each row with each ID, which takes minutes for a customer with a long history.
   const [mails, tels] = [named.emails, named.phones].map((list) => list.map(escapeRe).join("|")), plain = [mails, tels].filter(Boolean).join("|") || null;
   const exact = [mails && EMAIL(mails), tels && PHONE(tels)].filter(Boolean).join("|") || null;
-  const names = (text: string, list: string, from: number) => `((${text} ~* $${from} AND ${text} ~* $${from + 1}) OR string_to_array(${text},'"') && ${list}::text[])`;
+  const names = (text: string, list: string, from: number) => `((${text} ~* $${from} AND ${text} ~* $${from + 1}) OR EXISTS (SELECT 1 FROM unnest(string_to_array(${text},'"')) v WHERE v=ANY(${list}::text[])))`;
 
   // Lock order everywhere: approval, event, delivery, reply (connections.md C-34); then booking, request, call; then lookup, wallet;
   // then contact, deal, prospect. A proposal that was committed while this waited is not in the list it read, so it reads again until it has
-  // locked them all. One for a message to somebody else that is on its way stays, or that message would not leave: the second pass finds it settled.
-  let proposals: string[] = [];
-  for (let locked = -1; proposals.length !== locked;) {
-    locked = proposals.length;
-    proposals = await ids(`SELECT x.id FROM approvals x WHERE x.tenant_id=$1 AND x.target_type<>ALL($5) AND (x.target_id::text=ANY($2::text[])
-      OR ${names("concat_ws(' ',x.payload::text,x.summary,x.decision_note,x.revoke_note)", "$2", 3)})
-      AND NOT EXISTS (SELECT 1 FROM inbox_replies r WHERE r.tenant_id=x.tenant_id AND r.id=x.target_id AND r.status='approved' AND r.contact_id<>$6)
-      ORDER BY x.id FOR UPDATE`, own, plain, exact, [...OWN_RECORDS, "outreach_campaign"], c);
+  // locked them all. One for a message to somebody else that is on its way stays, or that message would not leave.
+  let found: { id: string; leaving: boolean }[] = [];
+  for (let locked = -1; found.length !== locked;) {
+    locked = found.length;
+    found = await qAll(tx, `SELECT x.id, EXISTS (SELECT 1 FROM inbox_replies r WHERE r.tenant_id=x.tenant_id AND r.id=x.target_id AND r.status='approved' AND r.contact_id<>$6
+        AND (EXISTS (SELECT 1 FROM message_deliveries d WHERE d.tenant_id=r.tenant_id AND d.message_id=r.id AND d.status IN ('pending','leased','uncertain'))
+          OR EXISTS (SELECT 1 FROM outbox o WHERE o.tenant_id=r.tenant_id AND o.event_type=$7 AND o.processed_at IS NULL AND o.payload->>'messageId'=r.id::text))) AS leaving
+      FROM approvals x WHERE x.tenant_id=$1 AND x.target_type<>ALL($5) AND (x.target_id::text=ANY($2::text[])
+        OR ${names("concat_ws(' ',x.payload::text,x.summary,x.decision_note,x.revoke_note)", "$2", 3)})
+      ORDER BY x.id FOR UPDATE OF x`, [t, own, plain, exact, [...OWN_RECORDS, "outreach_campaign"], c, MESSAGE_SEND_REQUESTED]);
   }
+  const proposals = found.filter((x) => !x.leaving).map((x) => x.id);
   // An open proposal ends. One that has run keeps its standing, unless its message is still on the way: no approval, no further try.
   await tx.query(`UPDATE approvals a SET status='revoked', revoked_by=$3, revoked_at=$4 WHERE tenant_id=$1 AND id=ANY($2::uuid[]) AND (status='pending' OR (status='approved'
       AND (NOT EXISTS (SELECT 1 FROM actions x WHERE x.tenant_id=a.tenant_id AND x.approval_reference->>'id'=a.id::text)
@@ -125,11 +134,10 @@ export async function eraseCustomer(
   await suppress("SELECT channel, recipient_address FROM message_deliveries WHERE tenant_id=$1 AND contact_id=$3 AND purpose='marketing'", c);
 
   // An event that no worker took in never will be: its message has no words any more. A message to somebody else still leaves (above).
-  const events = await qAll<{ id: string; payload: unknown }>(tx,
-    `SELECT o.id, o.payload FROM outbox o JOIN actions x ON x.tenant_id=o.tenant_id AND x.id=o.action_id
-      WHERE o.tenant_id=$1 AND x.target->>'type'<>ALL($5) AND (x.target->>'id'=ANY($2::text[]) OR ${names("o.payload::text", "$2", 3)})
-        AND NOT (o.event_type=$6 AND o.processed_at IS NULL AND o.payload->>'contactId'<>$7) ORDER BY o.id FOR UPDATE OF o`,
-    [t, about, plain, exact, OWN_RECORDS, MESSAGE_SEND_REQUESTED, c]);
+  const read = await qAll<{ id: string; payload: unknown; leaving: boolean }>(tx,
+    `SELECT o.id, o.payload, (o.event_type=$6 AND o.processed_at IS NULL AND o.payload->>'contactId'<>$7) IS TRUE AS leaving FROM outbox o JOIN actions x ON x.tenant_id=o.tenant_id AND x.id=o.action_id
+      WHERE o.tenant_id=$1 AND x.target->>'type'<>ALL($5) AND (x.target->>'id'=ANY($2::text[]) OR ${names("o.payload::text", "$2", 3)}) ORDER BY o.id FOR UPDATE OF o`,
+    [t, about, plain, exact, OWN_RECORDS, MESSAGE_SEND_REQUESTED, c]), events = read.filter((e) => !e.leaving);
   const emptied = events.map((e) => ({ id: e.id, was: JSON.stringify(e.payload), payload: blankText(e.payload) })).filter((e) => JSON.stringify(e.payload) !== e.was);
   await run("events", `UPDATE outbox o SET payload=x.payload, processed_at=CASE WHEN o.event_type=$3 THEN coalesce(o.processed_at,$4) ELSE o.processed_at END
     FROM jsonb_to_recordset($2::jsonb) AS x(id uuid, payload jsonb) WHERE o.tenant_id=$1 AND o.id=x.id`, JSON.stringify(emptied), MESSAGE_SEND_REQUESTED, now);
@@ -149,7 +157,8 @@ export async function eraseCustomer(
       : r.status === "approved" && !unsent.has(r.id) ? { status: "failed", settled_at: now } : {}),
   }))).length;
 
-  // A key that somebody chose can hold an address between other marks. It goes, and the copy only when that is about the customer.
+  // A key that somebody chose can hold an address between any marks, so a longer address that ends the same counts too (DR-7). The key goes,
+  // and the copy only when that is about the customer.
   const loose = plain && `(?<![a-z0-9])(?:${plain})(?![a-z0-9])`;
   const copies = await qAll<{ id: string; type: string; key: string; theirs: boolean; payload: unknown; result: unknown }>(tx, `WITH x AS MATERIALIZED (
       SELECT a.id, a.action_type AS type, a.idempotency_key AS key, (a.target->>'id'=ANY($2::text[]) OR ${names("(a.payload::text || a.result::text)", "$2", 3)}
@@ -204,7 +213,7 @@ export async function eraseCustomer(
     WHERE tenant_id=$1 AND id=ANY($2::uuid[]) AND email<>${nobody()}`, prospects, ERASED, now);
   await run("contact", `UPDATE crm_contacts SET display_name=$3, normalized_email=${nobody()}, e164_phone=NULL, erased_at=$4, updated_at=$4
     WHERE tenant_id=$1 AND id=$2 AND erased_at IS NULL`, c, DELETED_CUSTOMER, now);
-  return { counts, trace: { emails, phones, ids: own } };
+  return { counts, trace: { emails, phones, ids: own }, waiting: [...found, ...read].some((r) => r.leaving) };
 }
 
 /** DR-1, DR-3. An order reply's draft gives up its order as in C-34, so a later privacy request of the store does not look for it. */

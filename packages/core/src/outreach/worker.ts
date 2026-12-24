@@ -17,7 +17,7 @@ import { hardSuppressionHit } from "./hard-suppression.js";
 import { buildRawMessage, MimeError } from "./mime.js";
 import { COUNTED_SEND_STATUSES } from "./reads.js";
 import {
-  codeText, loadCampaignSteps, loadOutreachProfile, pauseCampaign, profileAddrProblem, q1, qRows, stopProspect,
+  codeText, holdProspect, loadCampaignSteps, loadOutreachProfile, pauseCampaign, profileAddrProblem, q1, qRows, stopProspect,
 } from "./records.js";
 import {
   addBusinessDays, DEFAULT_WARMUP, localMoment, mayStartSend, nextLocalMidnight, nextSendDay, warmupCap,
@@ -159,6 +159,7 @@ async function markSent(
   tx: Transaction, r: Run, send: SendRow, res: { messageId: string; threadId: string; rfcMessageId: string | null },
 ): Promise<boolean> {
   const at = r.now();
+  await holdProspect(tx, r.tid, send.prospect_id);
   const upd = await tx.query(`UPDATE outreach_sends SET status='sent', gmail_message_id=$3, gmail_thread_id=$4, rfc_message_id=$5,
     settled_at=$6, error_code=NULL, updated_at=$6 WHERE tenant_id=$1 AND id=$2 AND status IN ('sending','uncertain')`,
   [r.tid, send.id, res.messageId, res.threadId, res.rfcMessageId, at]);
@@ -181,6 +182,7 @@ async function markSent(
 
 async function markLost(tx: Transaction, r: Run, send: SendRow): Promise<void> {
   const at = r.now();
+  await holdProspect(tx, r.tid, send.prospect_id);
   if ((await closeSend(tx, r.tid, send.id, "lost", null, at)).rowCount !== 1) return;
   await stopProspect(tx, r.tid, send.prospect_id, "send_outcome_unknown", at);
   bump(r, "lost", { kind: "outreach_send_outcome_unknown", tenantId: r.tid, mailboxId: r.box.id, sendId: send.id });
@@ -499,6 +501,7 @@ async function settleFailure(r: Run, row: SendRow, pid: string, err: unknown): P
   const zone = daily ? (await r.deps.service((tx) => loadOutreachProfile(tx, r.tid)))?.time_zone ?? null : null;
   const until = new Date(daily ? (zone ? nextLocalMidnight(zone, at.getTime()) : at.getTime() + DAY) : at.getTime() + 900_000);
   await r.leased(async (tx) => {
+    if (status === 400) await holdProspect(tx, r.tid, pid);
     await closeSend(tx, r.tid, row.id, sendTo, code, at);
     if (status === 400) await stopProspect(tx, r.tid, pid, "invalid_address", at);
     else if (limited) await pauseMb(tx, r, until, daily ? "gmail_daily_limit" : "gmail_rate_limit", at);
