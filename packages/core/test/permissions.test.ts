@@ -286,7 +286,7 @@ describe("permission map and session matrix", () => {
   it("matches every registered action and role definition", () => {
     const excluded = new Set([PUBLIC_REQUEST_ACTION, ...PAYLOAD_PERMISSION_ACTIONS, ...AGENT_ACTIONS, ...TASK_ACTIONS,
       "media.variant.stage", "media.variant.fail", "catalog.intake.result", "catalog.intake.fail",
-      "outreach.mailbox.connect", "outreach.mailbox.disconnect", ...Object.keys(bookingSelfServiceHandlers)]);
+      "outreach.mailbox.connect", "outreach.mailbox.disconnect", "customer.erasure.finish", ...Object.keys(bookingSelfServiceHandlers)]);
     const registered = Object.keys({
       ...bookingHandlers, ...bookingCancelHandlers, ...bookingOutcomeHandlers, ...bookingContactHandlers, ...bookingSelfServiceHandlers,
       ...crmHandlers, ...dealDetailsHandlers, ...stageHandlers, ...inboxHandlers, ...intakeHandlers, ...memberHandlers, ...approvalHandlers,

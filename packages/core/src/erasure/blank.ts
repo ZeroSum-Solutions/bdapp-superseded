@@ -14,14 +14,18 @@ const WORD_KEYS: ReadonlySet<string> = new Set([
 ]);
 const WORD = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/, NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 
-/** Keys, numbers, booleans, nesting, UUIDs, instants and fixed words stay. A key that is no plain field name can be text too, so it goes. */
-export function blankText(value: unknown, key: string | null = null): JsonValue {
+/**
+ * Keys, numbers, booleans, nesting, UUIDs, instants and fixed words stay. A key that is no plain field name can be text too, so it goes.
+ * Below `payload` is what somebody proposed, in any shape they liked: a birthday, a number, a name under `role`. Only UUIDs
+ * and booleans stay there.
+ */
+export function blankText(value: unknown, key: string | null = null, proposed = key === "payload"): JsonValue {
   if (typeof value === "string")
-    return UUID.test(value) || INSTANT.test(value) || (key !== null && WORD_KEYS.has(key) && WORD.test(value)) ? value : ERASED;
-  if (Array.isArray(value)) return value.map((v) => blankText(v, key));
-  if (typeof value !== "object" || value === null) return (value ?? null) as JsonValue;
+    return UUID.test(value) || (!proposed && (INSTANT.test(value) || (key !== null && WORD_KEYS.has(key) && WORD.test(value)))) ? value : ERASED;
+  if (Array.isArray(value)) return value.map((v) => blankText(v, key, proposed));
+  if (typeof value !== "object" || value === null) return proposed && typeof value === "number" ? ERASED : (value ?? null) as JsonValue;
   return Object.fromEntries(Object.entries(value).map(([k, v], i) =>
-    [NAME.test(k) || UUID.test(k) ? k : `${ERASED}${i}`, blankText(v, k)]));
+    [NAME.test(k) || UUID.test(k) ? k : `${ERASED}${i}`, blankText(v, k, proposed || k === "payload")]));
 }
 
 /**

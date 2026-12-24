@@ -126,7 +126,8 @@ export const automationHandlers: Readonly<Record<string, ActionHandler>> = Objec
     async ({ tx, command, binding, now }) => {
       const { payload: p } = parseOrFail(replayWebhookDeliveryCommandSchema, command);
       const row = (await loadDelivery(tx, binding.tenantId, p.deliveryId, true))!;
-      if (row.status !== "dead") throw new Conflict("Only a dead letter can be replayed", { reason: "not_dead_letter" });
+      // One about a deleted customer has nothing left to send (data-retention.md DR-8).
+      if (row.status !== "dead" || row.final_reason === "customer_erased") throw new Conflict("Only a dead letter can be replayed", { reason: "not_dead_letter" });
       const updated = (await one<DeliveryRow>(tx,
         `UPDATE webhook_deliveries SET status='pending', attempts=0, step_errors=0, replays=replays+1, replayed_at=$3,
            next_attempt_at=$3, final_reason=NULL, last_error=NULL, updated_at=$3

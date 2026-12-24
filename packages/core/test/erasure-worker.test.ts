@@ -49,11 +49,11 @@ describe("a deletion that is due (DR-11, DR-12)", () => {
     env.clk.now = START + DAY;
     expect(await w.run()).toEqual({ ...NONE, firstPasses: 1 });
     expect(await row(p.request)).toMatchObject({
-      status: "erasing", first_pass_at: new Date(START + DAY), last_pass_at: null, addresses: { emails: [p.email], phones: [] }, counts: { contact: 1, replies: 1 } });
+      status: "erasing", first_pass_at: new Date(START + DAY), last_pass_at: null, trace: { emails: [p.email], phones: [], ids: expect.arrayContaining([p.contact]) }, counts: { contact: 1, replies: 1 } });
     expect(await holds(p.contact)).not.toMatch(/ravel/i);
-    // It has begun: nobody can take it back, and the API's login cannot read the addresses.
+    // It has begun: nobody can take it back, and the API's login cannot read the trace.
     await expectErr(p.erase.cancel(p.request, uid()), "Conflict", "erasure_closed");
-    await expect(env.runA("SELECT addresses FROM erasure_requests")).rejects.toMatchObject({ code: "42501" });
+    await expect(env.runA("SELECT trace FROM erasure_requests")).rejects.toMatchObject({ code: "42501" });
     expect(await receipts(p.t, p.contact)).toEqual([]);
 
     // A draft that somebody was saving during the first pass has committed since.
@@ -64,7 +64,7 @@ describe("a deletion that is due (DR-11, DR-12)", () => {
     env.clk.add(1);
     expect(await w.run()).toEqual({ ...NONE, finished: 1 });
     const ended = await row(p.request);
-    expect(ended).toMatchObject({ status: "finished", addresses: null, next_attempt_at: null, finished_at: new Date(START + DAY + GAP), counts: { contact: 1, replies: 2 } });
+    expect(ended).toMatchObject({ status: "finished", trace: null, next_attempt_at: null, finished_at: new Date(START + DAY + GAP), counts: { contact: 1, replies: 2 } });
     expect(await holds(p.contact)).not.toMatch(/ravel/i);
     const [receipt, ...more] = await receipts(p.t, p.contact);
     expect(more).toEqual([]);
@@ -115,15 +115,15 @@ describe("what can go wrong", () => {
     expect([await state(), (await holds(p.contact)).includes(p.email)]).toEqual([["erasing", false, false, 0], true]);
     env.clk.add(2 * MINUTE); expect(await worker().run()).toEqual(NONE);
     env.clk.add(2 * MINUTE); expect(await worker().run()).toEqual({ ...NONE, firstPasses: 1 });
-    // In the second pass: the addresses are still there for the next one.
+    // In the second pass: the trace is still there for the next one.
     env.clk.add(GAP);
     expect(await worker({ inside: boom(2) }).run()).toEqual({ ...NONE, errors: 1 });
-    expect([await state(), (await row(p.request))["addresses"]]).toEqual([["erasing", true, false, 0], { emails: [p.email], phones: [] }]);
+    expect([await state(), (await row(p.request))["trace"]]).toEqual([["erasing", true, false, 0], { emails: [p.email], phones: [], ids: expect.arrayContaining([p.contact]) }]);
     // Before the receipt, then between the receipt and the end of the request.
     env.clk.add(HOUR);
     const broken = { ...env.database.db, tenant: async () => { throw Object.assign(new Error(p.email), { code: "08006" }); } } as Env["database"]["db"];
     expect(await worker({ db: broken }).run()).toEqual({ ...NONE, errors: 1 });
-    expect([await state(), (await row(p.request))["addresses"]]).toEqual([["erasing", true, true, 0], null]);
+    expect([await state(), (await row(p.request))["trace"]]).toEqual([["erasing", true, true, 0], null]);
     env.clk.add(2 * HOUR);
     expect(await worker({ before: boom(2) }).run()).toEqual({ ...NONE, errors: 1 });
     expect(await state()).toEqual(["erasing", true, true, 1]);

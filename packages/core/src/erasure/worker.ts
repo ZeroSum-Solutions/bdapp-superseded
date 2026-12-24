@@ -5,15 +5,15 @@ import { actionCommand, clockNow } from "../automation/worker-loop.js";
 import { pgErrCode, qFirst, safeReport } from "../common.js";
 import { only } from "../edge/dispatch-util.js";
 import { directDispatch } from "../edge/session.js";
-import { eraseCustomer, erasureActorId, type CustomerAddresses, type ErasureCounts } from "./customer.js";
+import { eraseCustomer, erasureActorId, type CustomerTrace, type ErasureCounts } from "./customer.js";
 
 /** DR-11: whatever was being saved during the first pass has committed long before the second. The database checks it too. */
 export const PASS_GAP_MS = 15 * 60_000;
 interface Request {
   readonly tenant_id: string; readonly id: string; readonly contact_id: string; readonly attempts: number;
-  readonly first_pass_at: Date | null; readonly last_pass_at: Date | null; readonly addresses: CustomerAddresses | null; readonly counts: ErasureCounts | null;
+  readonly first_pass_at: Date | null; readonly last_pass_at: Date | null; readonly trace: CustomerTrace | null; readonly counts: ErasureCounts | null;
 }
-const COLS = "r.tenant_id, r.id, r.contact_id, r.attempts, r.first_pass_at, r.last_pass_at, r.addresses, r.counts";
+const COLS = "r.tenant_id, r.id, r.contact_id, r.attempts, r.first_pass_at, r.last_pass_at, r.trace, r.counts";
 /** $3 is the claim that a run holds: a later one counted on, and has the request now. */
 const HELD = "r.tenant_id=$1 AND r.id=$2 AND r.attempts=$3 AND r.status='erasing'";
 
@@ -31,12 +31,12 @@ async function pass(tx: Transaction, r: Request, now: Date): Promise<Request | n
   const held = [r.tenant_id, r.id, r.attempts];
   const row = await qFirst<Request>(tx, `SELECT ${COLS} FROM erasure_requests r WHERE ${HELD} FOR UPDATE`, held);
   if (!row) return null;
-  const { counts, addresses } = await eraseCustomer(tx, { tenantId: r.tenant_id, contactId: r.contact_id, ...(row.addresses ? { known: row.addresses } : {}) }, now);
+  const { counts, trace } = await eraseCustomer(tx, { tenantId: r.tenant_id, contactId: r.contact_id, ...(row.trace ? { known: row.trace } : {}) }, now);
   const total = { ...row.counts };
   for (const [kind, n] of Object.entries(counts)) total[kind] = (total[kind] ?? 0) + n;
   const first = row.first_pass_at === null;
-  return (await qFirst<Request>(tx, `UPDATE erasure_requests r SET counts=$4, addresses=$5, ${first ? "first_pass_at=$6, next_attempt_at=$7" : "last_pass_at=$6"} WHERE ${HELD} RETURNING ${COLS}`,
-    [...held, JSON.stringify(total), first ? JSON.stringify(addresses) : null, now, ...(first ? [new Date(now.getTime() + PASS_GAP_MS)] : [])])) ?? null;
+  return (await qFirst<Request>(tx, `UPDATE erasure_requests r SET counts=$4, trace=$5, ${first ? "first_pass_at=$6, next_attempt_at=$7" : "last_pass_at=$6"} WHERE ${HELD} RETURNING ${COLS}`,
+    [...held, JSON.stringify(total), first ? JSON.stringify(trace) : null, now, ...(first ? [new Date(now.getTime() + PASS_GAP_MS)] : [])])) ?? null;
 }
 
 export interface ErasureRunSummary { readonly firstPasses: number; readonly finished: number; readonly errors: number; readonly budgetSpent: boolean }
