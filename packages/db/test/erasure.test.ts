@@ -4,7 +4,7 @@ import { beforeAll, expect, it } from "vitest";
 import { denySql, expectCode, seedContact, useTwoTenantDb, type Runner } from "./helpers.js";
 
 const t = useTwoTenantDb();
-const AT = "2026-12-24T09:00:00.000Z", DUE = "2026-12-25T09:00:00.000Z";
+const AT = "2026-12-24T09:00:00.000Z", DUE = "2026-12-25T09:00:00.000Z", WEEK = "2026-12-31T09:00:00.000Z", SOON = "2026-12-25T08:59:59.999Z";
 const RESULT = { outcome: "queued", status: "draft", notice: "queued", customerNotice: "queued", changed: true, applied: true,
   id: randomUUID(), approvalId: randomUUID(), contact: { id: randomUUID(), name: "Mira" }, body: "Hi Mira" };
 let tid: string, contact: string;
@@ -54,11 +54,11 @@ it("keeps one open request per customer and one per business, and refuses a shap
   const first = randomUUID();
   await t.a.exec(INSERT, values({ id: first }));
   await expectCode(t.a.exec(INSERT, values()), "23505", "erasure_requests_open_customer");
-  await t.a.exec(INSERT, values({ scope: "business", contact: null }));
-  await expectCode(t.a.exec(INSERT, values({ scope: "business", contact: null })), "23505", "erasure_requests_open_business");
+  await t.a.exec(INSERT, values({ scope: "business", contact: null, due: WEEK }));
+  await expectCode(t.a.exec(INSERT, values({ scope: "business", contact: null, due: WEEK })), "23505", "erasure_requests_open_business");
   const second = await seedContact(t.s, tid);
   for (const [over, name] of [[{ contact: null }, "contact"], [{ scope: "business", contact: second }, "contact"], [{ scope: "x", contact: second }, null],
-    [{ contact: second, due: AT }, "due"]] as const)
+    [{ contact: second, due: SOON }, "due"], [{ scope: "business", contact: null, due: DUE }, "due"]] as const)
     await expectCode(t.a.exec(INSERT, values(over)), "23514", name === null ? undefined : `erasure_requests_${name}`);
   // Another tenant's customer cannot be named, and another tenant's requests are neither seen nor changed.
   await expectCode(t.b.exec(INSERT, values({ tenant: t.b.id })), "23503");

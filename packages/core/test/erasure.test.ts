@@ -60,8 +60,10 @@ describe("one customer (DR-5)", () => {
   });
 
   it("makes two owners who ask at once share one request", async () => {
-    const { t, s, s2, contact } = await fresh();
-    const got = await Promise.all([s.requestCustomer(contact, uid()), s2.requestCustomer(contact, uid())]);
+    const { t, s, s2, contact } = await fresh(), lock = await holdLock(env.service, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`erasure:${t}`]);
+    const both = Promise.all([s.requestCustomer(contact, uid()), s2.requestCustomer(contact, uid())]);
+    try { await waitForLock(env.database.pool, lock.pid, 2); } finally { lock.release(); await lock.done; }
+    const got = await both;
     expect([got.map((g) => g.result.changed).sort(), new Set(got.map((g) => g.result.request.id)).size, (await requests(t)).length]).toEqual([[false, true], 1, 1]);
   });
 
@@ -126,17 +128,27 @@ describe("the whole business (DR-13, DR-14)", () => {
   });
 
   it("names what has to be closed first, and takes the request once each is", async () => {
-    const { t, s, memberId } = await fresh(), ask = () => s.requestBusiness({ businessName: "Halden Rowe" }, uid());
+    const { t, s, owner, memberId } = await fresh(), ask = () => s.requestBusiness({ businessName: "Halden Rowe" }, uid()), room = uid();
+    const sealed = ["zsg1", "a".repeat(43), "b".repeat(16), "c".repeat(22)].join(".");
+    await env.exec("INSERT INTO booking_resources (tenant_id,id,name,time_zone,slot_length_minutes,slot_step_minutes,buffer_before_minutes,"
+      + "buffer_after_minutes,minimum_notice_minutes,booking_horizon_minutes) VALUES ($1,$2,'Room','UTC',30,30,0,0,0,60)", [t, room]);
     const steps: [string, string, unknown[], string][] = [
       ["plan", "INSERT INTO tenant_plans (tenant_id,plan,plan_interval,status,created_at,updated_at) VALUES ($1,'studio','month','active',$2,$2)", [at(0)],
         "UPDATE tenant_plans SET cancel_at_period_end=true WHERE tenant_id=$1"],
+      // Paid for elsewhere already, so the plan above no longer shows it. An unpaid one has ended: nothing takes money for it again.
+      ["plan", "INSERT INTO plan_subscriptions (tenant_id,id,status,started_at,status_since,created_at,updated_at) VALUES ($1,$2,'past_due',$3,$3,$3,$3)",
+        [`sub_${uid().replace(/-/g, "")}`, at(0)], "UPDATE plan_subscriptions SET status='unpaid' WHERE tenant_id=$1"],
       ["connection", "INSERT INTO connections (tenant_id,id,tier,toolkit,external_account_id,account_domain,account_label,status,connected_by,last_checked_at,created_at,updated_at)"
         + " VALUES ($1,$2,'native','shopify',$3,$4,'Shop','active',$5,$6,$6,$6)", [uid(), "gid://shopify/Shop/7101", "zs-erasure.myshopify.com", memberId, at(0)],
         "UPDATE connections SET status='disconnected', account_label=NULL WHERE tenant_id=$1"],
+      ["calendar", "INSERT INTO calendar_connections (tenant_id,id,resource_id,created_by,status,refresh_token_sealed,next_sync_at,created_at,updated_at) VALUES ($1,$2,$3,$4,'active',$5,$6,$6,$6)",
+        [uid(), room, owner, sealed, at(0)], "UPDATE calendar_connections SET status='disconnected', refresh_token_sealed=NULL WHERE tenant_id=$1"],
+      ["mailbox", "INSERT INTO outreach_mailboxes (tenant_id,id,email,display_name,sealed_refresh_token,created_at,updated_at) VALUES ($1,$2,'sales@halden.example','Sales',$3,$4,$4)",
+        [uid(), sealed, at(0)], "UPDATE outreach_mailboxes SET status='disconnected', sealed_refresh_token=NULL WHERE tenant_id=$1"],
     ];
     for (const [, sql, params] of steps) await env.exec(sql, [t, ...params]);
     for (let i = 0; i < steps.length; i += 1) {
-      const closeFirst = steps.slice(i).map(([kind]) => kind);
+      const closeFirst = [...new Set(steps.slice(i).map(([kind]) => kind))];
       expect((await s.businessState()).closeFirst).toEqual(closeFirst);
       expect(await settle(ask())).toMatchObject({ code: "Conflict", details: { reason: "close_first", closeFirst } });
       await env.exec(steps[i]![3], [t]);
@@ -195,10 +207,10 @@ describe("who can (DR-6)", () => {
   });
 
   it("works on a read-only plan, for an owner who is leaving (PL-8)", async () => {
-    const { t, s, contact } = await fresh();
+    const { t, owner, s, contact } = await fresh();
     await env.exec("INSERT INTO tenant_plans (tenant_id,plan,plan_interval,status,read_only_after,created_at,updated_at)"
       + " VALUES ($1,'studio','month','canceled',$2,$2,$2)", [t, at(-DAY)]);
-    await expectErr(env.session(m.owner.userId, t).upsertContact({ displayName: "New", email: "new@example.test" }, uid()), "TenantDenied");
+    await expectErr(env.session(owner, t).upsertContact({ displayName: "New", email: "new@example.test" }, uid()), "Conflict", "plan_read_only");
     const { request } = (await s.requestCustomer(contact, uid())).result;
     await s.cancel(request.id, uid());
     expect((await s.requestBusiness({ businessName: "Halden Rowe" }, uid())).result.changed).toBe(true);

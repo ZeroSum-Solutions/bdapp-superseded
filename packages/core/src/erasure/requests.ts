@@ -30,7 +30,7 @@ export const upcomingBookings = (tx: Transaction, t: string, contactId: string, 
 const CLOSE_FIRST: Readonly<Record<C.ErasureCloseFirst, string>> = {
   plan: `SELECT 1 FROM tenant_plans WHERE tenant_id=$1 AND status IN ('trialing','active','past_due') AND NOT cancel_at_period_end
     UNION ALL SELECT 1 FROM plan_subscriptions WHERE tenant_id=$1 AND ended_at IS NULL AND NOT cancel_at_period_end
-      AND status NOT IN ('canceled','incomplete','incomplete_expired')`,
+      AND status NOT IN ('canceled','unpaid','paused','incomplete','incomplete_expired')`,
   connection: "SELECT 1 FROM connections WHERE tenant_id=$1 AND status<>'disconnected'",
   calendar: "SELECT 1 FROM calendar_connections WHERE tenant_id=$1 AND status<>'disconnected'",
   mailbox: "SELECT 1 FROM outreach_mailboxes WHERE tenant_id=$1 AND status<>'disconnected'",

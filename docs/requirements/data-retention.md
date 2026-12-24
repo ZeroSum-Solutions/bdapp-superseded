@@ -228,7 +228,7 @@ set. With the routes off they answer 404 and the screens show nothing.
 
 ## Inventory
 
-All 110 tables of the `public` schema on 2026-12-24, and `tester_codes`, which `plans.md` PL-29 adds: 111, by
+All 111 tables of the `public` schema on 2026-12-24, and `tester_codes`, which `plans.md` PL-29 adds: 112, by
 what they hold about people. "Erased" means that the text becomes `[erased]`, null or "Deleted customer" and the
 row stays. Every row of a tenant table that is
 not named under DR-16 is deleted with the business.
@@ -265,6 +265,7 @@ not named under DR-16 is deleted with the business.
 | `message_deliveries` | address, subject, body, the request to the provider, last error | erased; one not sent yet ends unsent (DR-8) |
 | `webhook_deliveries` | the body sent to the owner's own system | erased; one not sent yet ends unsent |
 | `message_delivery_attempts`, `webhook_delivery_attempts`, `webhook_ingest_marks`, `sms_status_events` | IDs, codes, times | stays |
+| `erasure_requests` | IDs, times, a state, counts; the customer's addresses between the two passes (DR-11) | stays: the record that it was asked for |
 | `approval_alerts` | IDs, a state | goes with the approval row that is replaced (DR-4) |
 
 ### Agents

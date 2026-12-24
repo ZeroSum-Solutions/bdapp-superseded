@@ -51,7 +51,8 @@ CREATE TABLE public.erasure_requests (
   CONSTRAINT erasure_requests_scope CHECK (scope IN ('customer', 'business')),
   CONSTRAINT erasure_requests_contact CHECK ((scope = 'customer') = (contact_id IS NOT NULL)),
   CONSTRAINT erasure_requests_status CHECK (status IN ('waiting', 'erasing', 'finished', 'cancelled', 'stopped')),
-  CONSTRAINT erasure_requests_due CHECK (due_at > requested_at),
+  -- The time in which an owner can take it back, whatever the API says.
+  CONSTRAINT erasure_requests_due CHECK (due_at - requested_at >= CASE scope WHEN 'business' THEN interval '7 days' ELSE interval '24 hours' END),
   CONSTRAINT erasure_requests_cancelled CHECK (
     (status = 'cancelled') = (cancelled_at IS NOT NULL) AND (cancelled_at IS NULL) = (cancelled_by IS NULL)),
   CONSTRAINT erasure_requests_finished CHECK ((status IN ('finished', 'stopped')) = (finished_at IS NOT NULL))
