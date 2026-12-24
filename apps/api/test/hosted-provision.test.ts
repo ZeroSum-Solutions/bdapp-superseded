@@ -86,6 +86,17 @@ describe("assertServiceKey, redactSecrets, Auth admin, and CLI parsing", () => {
         /not the service_role key of project/]] as const)
       expect(() => parseHostedProvisionArgs([...base, "--dry-run"], { ...ENV, ...env })).toThrow(re);
   });
+  it("reads every page for sign-ups that nobody used, and looks again before it deletes one (data-retention.md DR-17)", async () => {
+    const g = fakeGoTrue(), admin = mkAdmin(g, { perPage: 2 }), before = new Date("2026-12-01T00:00:00Z"), old = { created_at: "2026-11-30T23:59:59.999Z" };
+    const [one, two, three] = ["one", "two", "three"].map((n) => { const id = g.addUser(`${n}@example.com`, { origin: "sign_up" }); Object.assign(g.users.get(id)!, old); return id; }) as [string, string, string];
+    expect(await admin.unusedSignUps(before)).toEqual([{ id: one, email: "one@example.com" }, { id: two, email: "two@example.com" }, { id: three, email: "three@example.com" }]);
+    // One follows the link now, one asks for a new link, and one was deleted by somebody else.
+    Object.assign(g.users.get(one)!, { last_sign_in_at: before.toISOString() }); Object.assign(g.users.get(two)!, { recovery_sent_at: before.toISOString() });
+    expect([await admin.deleteUnusedSignUp(one, before), await admin.deleteUnusedSignUp(two, before), await admin.deleteUnusedSignUp(randomUUID(), before), g.users.size]).toEqual([false, false, false, 3]);
+    expect([await admin.deleteUnusedSignUp(three, before), g.users.has(three)]).toEqual([true, false]);
+    // A list whose end it cannot reach is no answer.
+    await expect(mkAdmin(g, { perPage: 1, maxPages: 1 }).unusedSignUps(before)).rejects.toThrow(/more than 1 pages/);
+  });
 });
 describe("runHostedProvisionOwner", () => {
   const sdb = useDb(false); let tmp: Awaited<ReturnType<typeof makeTempDir>>;

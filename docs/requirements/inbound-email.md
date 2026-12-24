@@ -859,7 +859,7 @@ Left out of this contract on purpose:
 - The provider keeps its own copy of each message for a time the provider sets.
 - The receive action's stored payload (`actions.payload`, slice 1) holds the sender address and
   subject. The IE-35 erasure clears them on `inbound_emails` but not there, so they stay in the
-  action log until a retention pass for action payloads exists (follow-up ZSB-64).
+  working copy of the action until that is 90 days old (`data-retention.md` DR-17). The action log never shows them.
 
 ## Open decisions (need the repo owner)
 

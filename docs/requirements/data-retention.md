@@ -1,16 +1,15 @@
 # Data retention and deletion
 
-Status: revision 6 (2026-12-24, ZSB-31, backlog B14). Built: the receipt guard (DR-2), asking for a deletion and
-taking it back (DR-5, DR-6, DR-13, DR-14), `ERASURES` (DR-20), the eraser of one customer (DR-3, DR-4, DR-7 to DR-10,
-DR-18), the deletion of a whole business (DR-15, DR-16), the worker that runs both (DR-11, DR-12, DR-19), the screens (DR-5, DR-13), and
-what a row of DR-17 calls "built". The periods of DR-17 come next. Revision 2 says how the typed name is compared (DR-13) and that
+Status: revision 7 (2026-12-24, ZSB-31, backlog B14). Built: every numbered rule, and of DR-17 the rows that say
+"built". Revision 2 says how the typed name is compared (DR-13) and that
 the columns only the worker uses come with the worker. Revision 3 says which open proposals end and where a deleted
 customer still shows a name (DR-8), adds rejected requests (DR-7), says when a text names an address and when it does not
 (DR-7), empties proposals more strictly (DR-3), adds "lost" outreach emails to the list (DR-10) and row IDs to what the second pass gets
 (DR-11), and splits the eraser from its worker (Slices). Revision 4 replaces the lease by a claim that counts, has the second pass clear
 what the first one kept, and says who is a new customer between the passes (DR-11). Revision 5 puts the steps of DR-15 in the order in which they are
 built, takes every way in together with the check, names the reasons to stop (DR-14), and adds to the list of DR-16 what the build found. Revision 6
-says how long owners are told that a deletion stopped (DR-14), and what the pages show while deletions are switched off (DR-20). Code follows this
+says how long owners are told that a deletion stopped (DR-14), and what the pages show while deletions are switched off (DR-20). Revision 7
+builds the two periods of DR-17 that are this file's own, and says exactly what age leaves alone and what it changes. Code follows this
 file; a change to a numbered rule needs a new
 revision of this file first.
 
@@ -243,12 +242,13 @@ when it was made for somebody who owns one: its address goes on the day PL-29 sa
 ### Everything else
 
 **DR-17. Periods.** Unless an owner deletes earlier. Each is a default in the worker's settings, so the
-owner of the hub can change it later.
+owner of the hub can change it later. They hold for every business, whether its owner can ask for deletions or not. The two that are
+this file's own run in the worker of DR-11, in the time that the deletions of a call leave (`ERASURE_COPY_DAYS`, `ERASURE_SIGN_UP_DAYS`).
 
 | What | Period | Then | State |
 |---|---|---|---|
 | Customer records (contacts, bookings, deals, requests, replies, calls) | while the business uses the hub | nothing by itself | this contract |
-| Working copies of actions, events, delivery and webhook bodies | 90 days | emptied (DR-3), with the exceptions below | this contract, closes ZSB-64 |
+| Working copies of actions, events, delivery and webhook bodies | 90 days | emptied (DR-3), with the exceptions below | built, closes ZSB-64 |
 | Received email that matched nobody, or was rejected | 90 days | text erased (`inbound-email.md` IE-35) | contracted there |
 | Transcripts; uploaded audio | 90 days; 30 days | deleted (`transcription.md` X-8) | contracted there |
 | Voicemail audio at Twilio | 30 days | deleted (`twilio.md` T-13) | contracted there |
@@ -256,15 +256,27 @@ owner of the hub can change it later.
 | Uploaded price lists and menus (PDF) | 30 days | deleted (`document-intake.md`) | built |
 | Token usage rows | 30 days | deleted (`hub-access.md`) | built |
 | Image versions nobody approved | their expiry | deleted (`image-port.md`) | built |
-| Sign-in users who asked to sign up and never used their link | 30 days | deleted (`sign-up.md` SU-4) | this contract |
+| Sign-in users who asked to sign up and never used their link | 30 days | deleted (`sign-up.md` SU-4) | built |
 | The address that an unused tester code is bound to | until the code is used or revoked, or 30 days after it expires | erased (`plans.md` PL-29) | contracted there |
 | Request nonces, rate-limit buckets, provider push notices | hours to days | deleted | built |
 | Money records; proof of consent | 7 years; 4 years after the text | deleted | nothing is old enough before 2030, so not planned yet |
 
-Three things are still read after 90 days, so age alone does not empty them: the draft of an order reply
-that still has its text (Shopify names the order when it asks for an erasure, C-34), the request that
-applied a setup template, and a message send that no worker has taken yet. A repeated click on an
-unsubscribe link answers that it is done, whatever its age.
+Age empties less than a deletion does, because it is about nobody in particular:
+
+- **The receipt, the record and the address stay.** The action log reads the same. The reply in the Inbox is the customer's record. A
+  delivery keeps its address, by which a later deletion finds the customer's older ones (DR-7). Approvals stay whole: they are what an
+  owner said yes to.
+- **Three things are still read, so they stay whole:** the draft of an order reply that still has its text (Shopify names the order
+  when it asks for an erasure, C-34), the request that applied a setup template, and a message that is not settled: no worker has taken
+  it, an owner stopped it, or nobody knows yet whether it left. A webhook delivery that is still waiting stays whole too.
+- **A key that holds an address or a full phone number goes; every other key stays**, so a request that comes again after 90 days is
+  refused (409) and never runs twice. A later deletion still reads the keys that stayed.
+- **A repeated click on an unsubscribe link** answers that it is done, whatever its age, as long as the address is still on the list.
+- **A dead webhook delivery** whose body is gone cannot be sent again.
+
+A sign-up is unused when nobody ever signed in as that user, it has no business, and neither the sign-up nor the last link asked for is
+younger than 30 days. It stays when a business has invited the address, or when an operator has made a business for it. The worker looks once an
+hour at most, and reads the user again just before it deletes them.
 
 **DR-18. Every table has a class.** The inventory below exists in code too
 (`packages/core/src/erasure/tables.ts`), as one list that names each
@@ -397,6 +409,8 @@ that only the worker uses come with the worker.
   business. Forced RLS. The API's login can read its tenant's rows, insert a waiting one and cancel a
   waiting one. It can do nothing else, and it reads by column: not the trace, nor a column that comes
   later.
+- `outbox`, `message_deliveries` and `webhook_deliveries` get `text_erased_at` too, and all four an index on the age of what is not
+  emptied yet (`20261225130000_retention_periods.sql`).
 
 ## Slices
 
@@ -426,10 +440,14 @@ Each is one small pull request, in this order.
 | DR-11 | A draft, a call, a voicemail that is being left, a transcript and a delivery that commit during the first pass are gone after the second; the same person, back as a new customer, keeps everything; the addresses are cleared; a crash after each step, then a repeat |
 | DR-14, DR-15 | Every reason to stop, and again at the due time; a business on a lapsed plan; a member who is in another team, one whose token names another business or none, and one who left before; what other workers send between two steps; a crash before and after the commit of every step; a run without time; a store and a sign-in service that do not answer; a message on its way; the neighbour's rows and files are unchanged; a delete outside a running deletion is refused |
 | DR-16 | What is left of a deleted business is exactly the list, with no text in it |
+| DR-17 | The last moment before 90 days and the first after it, in two businesses; the log before and after; a repeat of an old request; each thing that stays, and what it does once it is settled; a deal that is won later still has its value; an old unsubscribe link; a deletion after age; a row that somebody has; a kind that fails; a call without time. Sign-ups: each reason to stay, one that is used while the worker looks, a list without its end |
 | Screens | On a phone and a desktop: both requests, and taking each back; the card with the upcoming bookings; an empty and a wrong name; something that was opened after the page; a request that has started; offline, where nothing is sent later; staff see the date and no button; a stopped deletion and its reason |
 
 ## Known limits
 
+- **More than 20,000 sign-in users.** The sweep reads the whole list of users, 100 pages at most. Past that it deletes nobody and reports an
+  error with every try.
+- **The first call empties everything that is older than 90 days**, and nothing brings it back. The operator takes a backup first.
 - **A very long history.** Each pass reads every action, event and approval of the business once, because their text
   is not indexed. 50,000 actions take about a second here, whatever the customer's own share; at several hundred
   thousand a pass would reach the 15-second limit of a statement, fail and be reported. It then has to be cut into parts.
@@ -453,6 +471,6 @@ Each is one small pull request, in this order.
   number.
 - **Rows sent to an owner's own system** by a webhook, and files an owner exported, are out of reach.
 - **An ID inside a sentence, and an address written in another form**, such as a phone number with spaces, are not found in a
-  working copy that is about something else. It is emptied after 90 days like every other (Retention).
+  working copy that is about something else. It is emptied after 90 days like every other (DR-17).
 - **An address nobody linked.** If no record ties an old address to the contact, rows under it are not
   found.

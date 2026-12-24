@@ -10,7 +10,7 @@ lands on `/setup` as the owner of a new tenant on the free allowances (`plans.md
 
 Out of scope: opening production (ZSB-33); invite codes and the tester grant (ZSB-69); the general
 template, the facts and `/setup` itself (`industry-templates.md`); the company budget (`agents.md`);
-sweeping users who never used their link (ZSB-31); passwords and other sign-in providers; the native
+sweeping users who never used their link (`data-retention.md` DR-17); passwords and other sign-in providers; the native
 app. A link page's own sign-up form (`linkpage.signup`, `public-intake.md`) is unrelated.
 
 ## Evidence and decisions
@@ -162,7 +162,8 @@ its member row: that person then gets the operator's tenant, and the free one st
 
 - A new address takes one Auth call more than a known one, so timing can hint at which addresses have
   a user. Sign-in has the same trait, and both are limited per client address.
-- Users who never follow their link stay in Supabase Auth, without a tenant, until ZSB-31 sweeps them.
+- Users who never follow their link stay in Supabase Auth, without a tenant, for 30 days after the last link they asked
+  for. Then the deletion worker removes them (`data-retention.md` DR-17), once `ERASURE_WORKER` is on.
 - A sign-up that stops after its tenant is inserted, for a user whose email address then changes, cannot be
   finished: the tenant was started for the old address. If that user is deleted, a new one with the address
   gets `email_in_use`. An operator has to help in both cases.

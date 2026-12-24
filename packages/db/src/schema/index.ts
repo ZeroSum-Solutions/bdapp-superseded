@@ -23,6 +23,7 @@ export const actions = pgTable("actions", {
   fk("actions_tenant_id_fkey", [t.tenantId], [tenants.tenantId]),
   unique("actions_tenant_key").on(t.tenantId, t.idempotencyKey),
   uniqueIndex("actions_tenant_approval").on(t.tenantId, sql`((${t.approvalReference}->>'id')::uuid)`).where(sql`${t.approvalReference} IS NOT NULL`),
+  index("actions_text_age").on(t.createdAt).where(sql`${t.textErasedAt} IS NULL`),
   index("actions_tenant_created").on(t.tenantId, t.createdAt.desc().nullsFirst(), t.id.desc().nullsFirst()),
   check("actions_type_nonempty", sql`length(${t.actionType}) > 0`),
   check("actions_key_nonempty", sql`length(${t.idempotencyKey}) > 0`),
@@ -32,8 +33,8 @@ export const actions = pgTable("actions", {
 export const outbox = pgTable("outbox", {
   tenantId: uuid("tenant_id").notNull(), id: uuid("id").notNull(), actionId: uuid("action_id").notNull(),
   eventType: text("event_type").notNull(), payload: jsonb("payload").$type<JsonValue>().notNull(), createdAt: ts("created_at").notNull(),
-  // seq and processed_at come last to match DB column order.
-  seq: bigint("seq", { mode: "bigint" }).generatedAlwaysAsIdentity().notNull(), processedAt: ts("processed_at"),
+  // These come last to match DB column order.
+  seq: bigint("seq", { mode: "bigint" }).generatedAlwaysAsIdentity().notNull(), processedAt: ts("processed_at"), textErasedAt: ts("text_erased_at"),
 }, (t) => [
   primaryKey({ columns: [t.tenantId, t.id] }),
   unique("outbox_one_per_action").on(t.tenantId, t.actionId),
@@ -41,6 +42,7 @@ export const outbox = pgTable("outbox", {
   fk("outbox_tenant_id_action_id_fkey", [t.tenantId, t.actionId], [actions.tenantId, actions.id]),
   check("outbox_type_nonempty", sql`length(${t.eventType}) > 0`),
   index("outbox_unprocessed").on(t.eventType, t.seq).where(sql`${t.processedAt} IS NULL`),
+  index("outbox_text_age").on(t.createdAt).where(sql`${t.textErasedAt} IS NULL`),
   index("outbox_tenant_type_created").on(t.tenantId, t.eventType, t.createdAt, t.id),
   tenantPolicy(t.tenantId, true),
 ]).enableRLS();

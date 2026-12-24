@@ -605,7 +605,7 @@ export function createSession(deps: EdgeDependencies, principal: Principal) {
           return { moved: null, decided: null };
         return { moved: null, decided: (await qFirst<{ id: string; result: C.JsonValue }>(tx,
           `SELECT id, result FROM actions WHERE tenant_id=$1 AND action_type='approval.approve'
-            AND target->>'type'='approval' AND target->>'id'=$2 AND actor_id=$3 ORDER BY created_at LIMIT 1`,
+            AND target->>'type'='approval' AND target->>'id'=$2 AND actor_id=$3 AND text_erased_at IS NULL ORDER BY created_at LIMIT 1`,
           [tenantId, id, actorId])) ?? null };
       });
       if (moved) throw await sends.rebind(id, moved, rest.idempotencyKey); // A-16: the same answer again, or a conflict when it moved another.

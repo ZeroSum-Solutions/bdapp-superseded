@@ -160,16 +160,16 @@ export async function eraseCustomer(
   }))).length;
 
   // A key that somebody chose can hold an address between any marks, so a longer address that ends the same counts too (DR-7). The key goes,
-  // and the copy only when that is about the customer.
+  // and the copy only when that is about the customer. One that its age has emptied (DR-17) can still have such a key.
   const loose = plain && `(?<![a-z0-9])(?:${plain})(?![a-z0-9])`;
   const copies = await qAll<{ id: string; type: string; key: string; theirs: boolean; payload: unknown; result: unknown }>(tx, `WITH x AS MATERIALIZED (
-      SELECT a.id, a.action_type AS type, a.idempotency_key AS key, (a.target->>'id'=ANY($2::text[]) OR ${names("(a.payload::text || a.result::text)", "$2", 3)}
+      SELECT a.id, a.action_type AS type, a.idempotency_key AS key, a.text_erased_at IS NULL AND (a.target->>'id'=ANY($2::text[]) OR ${names("(a.payload::text || a.result::text)", "$2", 3)}
           OR EXISTS (SELECT 1 FROM regexp_matches(a.idempotency_key, '${UUIDS}', 'g') m WHERE m[1]=ANY($2::text[]))) AS theirs
-        FROM actions a WHERE a.tenant_id=$1 AND a.text_erased_at IS NULL AND a.target->>'type'<>ALL($5))
+        FROM actions a WHERE a.tenant_id=$1 AND a.target->>'type'<>ALL($5))
     SELECT x.id, x.type, x.key, coalesce(x.theirs,false) AS theirs, a.payload, a.result FROM x JOIN actions a ON a.tenant_id=$1 AND a.id=x.id
      WHERE x.theirs OR x.key ~* $6 ORDER BY x.id FOR UPDATE OF a`, [t, about, plain, exact, OWN_RECORDS, loose]);
   const inKey = loose === null ? null : new RegExp(loose, "i");
-  await run("actions", `UPDATE actions a SET idempotency_key=x.key, payload=x.payload, result=x.result, text_erased_at=CASE WHEN x.theirs THEN $3::timestamptz END
+  await run("actions", `UPDATE actions a SET idempotency_key=x.key, payload=x.payload, result=x.result, text_erased_at=coalesce(a.text_erased_at, CASE WHEN x.theirs THEN $3::timestamptz END)
     FROM jsonb_to_recordset($2::jsonb) AS x(id uuid, key text, theirs boolean, payload jsonb, result jsonb) WHERE a.tenant_id=$1 AND a.id=x.id`, JSON.stringify(copies.map((a) => ({
     id: a.id, theirs: a.theirs, key: (a.theirs && a.key.includes("@")) || inKey?.test(a.key) ? `redacted:${a.id}` : a.key,
     ...(a.theirs ? { payload: blankText(a.payload), result: emptiedResult(a) } : { payload: a.payload, result: a.result }),
@@ -219,7 +219,7 @@ export async function eraseCustomer(
 }
 
 /** DR-1, DR-3. An order reply's draft gives up its order as in C-34, so a later privacy request of the store does not look for it. */
-function emptiedResult(a: { readonly type: string; readonly result: unknown }): JsonValue {
+export function emptiedResult(a: { readonly type: string; readonly result: unknown }): JsonValue {
   const result = keepReceipt(a.result, blankText(a.result));
   return a.type === ORDER_REPLY_DRAFT_ACTION ? { ...asObj(result), connectionId: null, orderId: null } as JsonValue : result;
 }

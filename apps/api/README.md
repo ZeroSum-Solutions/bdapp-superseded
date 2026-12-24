@@ -1098,7 +1098,8 @@ against the pinned Supabase Root 2021 CA.
 
    Apply `20261225090000_erasure_requests.sql` before the workers and the API that come with it, whether
    `ERASURES` is on or not: both read `actions.text_erased_at` on every write. The same holds for
-   `20261225100000_customer_erasure.sql`: contacts and the Inbox read `crm_contacts.erased_at`.
+   `20261225100000_customer_erasure.sql`: contacts and the Inbox read `crm_contacts.erased_at`, and for
+   `20261225130000_retention_periods.sql`: the list of webhook deliveries reads `webhook_deliveries.text_erased_at`.
    `20261225110000_erasure_worker.sql` and `20261225120000_business_erasure.sql` come before `ERASURE_WORKER=on`.
 
    For approval alerts, apply `20261224110000_approval_alerts.sql` first, deploy the new API to every
@@ -1561,7 +1562,10 @@ To stop, set `APPROVAL_ALERTS_WORKER=off` and redeploy the workers project. Appr
 ## Deletions (`GET /cron/erasure`)
 
 Deletes a customer 24 hours after an owner asked for it, and a whole business 7 days after, unless they took it back
-(docs/requirements/data-retention.md, DR-11 to DR-16).
+(docs/requirements/data-retention.md, DR-11 to DR-16). In the time that is left it also ends what has got too old (DR-17), for every business,
+whether `ERASURES` is on or not: request copies, events, and message and webhook bodies are emptied after 90 days, and the users of sign-ups that
+nobody finished are deleted after 30. **The first call empties everything that is older already, and nothing brings it back**: take a
+`db:hosted-backup` before `ERASURE_WORKER=on`.
 **It does nothing by default**: no owner can ask until the API has `ERASURES=on`, there is no schedule unless the build sets
 `ERASURE_CRON_SCHEDULE`, and the function runs only with `ERASURE_WORKER=on`. Turn the worker on
 before the API's switch.
@@ -1569,7 +1573,7 @@ before the API's switch.
 Each deletion takes two passes, at least 15 minutes apart, and then one receipt in the action log. A business also loses its site, its files
 and, last, its members' sign-in. One that is still paying or connected somewhere when its week is over is `stopped` instead, and nothing of it
 is deleted: the owner closes that first and asks again. The call answers
-`{ ran: true, firstPasses, finished, stopped, errors, budgetSpent }`. A step that fails is tried again after 2 minutes, then 4, up to about an hour, for as long as it
+`{ ran: true, firstPasses, finished, stopped, emptied, signUps, errors, budgetSpent }`. A step that fails is tried again after 2 minutes, then 4, up to about an hour, for as long as it
 takes, and nothing of it is half done. A call in which every step failed raises a cron alert. Two overlapping calls never take the same
 request. The log names the business, the request, the step and an error code, never the customer. A large business can take several calls:
 each goes on where the last one stopped.
@@ -1583,6 +1587,7 @@ each goes on where the last one stopped.
 | `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | The site store, as for the API. The key must be able to list objects as well: the worker looks for what a business has under `t/<tenant ID>/`. |
 | `ZS_TARGET_REF`, `SUPABASE_SERVICE_ROLE_KEY` | The Supabase project and its service key: a member's user is deleted with the business, by ID, and only while their token still names it. |
 | `ERASURE_RUN_BUDGET_MS` | Optional: no step starts after this many milliseconds of one call, 1000 to 15000, default 10000. |
+| `ERASURE_COPY_DAYS`, `ERASURE_SIGN_UP_DAYS` | Optional: how old the copies and the unused sign-ups may get, in days. Default 90 (30 at least) and 30 (7 at least). |
 | `ERASURE_CRON_SCHEDULE` | Build time only, workers project. Adds the Vercel cron, for example `*/5 * * * *`. Unset, there is no cron. |
 
 To stop, set `ERASURE_WORKER=off` and redeploy the workers project. A deletion that has begun stays as it is, and goes on when the worker is back.

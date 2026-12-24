@@ -31,6 +31,7 @@ export class AuthAdminError extends Error {
 const userSchema = z.object({
   id: z.uuid(), email: z.string().nullish(),
   app_metadata: z.record(z.string(), z.unknown()).nullish(), deleted_at: z.string().nullish(),
+  created_at: z.string().nullish(), last_sign_in_at: z.string().nullish(), recovery_sent_at: z.string().nullish(),
 });
 type AdminUser = z.infer<typeof userSchema>;
 const userListSchema = z.object({ users: z.array(userSchema) });
@@ -44,6 +45,10 @@ export interface SupabaseAuthAdmin extends AuthAdmin {
   createUser(input: { email: string; password: string; appMetadata?: Record<string, unknown> }): Promise<string>;
   deleteUser(userId: string): Promise<void>;
   generateLink(input: { email: string; confirmUrl: string }): Promise<string | null>;
+  /** Users that a sign-up made before `before` (sign-up.md SU-4) and nobody ever used: no sign-in, no tenant, and no link sent since. */
+  unusedSignUps(before: Date): Promise<{ id: string; email: string }[]>;
+  /** Asks again first. False, and nothing deleted, when somebody has used it. */
+  deleteUnusedSignUp(userId: string, before: Date): Promise<boolean>;
 }
 
 async function jsonFetch(
@@ -66,6 +71,13 @@ function tenantClaimOf(user: AdminUser, operation: string): string | null {
   return claim;
 }
 
+/** Anything that cannot be read counts as used. */
+function isUnusedSignUp(user: AdminUser, before: Date): boolean {
+  const earlier = (at: string | null | undefined) => Date.parse(at ?? "") < before.getTime();
+  return user.app_metadata?.origin === "sign_up" && (user.app_metadata.tenant_id ?? null) === null && !user.last_sign_in_at && !user.deleted_at && !!user.email
+    && earlier(user.created_at) && (!user.recovery_sent_at || earlier(user.recovery_sent_at));
+}
+
 export function createSupabaseAuthAdmin(options: SupabaseAuthAdminOptions): SupabaseAuthAdmin {
   assertValidProjectRef(options.projectRef);
   const root = `https://${options.projectRef}.supabase.co/auth/v1/admin`, base = `${root}/users`;
@@ -86,18 +98,23 @@ export function createSupabaseAuthAdmin(options: SupabaseAuthAdminOptions): Supa
     const parsed = userSchema.safeParse(body);
     return parsed.success ? parsed.data : (() => { throw new AuthAdminError(op, "the reply is not a user"); })();
   };
+  /** Every page, or an error: a list without its end is no answer. */
+  const listUsers = async (op: string, filter = "") => {
+    const users: AdminUser[] = [];
+    for (let page = 1; ; page += 1) {
+      if (page > maxPages) throw new AuthAdminError(op, `more than ${maxPages} pages of users; refusing to guess`);
+      const reply = await call(op, `${base}?page=${page}&per_page=${perPage}${filter && `&filter=${encodeURIComponent(filter)}`}`, { statuses: [200] });
+      const list = userListSchema.safeParse(reply.body);
+      if (!list.success) throw new AuthAdminError(op, "the reply is not a user list");
+      users.push(...list.data.users);
+      if (list.data.users.length < perPage) return users;
+    }
+  };
   const userUrl = (userId: string) => `${base}/${encodeURIComponent(z.uuid().parse(userId))}`;
   return {
     async findUser(email) {
-      const wanted = email.trim().toLowerCase(), matches: AdminUser[] = [];
-      for (let page = 1; ; page += 1) {
-        if (page > maxPages) throw new AuthAdminError("find user", `more than ${maxPages} pages of users; refusing to guess`);
-        const reply = await call("find user", `${base}?page=${page}&per_page=${perPage}&filter=${encodeURIComponent(wanted)}`, { statuses: [200] });
-        const list = userListSchema.safeParse(reply.body);
-        if (!list.success) throw new AuthAdminError("find user", "the reply is not a user list");
-        matches.push(...list.data.users.filter((u) => !u.deleted_at && u.email?.trim().toLowerCase() === wanted));
-        if (list.data.users.length < perPage) break;
-      }
+      const wanted = email.trim().toLowerCase();
+      const matches = (await listUsers("find user", wanted)).filter((u) => !u.deleted_at && u.email?.trim().toLowerCase() === wanted);
       if (matches.length > 1) throw new AuthAdminError("find user", "more than one user has this email");
       return matches[0] ? { id: matches[0].id, tenantId: tenantClaimOf(matches[0], "find user") } : null;
     },
@@ -130,6 +147,15 @@ export function createSupabaseAuthAdmin(options: SupabaseAuthAdminOptions): Supa
       return target.toString();
     },
     async deleteUser(userId) { await call("delete user", userUrl(userId), { method: "DELETE", statuses: [200, 204] }); },
+    async unusedSignUps(before) {
+      return (await listUsers("list users")).filter((u) => isUnusedSignUp(u, before)).map((u) => ({ id: u.id, email: u.email! }));
+    },
+    async deleteUnusedSignUp(userId, before) {
+      const reply = await call("read user", userUrl(userId), { statuses: [200, 404] });
+      if (reply.status === 404 || !isUnusedSignUp(parseUser("read user", reply.body), before)) return false;
+      await call("delete user", userUrl(userId), { method: "DELETE", statuses: [200, 204] });
+      return true;
+    },
   };
 }
 

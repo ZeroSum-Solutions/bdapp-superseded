@@ -41,10 +41,10 @@ export const endpointRecord = (row: EndpointRow, now: Date): WebhookEndpoint => 
 export interface DeliveryRow {
   id: string; endpoint_id: string; event_id: string; event_type: AutomationEventType; status: WebhookDeliveryStatus;
   attempts: number; next_attempt_at: Date; last_status_code: number | null; last_error: string | null;
-  final_reason: WebhookDeliveryFinalReason | null; delivered_at: Date | null; created_at: Date; updated_at: Date;
+  final_reason: WebhookDeliveryFinalReason | null; delivered_at: Date | null; created_at: Date; updated_at: Date; text_erased_at: Date | null;
 }
 export const DELIVERY_COLUMNS = `id, endpoint_id, event_id, event_type::text AS event_type, status, attempts, next_attempt_at,
-  last_status_code, last_error, final_reason, delivered_at, created_at, updated_at`;
+  last_status_code, last_error, final_reason, delivered_at, created_at, updated_at, text_erased_at`;
 export const loadDelivery = (tx: Transaction, tid: string, id: string, lock = false) =>
   loadRow<DeliveryRow>(tx, "webhook_deliveries", DELIVERY_COLUMNS, tid, id, lock ? "update" : undefined);
 export const deliveryRecord = (row: DeliveryRow): WebhookDelivery => ({

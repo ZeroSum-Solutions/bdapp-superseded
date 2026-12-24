@@ -54,7 +54,13 @@ export function createUnsubscribeSession(deps: EdgeDependencies, secrets: Unsubs
       if (!found) return null;
       const { ref, address, source } = found;
       const run = directDispatch(deps, ref.tenantId, unsubscribeActorId(ref.tenantId), only(C.SUPPRESSION_RECORD_ACTION));
-      return suppressCmd(run, ref.tenantId, `unsubscribe:${ref.deliveryId}`, "email", address, "unsubscribe", source);
+      return suppressCmd(run, ref.tenantId, `unsubscribe:${ref.deliveryId}`, "email", address, "unsubscribe", source).catch(async (error: unknown) => {
+        // The first click was so long ago that nothing is left to compare this one with (data-retention.md DR-17). It is still done.
+        if (error instanceof C.IdempotencyConflict && await deps.db.tenant(ref.tenantId, (tx) => qHit(tx,
+          "SELECT 1 FROM suppressions WHERE tenant_id=$1 AND channel='email' AND address=$2", [ref.tenantId, address])))
+          return { channel: "email" as const, suppressed: true, changed: false };
+        throw error;
+      });
     },
   };
 }
@@ -78,7 +84,7 @@ export function createInboundSmsSession(
     } catch (err) {
       if (!(err instanceof C.IdempotencyConflict)) throw err;
       const stored = await deps.db.tenant(tenantId, (tx) => qFirst<{ result: unknown }>(tx,
-        "SELECT result FROM actions WHERE tenant_id=$1 AND idempotency_key=$2", [tenantId, key]));
+        "SELECT result FROM actions WHERE tenant_id=$1 AND idempotency_key=$2 AND text_erased_at IS NULL", [tenantId, key]));
       return parseOrFail(C.inboundSmsReplySchema, stored?.result).reply;
     }
   }
