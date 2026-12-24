@@ -154,7 +154,9 @@ one transaction, in the lock order of C-34: approval, event, delivery, reply. A 
 delivery that was being saved at that moment can commit just after it. So the pass runs again, at least 15
 minutes after the first, for every row but the contact's own. For the second pass the request row keeps a trace: the
 collected addresses, and the row IDs, because the first pass took the addresses out of rows that name no contact, such as a
-voicemail whose transcript is still being written. The transaction of the second pass clears it. The database holds both rules: a request
+voicemail whose transcript is still being written. The transaction of the second pass clears it. While a message to
+somebody else that names the customer is on its way (DR-8), the second pass is repeated at each next try and is not
+the last one. The database holds both rules: a request
 of a customer is not finished without two passes, 15 minutes apart, and has a trace only between them.
 
 A claim counts up on the request and sets the time of the next try: 2 minutes later, then 4, up to about an

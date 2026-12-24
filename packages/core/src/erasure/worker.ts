@@ -26,17 +26,20 @@ const claim = (tx: Transaction, now: Date) => qFirst<Request>(tx, `UPDATE erasur
   WHERE (r.tenant_id, r.id) = (SELECT q.tenant_id, q.id FROM erasure_requests q WHERE q.scope='customer' AND q.status IN ('waiting','erasing')
     AND q.due_at<=$1 AND (q.next_attempt_at IS NULL OR q.next_attempt_at<=$1) ORDER BY q.due_at, q.id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING ${COLS}`, [now]);
 
-/** One pass and what it leaves on the request, together or not at all. Null when another run has the request by now. */
+/**
+ * One pass and what it leaves on the request, together or not at all. Null when another run has the request by now. A second pass that finds a
+ * message to somebody else on its way (DR-8) is not the last one: the next try, at the time that the claim set, is.
+ */
 async function pass(tx: Transaction, r: Request, now: Date): Promise<Request | null> {
   const held = [r.tenant_id, r.id, r.attempts];
   const row = await qFirst<Request>(tx, `SELECT ${COLS} FROM erasure_requests r WHERE ${HELD} FOR UPDATE`, held);
   if (!row) return null;
-  const { counts, trace } = await eraseCustomer(tx, { tenantId: r.tenant_id, contactId: r.contact_id, ...(row.trace ? { known: row.trace } : {}) }, now);
+  const { counts, trace, waiting } = await eraseCustomer(tx, { tenantId: r.tenant_id, contactId: r.contact_id, ...(row.trace ? { known: row.trace } : {}) }, now);
   const total = { ...row.counts };
   for (const [kind, n] of Object.entries(counts)) total[kind] = (total[kind] ?? 0) + n;
-  const first = row.first_pass_at === null;
-  return (await qFirst<Request>(tx, `UPDATE erasure_requests r SET counts=$4, trace=$5, ${first ? "first_pass_at=$6, next_attempt_at=$7" : "last_pass_at=$6"} WHERE ${HELD} RETURNING ${COLS}`,
-    [...held, JSON.stringify(total), first ? JSON.stringify(trace) : null, now, ...(first ? [new Date(now.getTime() + PASS_GAP_MS)] : [])])) ?? null;
+  const first = row.first_pass_at === null, last = !first && !waiting;
+  return (await qFirst<Request>(tx, `UPDATE erasure_requests r SET counts=$4, trace=$5${first ? ", first_pass_at=$6, next_attempt_at=$7" : last ? ", last_pass_at=$6" : ""} WHERE ${HELD} RETURNING ${COLS}`,
+    [...held, JSON.stringify(total), last ? null : JSON.stringify(trace), ...(first ? [now, new Date(now.getTime() + PASS_GAP_MS)] : last ? [now] : [])])) ?? null;
 }
 
 export interface ErasureRunSummary { readonly firstPasses: number; readonly finished: number; readonly errors: number; readonly budgetSpent: boolean }
@@ -67,6 +70,7 @@ export function createErasureWorker(cfg: {
           const done = r.last_pass_at ? r : await cfg.service((tx) => pass(tx, r, now()));
           if (!done) continue;
           if (step === "first_pass") { count.firstPasses += 1; continue; }
+          if (!done.last_pass_at) continue;
           step = "receipt";
           await finish(done);
           count.finished += 1;

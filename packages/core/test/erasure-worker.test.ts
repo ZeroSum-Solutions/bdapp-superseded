@@ -104,6 +104,22 @@ describe("a deletion that is due (DR-11, DR-12)", () => {
 });
 
 describe("what can go wrong", () => {
+  it("is not finished while a message to somebody else that names the customer is on its way (DR-8)", async () => {
+    const p = await due(), partner = (await p.me.upsertContact({ displayName: "Partner", email: `partner-${uid().slice(0, 8)}@example.test` }, uid())).result.contact.id as string;
+    const id = (await p.me.draftReply({ contactId: partner, subject: "Hello", body: `Please write to ${p.email}` }, uid())).result.id as string;
+    await p.me.approveReply(id, {}, uid());
+    const events = () => env.cnt("outbox", "tenant_id=$1 AND payload::text LIKE $2", [p.t, `%${p.email}%`]);
+    await worker().run(); env.clk.add(GAP);
+    expect(await worker().run()).toEqual(NONE);
+    expect(await row(p.request)).toMatchObject({ status: "erasing", attempts: 2, last_pass_at: null, trace: { emails: [p.email] }, next_attempt_at: new Date(env.clk.now + 4 * MINUTE) });
+    expect([await events(), await receipts(p.t, p.contact)]).toEqual([1, []]);
+    // It leaves, and the next try finds nothing in the way.
+    await env.exec("UPDATE outbox SET processed_at=$2 WHERE payload->>'messageId'=$1", [id, new Date(env.clk.now)]);
+    env.clk.add(4 * MINUTE);
+    expect(await worker().run()).toEqual({ ...NONE, finished: 1 });
+    expect([await row(p.request), await events(), (await receipts(p.t, p.contact)).length]).toMatchObject([{ status: "finished", trace: null }, 0, 1]);
+  });
+
   it("starts again after a crash at any step, and still writes one receipt", async () => {
     const p = await due();
     const state = async () => { const r = await row(p.request); return [r["status"], r["first_pass_at"] !== null, r["last_pass_at"] !== null, (await receipts(p.t, p.contact)).length]; };
