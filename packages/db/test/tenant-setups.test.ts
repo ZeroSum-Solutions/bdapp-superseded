@@ -25,7 +25,8 @@ it("enforces tenant_setups RLS, grants, FKs, deferred action, and apply/publish/
     + " acl.privilege_type AS privilege FROM pg_class c, LATERAL aclexplode(c.relacl) acl"
     + " WHERE c.oid='public.tenant_setups'::regclass AND acl.grantee <> c.relowner ORDER BY 1,2")).toEqual([
     { role: "authenticated", privilege: "INSERT" }, { role: "authenticated", privilege: "SELECT" },
-    { role: "service_role", privilege: "INSERT" }, { role: "service_role", privilege: "SELECT" },
+    // DELETE only while the business is being deleted (data-retention.md DR-15).
+    { role: "service_role", privilege: "DELETE" }, { role: "service_role", privilege: "INSERT" }, { role: "service_role", privilege: "SELECT" },
   ]);
   const a = seeded.get(t.a.id)!, b = seeded.get(t.b.id)!;
   await ins(t.a, t.a.id, a);

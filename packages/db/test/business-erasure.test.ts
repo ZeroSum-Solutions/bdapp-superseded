@@ -1,0 +1,83 @@
+// data-retention.md DR-15, DR-16: the function that empties a business, and that nothing else can delete what it can.
+import { randomUUID } from "node:crypto";
+import { beforeAll, describe, expect, it } from "vitest";
+import { denySql, expectCode, useTwoTenantDb } from "./helpers.js";
+import { catalogTenantTables, seedTenantTables } from "./tenant-tables.js";
+
+const t = useTwoTenantDb(), AT = "2026-12-24T09:00:00.000Z", LIMIT = 1_000;
+/** DR-16: what stays, whole or without its text. */
+const STAYS = ["actions", "crm_contacts", "erasure_requests", "message_deliveries", "outbox", "plan_checkouts", "plan_invoices", "plan_subscriptions", "tenant_plans", "tenants",
+  "voice_calls", "voice_textback_consents", "voice_textback_disclosures", "wallet_billing_events", "wallet_ledger", "wallet_reservations", "wallet_topups", "wallets"];
+let tables: string[], request: string;
+const rowsOf = async (tenant: string) => Object.fromEntries(await Promise.all(tables.map(async (name) =>
+  [name, (await t.admin((tx) => tx.query(`SELECT row_to_json(x)::text AS r FROM public.${name} x WHERE tenant_id=$1 ORDER BY 1`, [tenant]))).rows.map((r) => (r as { r: string }).r)] as const)));
+const erase = (tenant = t.a.id, limit = LIMIT) => t.s.one<{ c: Record<string, number> }>("SELECT erase_business_rows($1,$2,$3) AS c", [tenant, AT, limit]).then((r) => r.c);
+const begin = () => t.s.exec("UPDATE erasure_requests SET status='erasing', trace='{}' WHERE tenant_id=$1 AND id=$2", [t.a.id, request]);
+
+beforeAll(async () => {
+  const catalog = await t.s.run(catalogTenantTables); tables = catalog.map((c) => c.name);
+  for (const who of [t.a, t.b]) for (const row of await t.s.run((tx) => seedTenantTables(tx, who.id, catalog))) await who.exec(row.sql, row.params);
+  request = (await t.s.one<{ id: string }>("SELECT id FROM erasure_requests WHERE tenant_id=$1", [t.a.id])).id;
+}, 60_000);
+
+describe("deleting a business", () => {
+  it("is refused while none is running, to every role, and to the API's login always (DR-15)", async () => {
+    const guarded = (await t.admin((tx) => tx.query<{ name: string }>(`SELECT DISTINCT c.relname AS name FROM pg_trigger g JOIN pg_class c ON c.oid=g.tgrelid JOIN pg_proc p ON p.oid=g.tgfoid
+      WHERE p.proname IN ('business_erasure_only','booking_page_disclosures_append_only','site_history_append_only','voice_textback_append_only') ORDER BY 1`))).rows.map((r) => r.name);
+    expect(guarded.length).toBe(45);
+    const all = async (note: string) => {
+      for (const name of guarded) for (const [who, run] of [["service", t.s.run], ["owner of the table", (w: Parameters<typeof t.s.run>[0]) => t.admin(w)]] as const)
+        await expectCode(run((tx) => tx.query(`DELETE FROM ${name} WHERE tenant_id=$1`, [note === "neighbour" ? t.b.id : t.a.id])), "42501", undefined, `${note} ${who} ${name}`);
+    };
+    await all("waiting");
+    await expectCode(erase(), "42501", "erase_business_rows");
+    await begin();
+    await all("neighbour");
+    await expectCode(erase(t.b.id), "42501", "erase_business_rows");
+    // Not even then does a receipt, a proof of consent or a row of the wallet go.
+    for (const name of ["actions", "voice_textback_consents", "wallet_ledger", "tenant_plans", "erasure_requests"]) await denySql(t.s, "42501", [`DELETE FROM ${name}`]);
+    await denySql(t.a, "42501", ["SELECT erase_business_rows(tenant_id, now(), 1) FROM tenants", "SELECT business_erasure_running(tenant_id) FROM tenants",
+      ...guarded.map((name) => `DELETE FROM ${name}`)]);
+  }, 60_000);
+
+  it("leaves the rows of DR-16 without text, and the neighbour as it was", async () => {
+    const before = await rowsOf(t.b.id), action = randomUUID(), result = { outcome: "queued", changed: true, id: action, contact: { id: action, name: "Mira" }, body: "Hi Mira" };
+    const [contact, delivery, reservation] = [randomUUID(), randomUUID(), randomUUID()];
+    await t.s.exec("UPDATE tenants SET name='Halden Mira', provisioning_owner_email='mira@example.test' WHERE tenant_id=$1", [t.a.id]);
+    for (const [id, approval] of [[action, JSON.stringify({ tenantId: t.a.id, id: action })], [randomUUID(), null]] as const)
+      await t.s.exec("INSERT INTO actions (tenant_id,id,actor_id,action_type,target,payload,approval_reference,idempotency_key,result,created_at) VALUES ($1,$2,$2,'test.order',$3,$4,$5,$6,$7,$8)",
+        [t.a.id, id, JSON.stringify({ type: "contact", id: contact }), JSON.stringify({ note: "Mira" }), approval, `for mira ${id}`, JSON.stringify(approval ? result : ["Mira"]), AT]);
+    await t.s.exec("INSERT INTO crm_contacts (tenant_id,id,display_name,normalized_email,e164_phone,created_at,updated_at) VALUES ($1,$2,'Mira','mira@example.test','+15550101234',$3,$3)", [t.a.id, contact, AT]);
+    await t.s.exec("INSERT INTO outbox (tenant_id,id,action_id,event_type,payload,created_at) VALUES ($1,$2,$2,'message.send_requested','{\"body\":\"Hi Mira\"}',$3)", [t.a.id, action, AT]);
+    await t.s.exec("INSERT INTO message_deliveries (tenant_id,id,outbox_id,message_id,channel,purpose,contact_id,action_id,subject,body,next_attempt_at,idempotency_key,recipient_address,request,created_at,updated_at)"
+      + " VALUES ($1,$2,$3,$2,'email','transactional',$4,$3,'Hi Mira','Hi Mira',$5,'k-1','mira@example.test','{\"text\":\"Hi Mira\"}',$5,$5)", [t.a.id, delivery, action, contact, AT]);
+    await t.s.exec("INSERT INTO wallet_reservations (tenant_id,id,delivery_id,amount,status,created_at,job_kind,job_id) VALUES ($1,$2,$3,5,'held',$4,'message_delivery',$3)", [t.a.id, reservation, delivery, AT]);
+    // The small steps of a big business end where one big step does.
+    let steps = 0;
+    for (let c = await erase(t.a.id, 3); Object.keys(c).length; c = await erase(t.a.id, 3)) steps += 1;
+    expect(steps).toBeGreaterThan(20);
+    const left = await rowsOf(t.a.id);
+    expect(Object.keys(left).filter((name) => left[name]!.length).sort()).toEqual(STAYS);
+    expect(JSON.stringify(left)).not.toMatch(/mira/i);
+    const one = (sql: string, id: string) => t.s.one(sql, [t.a.id, id]);
+    expect(await one("SELECT payload, result, idempotency_key, text_erased_at, approval_reference FROM actions WHERE tenant_id=$1 AND id=$2", action)).toEqual({ payload: {}, idempotency_key: `redacted:${action}`,
+      result: { outcome: "queued", changed: true, id: action, contact: { id: action } }, text_erased_at: new Date(AT), approval_reference: { tenantId: t.a.id, id: action } });
+    expect(await one("SELECT status, subject, body, recipient_address, request FROM message_deliveries WHERE tenant_id=$1 AND id=$2", delivery))
+      .toEqual({ status: "pending", subject: null, body: "[erased]", recipient_address: null, request: {} });
+    expect(await one("SELECT display_name, normalized_email, e164_phone, erased_at FROM crm_contacts WHERE tenant_id=$1 AND id=$2", contact))
+      .toEqual({ display_name: "Deleted customer", normalized_email: `${contact}@erased.invalid`, e164_phone: null, erased_at: new Date(AT) });
+    expect(await t.s.rows("SELECT name, provisioning_owner_email FROM tenants WHERE tenant_id=$1", [t.a.id])).toEqual([{ name: "Deleted business", provisioning_owner_email: null }]);
+    expect(await rowsOf(t.b.id)).toEqual(before);
+  }, 60_000);
+
+  it("deletes children before their parents, in every table but the ones that stay", async () => {
+    const source = (await t.s.one<{ s: string }>("SELECT pg_get_functiondef('erase_business_rows(uuid,timestamptz,integer)'::regprocedure) AS s")).s;
+    const order = [...source.slice(source.indexOf("FOREACH"), source.indexOf("LOOP")).matchAll(/'([a-z_+]+)'/g)].map((m) => m[1]!), at = (name: string) => order.findIndex((o) => o.split("+").includes(name));
+    const parents = await t.admin((tx) => tx.query<{ child: string; parent: string; rule: string }>(`SELECT conrelid::regclass::text AS child, confrelid::regclass::text AS parent, confdeltype::text AS rule
+      FROM pg_constraint WHERE contype='f' AND connamespace='public'::regnamespace AND conrelid<>confrelid`));
+    const cascades = new Set(parents.rows.filter((k) => k.rule === "c" && at(k.child) < 0).map((k) => k.child));
+    expect([...cascades].sort()).toEqual(["alert_devices", "approval_alerts", "home_briefings"]);
+    expect(tables.filter((name) => at(name) < 0 && !cascades.has(name))).toEqual(STAYS.filter((name) => at(name) < 0));
+    expect(parents.rows.filter((k) => at(k.child) > at(k.parent) && at(k.parent) >= 0).map((k) => `${k.child} after ${k.parent}`)).toEqual([]);
+  });
+});
