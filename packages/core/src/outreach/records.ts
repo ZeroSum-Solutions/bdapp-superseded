@@ -55,6 +55,9 @@ export const campaignMailboxIds = async (tx: Transaction, tid: string, cid: stri
     [tid, cid])).map((r) => r.mailbox_id);
 export const profileAddrProblem = (p: OutreachProfileRow) =>
   addressProblem({ displayName: p.display_name, legalName: p.legal_name, postalAddress: p.postal_address });
+/** A prospect is locked before its sends, here and in a customer's deletion (data-retention.md DR-8). */
+export const holdProspect = (tx: Transaction, tid: string, pid: string) =>
+  tx.query("SELECT 1 FROM outreach_prospects WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [tid, pid]);
 export const stopProspect = async (tx: Transaction, tid: string, pid: string, status: string, at: Date | string) =>
   (await tx.query(`UPDATE outreach_prospects SET status=$3, next_step=NULL, next_due_on=NULL, stopped_at=$4, updated_at=$4
     WHERE tenant_id=$1 AND id=$2 AND status IN ('pending','active')`, [tid, pid, status, at])).rowCount === 1;

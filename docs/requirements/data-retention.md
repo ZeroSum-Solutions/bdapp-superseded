@@ -109,10 +109,12 @@ collects:
 4. every working copy, event and approval that names an ID or address found so far. An ID counts as a whole
    value, not inside a sentence. An address counts wherever it stands, in any case, but not as part of a longer one:
    `ann@example.com` is not in `joann@example.com`. An address that somebody else or the business uses too is not
-   looked for here, even when it is this contact's own today: a text with only that in it can be about either.
+   looked for here, even when it is this contact's own today: a text with only that in it can be about either. The
+   key of a request is searched less strictly, because a caller can put an address between any marks: the key of an
+   action about `joe.ann@example.com` goes too. That action itself stays as it is.
 
 A row that points at another contact is left alone, even with the same phone number: two people can share
-one. So is received email that somebody linked to another contact, and a waiting request that has the phone
+one. So is received email that somebody linked to another contact (a duplicate of an email that goes is the same message, and goes with it), and a waiting request that has the phone
 number of the customer but another email address: it stays in the Inbox, where the owner can decide. A name
 alone is never used to find a row. Actions about the business itself (site, media, setup, team, plan,
 wallet, connections, mailboxes, tokens, alerts) are left alone, so an owner who tests with their own address does not
@@ -126,8 +128,8 @@ lose their own records. So is the approval that started an outreach campaign: it
 - an open draft is discarded. An open approval is revoked when it is about one of the customer's rows or names an ID or
   address of theirs, such as a deal that somebody proposed for them. A message not yet sent finds no approval or no
   address, so the delivery worker ends it unsent and releases the money held for it (`delivery.md`, as after
-  C-34). A message to somebody else that names the customer's address and is on its way still leaves. The second pass
-  empties its working copies, and the message itself belongs to the other customer;
+  C-34). A message to somebody else that names the customer's address and is on its way still leaves. Its approval and event keep their words
+  until then, and the deletion is not finished before they are empty (DR-11). The message itself belongs to the other customer;
 - a webhook about one of the customer's rows that was not delivered yet ends as `customer_erased`, and nobody can replay it. A website
   request whose customer is deleted before its event is read makes no `lead.created`; its booking is still reported;
 - a request that waited for review is closed as linked to the deleted customer;
@@ -391,15 +393,18 @@ Each is one small pull request, in this order.
 | DR-3 | Nested, unknown and hostile shapes; numbers, dates and words in a proposal; a key with an address in it; a repeat of an erased request gets 409 and does not run; C-24 and C-34 still erase |
 | DR-5, DR-6 | Two owners at once give one request; cancel against a worker that is claiming it; staff, a token, an agent and an approval are refused; an owner who lost the role is refused on a replay |
 | Tenants | With two tenants, under the runtime role: neither sees, asks for, or cancels the other's. The same customer in both is erased in one only |
-| DR-7 | A shared phone number, an older address, the business's own address in a reply, an unmatched email and one linked to somebody else, a request waiting for review; an address inside a longer one; the business's own mailbox address; a message to somebody else that names the customer |
+| DR-7 | A shared phone number, an older address, the business's own address in a reply, an unmatched email and one linked to somebody else, a request waiting for review; an address inside a longer one; the business's own mailbox address; a message to somebody else that names the customer, sent before and after the second pass |
 | DR-10 | A stored "no", a past marketing message and an outreach email that is being started end up on the list; the old unsubscribe link answers |
 | DR-8, DR-18 | After the deletion the customer's text is nowhere: replies, drafts, model call records, deliveries, events, approvals, working copies. The log lists the same actions in the same words |
-| DR-11 | A draft, a call, a transcript and a delivery that commit during the first pass are gone after the second; the same person, back as a new customer, keeps everything; the addresses are cleared; a crash after each step, then a repeat |
+| DR-11 | A draft, a call, a voicemail that is being left, a transcript and a delivery that commit during the first pass are gone after the second; the same person, back as a new customer, keeps everything; the addresses are cleared; a crash after each step, then a repeat |
 | DR-14, DR-15 | Every reason to stop; a business on a lapsed plan; a member whose email belongs to another tenant's user; a crash after every step; the neighbour tenant's row counts are unchanged; a delete outside a running deletion is refused |
 | DR-16 | What is left of a deleted business is exactly the list, with no text in it |
 
 ## Known limits
 
+- **A very long history.** Each pass reads every action, event and approval of the business once, because their text
+  is not indexed. 50,000 actions take about a second here, whatever the customer's own share; at several hundred
+  thousand a pass would reach the 15-second limit of a statement, fail and be reported. It then has to be cut into parts.
 - **Words about the customer in somebody else's record.** A company fact, another customer's note, a page of
   the site, a picture, a stop note or the transcript of a recording that the owner uploaded can name them.
   The owner has to look for those. The confirm card says so.
