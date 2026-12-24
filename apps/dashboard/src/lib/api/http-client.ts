@@ -233,6 +233,12 @@ export function createHttpClient(config: HttpClientConfig): HttpApi {
     startExport: (o) => act("/v1/exports", {}, actionOf(C.exportStartReadSchema), o),
     getExportPage: (id, file, after, o) =>
       get(`/v1/exports/${enc(id)}/files/${enc(file)}`, C.exportPageSchema, o, { after: after ?? undefined }),
+    getCustomerErasure: (id, o) => getNull(`/v1/contacts/${enc(id)}/erasure`, C.customerErasureStateSchema, o),
+    requestCustomerErasure: (id, o) => actRes(`/v1/contacts/${enc(id)}/erasure`, {}, C.erasureOutputSchema, o).then((r) => r.request),
+    getBusinessErasure: (o) => getNull("/v1/erasures/business", C.businessErasureStateSchema, o),
+    requestBusinessErasure: (businessName, o) =>
+      actRes("/v1/erasures/business", { businessName }, C.erasureOutputSchema, o).then((r) => r.request),
+    cancelErasure: (id, o) => actRes(`/v1/erasures/${enc(id)}/cancel`, {}, C.erasureOutputSchema, o).then((r) => r.request),
     listThreads: (q = {}, o) => pageOf(`${INBOX}/threads`, C.threadPageSchema, q, THREAD_PAGE_SIZE, o),
     getThread: (id, o) => getChk(id, `${INBOX}/threads/${enc(id)}`, C.threadDetailSchema, C.threadIdSchema, threadNotFound, o),
     draftReply: ({ contactId, subject, body }, o) => actRes(`${INBOX}/replies`, { contactId, subject, body }, C.replyOutputSchema, o),

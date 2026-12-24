@@ -4,6 +4,7 @@ import { motion, MotionConfig } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { BusinessErasureNotice } from "@/components/account/erasure-notice";
 import { useApiRuntime } from "@/lib/api/react";
 import { useLayoutTransition, useReducedMotionLive } from "@/lib/motion";
 import { PRODUCT_NAME } from "@/lib/product";
@@ -109,7 +110,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div className="hidden lg:block"><AccountMenu variant="header" /></div>
           </div>
         </header>
-        <main id="main" className="w-full flex-1 pt-3 pb-8 lg:pt-6 lg:pb-12"><SessionGate>{children}</SessionGate></main>
+        <main id="main" className="w-full flex-1 pt-3 pb-8 lg:pt-6 lg:pb-12"><SessionGate><BusinessErasureNotice />{children}</SessionGate></main>
         <footer className="pb-[calc(var(--tabbar-height)+env(safe-area-inset-bottom)+24px)] text-center lg:pb-10">
           {mode === "demo" ? <p className="text-caption text-meta" data-testid="demo-note">Demo data. Changes reset on reload.</p> : null}
         </footer>

@@ -30,6 +30,7 @@ export const keys = {
   contactNames: (ids: readonly string[]) => ["crm", "contacts", "names", ids] as const,
   contact: (id: string) => ["crm", "contact", id] as const,
   contactEnrichment: (id: string) => ["crm", "contact", id, "enrichment"] as const,
+  contactErasure: (id: string) => ["crm", "contact", id, "erasure"] as const,
   enrichmentProposals: ["crm", "enrichment", "proposals"] as const,
   dealsAll: ["crm", "deals"] as const, deals: (query: DealListQuery = {}) => ["crm", "deals", query] as const,
   briefing: (zone: string) => ["home", "briefing", zone] as const,
@@ -45,6 +46,7 @@ export const keys = {
   browserRun: (id: string) => ["agents", "browser", "run", id] as const,
   agentKind: (kind: TemplatedKind) => ["agents", "kind", kind] as const,
   template: (kind: TemplatedKind) => ["agents", "template", kind] as const,
+  businessErasure: ["businessErasure"] as const,
   business: ["business"] as const, setup: ["setup"] as const, setupDraft: ["setupDraft"] as const, // Typed, never fetched.
   sitesAll: ["sites"] as const, sites: ["sites", "list"] as const,
   siteReleases: (siteId: string) => ["sites", "releases", siteId] as const,
@@ -209,6 +211,11 @@ export const useTemplate = (kind: TemplatedKind, allowed: boolean) =>
 export const useContactEnrichment = (id: string) => useApiQuery((k) => k.contactEnrichment(id),
   (a, s) => a.getContactEnrichment(id, { signal: s }),
   { refetchInterval: pollWhile(4_000, (d) => d.requests.some((r) => ["pending", "leased", "uncertain"].includes(r.status))) });
+/** Another owner can ask for a deletion, or take one back, at any time. */
+const ERASURE_READ = { staleTime: 0, refetchOnWindowFocus: true } as const;
+export const useContactErasure = (id: string) =>
+  useApiQuery((k) => k.contactErasure(id), (a, s) => a.getCustomerErasure(id, { signal: s }), ERASURE_READ);
+export const useBusinessErasure = sq("businessErasure", (a, s) => a.getBusinessErasure({ signal: s }), ERASURE_READ);
 export const useEnrichmentProposals = sq("enrichmentProposals", (a, s) => a.listEnrichmentProposals({ signal: s }),
   { refetchInterval: 60_000 });
 export function useBusinessProfile() {

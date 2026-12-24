@@ -116,15 +116,15 @@ describe("the whole business (DR-13, DR-14)", () => {
     for (const businessName of ["Joe's", "Joes Halden Rowe", "Halden Rowe"]) await expectErr(s.requestBusiness({ businessName }, uid()), "Conflict", "name_mismatch");
     await expectErr(s.requestBusiness({}, uid()), "ValidationFailed");
     expect(await requests(t)).toEqual([]);
-    expect(businessErasureStateSchema.parse(await s.businessState())).toEqual({ request: null, closeFirst: [] });
+    expect(businessErasureStateSchema.parse(await s.businessState())).toEqual({ request: null, closeFirst: [], stopped: null });
     const { request } = (await s.requestBusiness({ businessName: "joe\u2019s \u201cHalden\u201d ROWE " }, uid())).result;
     expect(request).toEqual({ id: request.id, scope: "business", contactId: null, status: "waiting", requestedAt: iso(0), dueAt: iso(7 * DAY) });
     expect((await s2.requestBusiness({ businessName: "Joe's  \"Halden\" Rowe" }, uid())).result).toEqual({ changed: false, request });
-    expect(await es(staff, t).businessState()).toEqual({ request, closeFirst: null });
+    expect(await es(staff, t).businessState()).toEqual({ request, closeFirst: null, stopped: null });
     // One customer can still be deleted meanwhile; the two are separate requests.
     expect((await s.requestCustomer(contact, uid())).result.changed).toBe(true);
     expect((await s2.cancel(request.id, uid())).result.request.status).toBe("cancelled");
-    expect(await s.businessState()).toEqual({ request: null, closeFirst: [] });
+    expect(await s.businessState()).toEqual({ request: null, closeFirst: [], stopped: null });
   });
 
   it("names what has to be closed first, and takes the request once each is", async () => {

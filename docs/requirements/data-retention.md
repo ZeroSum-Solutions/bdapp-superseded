@@ -1,15 +1,16 @@
 # Data retention and deletion
 
-Status: revision 5 (2026-12-24, ZSB-31, backlog B14). Built: the receipt guard (DR-2), asking for a deletion and
+Status: revision 6 (2026-12-24, ZSB-31, backlog B14). Built: the receipt guard (DR-2), asking for a deletion and
 taking it back (DR-5, DR-6, DR-13, DR-14), `ERASURES` (DR-20), the eraser of one customer (DR-3, DR-4, DR-7 to DR-10,
-DR-18), the deletion of a whole business (DR-15, DR-16), the worker that runs both (DR-11, DR-12, DR-19), and what a row of
-DR-17 calls "built". The screens and the periods of DR-17 come next. Revision 2 says how the typed name is compared (DR-13) and that
+DR-18), the deletion of a whole business (DR-15, DR-16), the worker that runs both (DR-11, DR-12, DR-19), the screens (DR-5, DR-13), and
+what a row of DR-17 calls "built". The periods of DR-17 come next. Revision 2 says how the typed name is compared (DR-13) and that
 the columns only the worker uses come with the worker. Revision 3 says which open proposals end and where a deleted
 customer still shows a name (DR-8), adds rejected requests (DR-7), says when a text names an address and when it does not
 (DR-7), empties proposals more strictly (DR-3), adds "lost" outreach emails to the list (DR-10) and row IDs to what the second pass gets
 (DR-11), and splits the eraser from its worker (Slices). Revision 4 replaces the lease by a claim that counts, has the second pass clear
 what the first one kept, and says who is a new customer between the passes (DR-11). Revision 5 puts the steps of DR-15 in the order in which they are
-built, names the reasons to stop (DR-14), and adds to the list of DR-16 what the build found. Code follows this file; a change to a numbered rule needs a new
+built, names the reasons to stop (DR-14), and adds to the list of DR-16 what the build found. Revision 6 says how long owners are told that a deletion stopped (DR-14), and what
+the pages show while deletions are switched off (DR-20). Code follows this file; a change to a numbered rule needs a new
 revision of this file first.
 
 Scope: what personal data the hub stores and for how long; how an owner deletes one customer, or the whole
@@ -90,7 +91,8 @@ matters: in two, the database refuses the first as soon as an agent's draft poin
 happen (DR-9, DR-10), and confirms on that card. `POST /v1/contacts/:id/erasure` with an `Idempotency-Key`
 runs the action `customer.erasure.request` on that contact. It writes one `erasure_requests` row, due 24
 hours later. Until then nothing changes, the contact shows when it will be deleted, and any owner can take
-it back (`erasure.cancel`). A second request while one is open returns the open one.
+it back (`erasure.cancel`) on the same page. Once the worker has started, the page says so and offers nothing. A second request while one
+is open returns the open one.
 
 **DR-6. Who.** Only owners hold the new permission `erase`. It is read from the live membership in the
 action's own transaction, on a replay too. `customer.erasure.request` and `business.erasure.request` are in
@@ -186,11 +188,13 @@ Every member sees a notice with the date from then on, and any owner can cancel 
 the business works as before.
 
 **DR-14. Close these first.** The request is refused with 409 `close_first` and a list while the business
-has a paid plan that will renew, or a connected store, calendar or mailbox. Each has its own screen that
-ends it at the other company too, and the hub does not guess there. It is checked again at the due time: a
+has a paid plan that will renew, or a connected store, calendar or mailbox. The first three have a screen that
+ends them at the other company too; a mailbox is disconnected with the operator's command (`outreach-sequencer.md`), so the page
+names support. The hub does not guess there. It is checked again at the due time: a
 request that fails then ends as `stopped`, with the list in `stop_reason` (`plan`, `connection`, `calendar`, `mailbox`), and deletes
-nothing. The owner closes those and asks again, which starts a new week. A wallet balance does not
-block. The page shows it, and says that it is lost and that a refund has to be asked for first.
+nothing. The owner closes those and asks again, which starts a new week. For 30 days, or until
+somebody asks again, owners see on every page that it stopped, and on `/account/delete` why. A wallet balance does
+not block. The page shows it, and says that it is lost and that a refund has to be asked for first.
 
 **DR-15. The order.** The worker takes these steps. Each is a transaction of its own and can be repeated, so a crash or the end
 of a run loses nothing, and a large business can take several runs:
@@ -267,7 +271,8 @@ deletion hold IDs, counts and fixed words. The one exception is the address list
 only the worker can read, until the last pass. A log line says which step failed, never for whom.
 
 **DR-20. Off by default.** The worker (`ERASURE_WORKER=on`) and the API routes (`ERASURES=on`) are off until
-set. With the routes off they answer 404 and the screens show nothing.
+set. With the routes off they answer 404. Then a contact and the account menu show nothing about a deletion, and
+`/account/delete` says that it is not switched on yet.
 
 ## Inventory
 
@@ -414,6 +419,7 @@ Each is one small pull request, in this order.
 | DR-11 | A draft, a call, a voicemail that is being left, a transcript and a delivery that commit during the first pass are gone after the second; the same person, back as a new customer, keeps everything; the addresses are cleared; a crash after each step, then a repeat |
 | DR-14, DR-15 | Every reason to stop, and again at the due time; a business on a lapsed plan; a member who is in another team, and one whose token names another business; a crash before and after the commit of every step; a run without time; a store and a sign-in service that do not answer; a message on its way; the neighbour's rows and files are unchanged; a delete outside a running deletion is refused |
 | DR-16 | What is left of a deleted business is exactly the list, with no text in it |
+| Screens | On a phone and a desktop: both requests, and taking each back; the card with the upcoming bookings; an empty and a wrong name; something that was opened after the page; a request that has started; offline, where nothing is sent later; staff see the date and no button; a stopped deletion and its reason |
 
 ## Known limits
 

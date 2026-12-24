@@ -6,7 +6,7 @@ import { qFirst } from "../common.js";
 import { mustFind, parseId, parseInput, parsePrincipal, writeWith } from "../edge/dispatch-util.js";
 import { memberDispatch, type EdgeDependencies, type Principal } from "../edge/session.js";
 import { requireMember, type MemberAccess } from "../members/access.js";
-import { closeFirst, openErasure, upcomingBookings } from "./requests.js";
+import { closeFirst, openErasure, stoppedErasure, upcomingBookings } from "./requests.js";
 
 export function createErasureSession(deps: EdgeDependencies, principal: Principal) {
   const { tenantId, actorId } = parsePrincipal(principal), write = writeWith(memberDispatch(deps, principal), tenantId);
@@ -29,9 +29,11 @@ export function createErasureSession(deps: EdgeDependencies, principal: Principa
         };
       });
     },
-    businessState: (): Promise<C.BusinessErasureState> => read(null, async (tx, { role }) => ({
-      request: await openErasure(tx, tenantId, null), closeFirst: C.roleCan(role, "erase") ? await closeFirst(tx, tenantId) : null,
-    })),
+    businessState: (): Promise<C.BusinessErasureState> => read(null, async (tx, { role }) => {
+      const request = await openErasure(tx, tenantId, null);
+      return C.roleCan(role, "erase") ? { request, closeFirst: await closeFirst(tx, tenantId), stopped: await stoppedErasure(tx, tenantId, new Date(readClock(deps.clock))) }
+        : { request, closeFirst: null, stopped: null };
+    }),
   };
 }
 export type ErasureSession = ReturnType<typeof createErasureSession>;

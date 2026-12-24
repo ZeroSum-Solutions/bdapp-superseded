@@ -42,8 +42,11 @@ export type ErasureOutput = z.infer<typeof erasureOutputSchema>;
 /** The open request, if there is one, and what the confirm card has to say (DR-9). */
 export const customerErasureStateSchema = obj({ request: erasureRequestSchema.nullable(), upcomingBookings: nonnegInt });
 export type CustomerErasureState = z.infer<typeof customerErasureStateSchema>;
-/** `closeFirst` is null for a member who cannot ask for the deletion. */
+/** DR-14: how long owners are told that a deletion stopped. A new request ends it too. */
+export const ERASURE_STOPPED_DAYS = 30;
+/** For a member who cannot ask for the deletion, `closeFirst` and `stopped` are null. */
 export const businessErasureStateSchema = obj({
   request: erasureRequestSchema.nullable(), closeFirst: z.array(erasureCloseFirstSchema).nullable(),
+  stopped: obj({ at: instantSchema, reasons: z.array(erasureCloseFirstSchema) }).nullable(),
 });
 export type BusinessErasureState = z.infer<typeof businessErasureStateSchema>;

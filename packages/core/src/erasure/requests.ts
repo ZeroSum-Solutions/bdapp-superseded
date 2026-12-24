@@ -21,6 +21,13 @@ export async function openErasure(tx: Transaction, t: string, contactId: string 
     [t, contactId]);
   return row ? view(row) : null;
 }
+/** DR-14: the last request for the business, when its week ended with something still open. */
+export async function stoppedErasure(tx: Transaction, t: string, now: Date): Promise<C.BusinessErasureState["stopped"]> {
+  const row = await qFirst<{ status: string; finished_at: Date; stop_reason: C.ErasureCloseFirst[] }>(tx, `SELECT status, finished_at, stop_reason
+    FROM erasure_requests WHERE tenant_id=$1 AND scope='business' ORDER BY requested_at DESC, id DESC LIMIT 1`, [t]);
+  return row?.status === "stopped" && now.getTime() - row.finished_at.getTime() < C.ERASURE_STOPPED_DAYS * 24 * HOUR_MS
+    ? { at: iso(row.finished_at), reasons: row.stop_reason } : null;
+}
 /** DR-9: this customer's bookings to come. Nobody can tell the customer about one after the deletion. */
 export const upcomingBookings = (tx: Transaction, t: string, contactId: string, now: Date) => countRows(tx,
   `SELECT count(*) AS n FROM bookings b WHERE b.tenant_id=$1 AND b.status='confirmed' AND b.ends_at>$3 AND (

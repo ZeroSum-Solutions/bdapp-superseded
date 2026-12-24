@@ -109,6 +109,9 @@ const CONFLICT_MESSAGES: Record<string, string> = {
   company_budget: "Your agents and website tasks together reached the company's daily limit. Try again later.",
   billing_provider: "Your plan is billed through Shopify. Manage it from your Shopify admin.",
   export_limit: "Your business started 5 exports in the last 24 hours. Try again tomorrow.",
+  name_mismatch: "That is not the name of this business. Type it as it stands above.",
+  close_first: "Something is still open. Close it first, then ask again.",
+  erasure_closed: "The deletion has started or was already taken back.",
   export_expired: "This export took longer than an hour, so it stopped. Start a new one.",
 };
 

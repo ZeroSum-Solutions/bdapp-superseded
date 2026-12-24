@@ -1,10 +1,11 @@
 "use client";
 
-import { CaretDown, ClockCounterClockwise, CreditCard, DownloadSimple, GearSix, LinkSimple, ListChecks, SignOut } from "@phosphor-icons/react";
+import { CaretDown, ClockCounterClockwise, CreditCard, DownloadSimple, GearSix, LinkSimple, ListChecks, SignOut, Trash } from "@phosphor-icons/react";
 import Link from "next/link";
 import { DropdownMenu } from "radix-ui";
 import { Avatar } from "@/components/ui/avatar";
-import { EXPORT_DATA, type Identity, MANAGE_BUSINESS, useCan, useIdentity, useSession } from "@/lib/session";
+import { useBusinessErasure } from "@/lib/queries";
+import { DELETE_DATA, EXPORT_DATA, type Identity, MANAGE_BUSINESS, useCan, useIdentity, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { MENU_ITEM, MENU_PANEL } from "./nav";
 
@@ -22,11 +23,14 @@ const ITEMS = [
   { href: "/account/activity", label: "Activity", icon: ClockCounterClockwise, show: "log" },
   { href: "/account/export", label: "Export your data", icon: DownloadSimple, show: "export" },
   { href: "/setup", label: "Setup", icon: ListChecks, show: "setup" },
+  { href: "/account/delete", label: "Delete this business", icon: Trash, show: "erase" },
 ] as const;
 
 export function AccountMenu({ variant }: { variant: "header" | "topbar" }) {
   const [{ signOut }, identity] = [useSession(), useIdentity()];
-  const can = { all: true, log: useCan("reports"), setup: useCan(MANAGE_BUSINESS), export: useCan(EXPORT_DATA) };
+  // Null while the server has deletions switched off.
+  const erase = useCan(DELETE_DATA), erasure = useBusinessErasure().data;
+  const can = { all: true, log: useCan("reports"), setup: useCan(MANAGE_BUSINESS), export: useCan(EXPORT_DATA), erase: erase && Boolean(erasure) };
   const triggerCls = "flex min-h-11 min-w-11 items-center justify-center gap-2.5 rounded-pill p-1 text-left " +
     "transition-quick hover:bg-tray data-[state=open]:bg-tray";
   return (

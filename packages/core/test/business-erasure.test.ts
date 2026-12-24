@@ -160,7 +160,19 @@ describe("what can go wrong", () => {
     expect(await row(p.request)).toMatchObject({ status: "stopped", stop_reason: ["plan", "connection"], finished_at: at(WEEK), trace: null, first_pass_at: null });
     const { erasure_requests: _requests, ...left } = await rowsOf(p.t), { erasure_requests: _before, ...same } = before;
     expect([left, store.keys(), await receipts(p.t)]).toEqual([same, files, []]);
-    expect((await p.erase.businessState()).request).toBeNull();
+    // Owners are told for 30 days, or until somebody asks again.
+    const state = () => p.erase.businessState(), closeFirst = ["plan", "connection"], stopped = { at: at(WEEK).toISOString(), reasons: closeFirst };
+    expect(await state()).toEqual({ request: null, closeFirst, stopped });
+    expect(await createErasureSession(env.deps(), { tenantId: p.t, actorId: p.staff }).businessState()).toEqual({ request: null, closeFirst: null, stopped: null });
+    env.clk.add(30 * DAY - 1); expect((await state()).stopped).toEqual(stopped);
+    env.clk.add(1); expect((await state()).stopped).toBeNull();
+    env.clk.now = START + WEEK;
+    await env.exec("UPDATE tenant_plans SET cancel_at_period_end=true WHERE tenant_id=$1", [p.t]);
+    await env.exec("UPDATE connections SET status='disconnected', account_label=NULL WHERE tenant_id=$1", [p.t]);
+    env.clk.add(HOUR);
+    const { request } = (await p.erase.requestBusiness({ businessName: NAME }, uid())).result;
+    expect(await state()).toEqual({ request, closeFirst: [], stopped: null });
+    await p.erase.cancel(request.id, uid()); expect(await state()).toEqual({ request: null, closeFirst: [], stopped: null });
   });
 
   it("ends the same way after a crash at any step, before or after its commit, with one receipt", async () => {

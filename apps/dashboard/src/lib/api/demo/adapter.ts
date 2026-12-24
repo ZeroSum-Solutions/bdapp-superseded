@@ -13,6 +13,7 @@ import { createDemoBriefing } from "./briefing";
 import { createDemoBrowser, type DemoBrowserControls } from "./browser";
 import { createDemoCalendar, type DemoCalendarControls } from "./calendar";
 import { createDemoEnrichment } from "./enrichment";
+import { createDemoErasure, type DemoErasureControls } from "./erasure";
 import { createDemoExport, type DemoExportControls } from "./export";
 import { createDemoManagedConnections, type DemoManagedConnectionsControls } from "./managed-connections";
 import {
@@ -28,7 +29,7 @@ export type DemoClock = S.DemoClock;
 export interface DemoAdapterOptions { clock?: DemoClock; newId?: () => string; latencyMs?: number; pipelines?: C.PipelineSummary[] }
 export interface DemoControls extends
   DemoAgentControls, DemoTemplateControls, DemoBrowserControls, DemoCalendarControls, DemoManagedConnectionsControls, DemoSetupControls,
-  DemoExportControls {
+  DemoExportControls, DemoErasureControls {
   editBusinessElsewhere(changes?: C.BusinessProfileChanges): C.BusinessProfile;
   /** The server answers with facts that this dashboard cannot read. */
   hideFacts(): void;
@@ -299,10 +300,20 @@ export function createDemoAdapter(options: DemoAdapterOptions = {}): DemoApi {
   const exporting = createDemoExport(ctx, () => ({
     contacts, deals, bookings, intakeItems, replies, links, outcomes, cancellations, pipelines, profile, actions,
   }));
+  const live = (rows: readonly { status: string }[]) => rows.some((c) => c.status !== "disconnected");
+  const erasure = createDemoErasure(ctx, {
+    hasContact: (id) => contacts.has(id), businessName: () => profile.displayName,
+    upcomingBookings: (id) => [...bookings.values()].filter((b) =>
+      b.status === "confirmed" && Date.parse(b.endsAt) > clock.now().getTime() && toView(b).customer?.contactId === id).length,
+    connected: async () => [
+      ...(live(await calendar.listCalendarConnections()) ? ["calendar" as const] : []),
+      ...(live(await managedConnections.listManagedConnections().catch(() => [])) ? ["connection" as const] : []),
+    ],
+  });
 
   return {
     ...agents, ...templates, ...browser, ...stages, ...enrichment, ...approvals, ...calendar, ...setup, ...managedConnections, ...billing,
-    ...exporting, ...briefing,
+    ...exporting, ...erasure, ...briefing,
     getBusiness: async () => {
       await wait();
       return { ...S.clone(profile), ...(factsHidden ? { hours: null, factsUnavailable: true as const } : {}) };

@@ -48,12 +48,12 @@ describe("/v1/contacts/:id/erasure and /v1/erasures", () => {
     await h.database.pool.query("INSERT INTO tenant_plans (tenant_id,plan,plan_interval,status,created_at,updated_at) VALUES ($1,'studio','month','active',now(),now())",
       [h.b.tenantId]);
     expectErr(await b.post(path, { businessName: "Tenant B" }), 409, "Conflict", { reason: "close_first", closeFirst: ["plan"] });
-    expect(businessErasureStateSchema.parse((await b.get(path)).body)).toEqual({ request: null, closeFirst: ["plan"] });
+    expect(businessErasureStateSchema.parse((await b.get(path)).body)).toEqual({ request: null, closeFirst: ["plan"], stopped: null });
     await h.database.pool.query("UPDATE tenant_plans SET cancel_at_period_end=true WHERE tenant_id=$1", [h.b.tenantId]);
     const asked = await b.post(path, { businessName: "tenant b" }), { request } = erasureOutputSchema.parse(asked.body).result;
     expect([asked.status, request.scope, request.contactId]).toEqual([201, "business", null]);
-    expect(businessErasureStateSchema.parse((await staff.get(path)).body)).toEqual({ request, closeFirst: null });
-    expect(businessErasureStateSchema.parse((await api(h.app, h.a.token).get(path)).body)).toEqual({ request: null, closeFirst: [] });
+    expect(businessErasureStateSchema.parse((await staff.get(path)).body)).toEqual({ request, closeFirst: null, stopped: null });
+    expect(businessErasureStateSchema.parse((await api(h.app, h.a.token).get(path)).body)).toEqual({ request: null, closeFirst: [], stopped: null });
   });
 });
 

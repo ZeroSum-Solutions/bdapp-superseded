@@ -13,6 +13,7 @@ import { browserZone, useBookings, useContact, useContactEnrichment, useDeals, u
 import { useCan } from "@/lib/session";
 import { formatDay, formatTime } from "@/lib/time";
 import { formatPhone, relativeTime } from "@/lib/utils";
+import { CustomerErasureNotice, DeleteCustomer } from "./delete-customer";
 import { NewDealButton } from "./new-deal-dialog";
 import { BackLink, LIST_CLS, META_CLS, MUTED_CLS, Notice, QueryBody, ROW_CLS, TitledCard, useEnv, useIntentMutation } from "./shared";
 
@@ -89,15 +90,16 @@ export function ContactDetail({ id }: { id: string }) {
     <h1 className="mb-4 text-2xl leading-tight font-extrabold tracking-display lg:text-3xl">Customer not found</h1>
     <EmptyState title="We could not find that customer" action={<Link href="/customers"
       className="inline-flex min-h-11 items-center font-bold text-accent-ink underline-offset-4 hover:underline">
-      Back to customers</Link>}>The link may be wrong, or this account cannot open that record.</EmptyState>
+      Back to customers</Link>}>The link may be wrong, the customer may have been deleted, or this account cannot open that record.</EmptyState>
   </> : <ErrorNote error={contact.error} retry={() => contact.refetch()} />}</>;
-  const c = contact.data;
+  const c = contact.data, name = c.displayName ?? c.email;
   const reach = [c.email && [`mailto:${c.email}`, Envelope, c.email], c.phone && [`tel:${c.phone}`, Phone, formatPhone(c.phone)]]
     .filter((r): r is [string, typeof Envelope, string] => Boolean(r));
   return (
     <><BackLink />
       {existing ? <Notice role="status" className="mb-4">
         <p>Already a customer. This is their existing record, so nothing was duplicated.</p></Notice> : null}
+      <CustomerErasureNotice contactId={id} name={name} />
       <header className="mb-6 flex items-center gap-4">
         <Avatar name={c.displayName ?? c.email} size="lg" />
         <div className="min-w-0">
@@ -128,6 +130,7 @@ export function ContactDetail({ id }: { id: string }) {
           </TitledCard>
           <TitledCard id="consent-title" title="Marketing permission"><div className={LIST_CLS}>
             <ConsentLine label="Email" evidence={c.consent.email} /><ConsentLine label="Text messages" evidence={c.consent.sms} />
-          </div></TitledCard></div></div></>
+          </div></TitledCard>
+          <DeleteCustomer contactId={id} name={name} /></div></div></>
   );
 }

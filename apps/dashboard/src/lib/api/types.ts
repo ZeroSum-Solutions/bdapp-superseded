@@ -158,6 +158,12 @@ export interface ZsApi {
   rejectApproval(approvalId: string, o: WriteOptions): Promise<C.ApprovalRecord>;
   startExport(o: WriteOptions): Promise<{ actionId: string; result: C.ExportStartRead }>;
   getExportPage(exportId: string, file: C.ExportFile, after?: string | null, o?: ReadOptions): Promise<C.ExportPage>;
+  /** Null while deletions are switched off (data-retention.md DR-20), and for a customer who is gone. */
+  getCustomerErasure(contactId: string, o?: ReadOptions): Promise<C.CustomerErasureState | null>;
+  requestCustomerErasure(contactId: string, o: WriteOptions): Promise<C.ErasureRequest>;
+  getBusinessErasure(o?: ReadOptions): Promise<C.BusinessErasureState | null>;
+  requestBusinessErasure(businessName: string, o: WriteOptions): Promise<C.ErasureRequest>;
+  cancelErasure(requestId: string, o: WriteOptions): Promise<C.ErasureRequest>;
   listIntakeJobs(o?: ReadOptions): Promise<C.IntakeJob[]>;
   getIntakeJob(id: string, o?: ReadOptions): Promise<C.IntakeJobDetail>;
   proposeIntakeApply(id: string, i: C.IntakeApplyRequest, o: WriteOptions): Promise<{ approvalId: string }>;
