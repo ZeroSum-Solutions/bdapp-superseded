@@ -74,7 +74,7 @@ function copyProblems(v: OutreachLoadPackage["variants"][number], i: number): Lo
     const max = n === 0 ? LOAD_FIRST_EMAIL_WORDS : LOAD_FOLLOW_UP_WORDS, count = wordCount(s.body);
     if (count > max) add(`steps.${n}.body`, `At most ${max} words, it has ${count}`);
     if ((s.body.match(/https?:\/\/|www\./gi) ?? []).length > 1) add(`steps.${n}.body`, "At most one link");
-    if (/\[[^\]\n]+\]|<[^>\n]+>/.test(`${s.subject ?? ""}\n${s.body}`)) add(`steps.${n}`, "A bracketed gap is still open");
+    if (/\[[^[\]\n]{1,200}\]|<[^<>\n]{1,200}>/.test(`${s.subject ?? ""}\n${s.body}`)) add(`steps.${n}`, "A bracketed gap is still open");
   });
   return out;
 }
