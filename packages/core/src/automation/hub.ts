@@ -9,6 +9,8 @@ import { iso } from "../crm/rows.js";
 import { parseInput, type EdgeDependencies } from "../edge/session.js";
 import { listBookings, listResources } from "../reads/booking.js";
 import { getContact, listContacts, listDeals, listPipelines } from "../reads/crm.js";
+import { outreachAllowed } from "../outreach/config.js";
+import { outreachResults } from "../outreach/reads.js";
 import { homeResults } from "../reads/home.js";
 import { getThread, listThreads } from "../reads/inbox.js";
 import type { AutomationPrincipal } from "./inbound.js";
@@ -49,6 +51,11 @@ export function createTokenReads(deps: EdgeDependencies) {
     getThread: withArg("inbox:read", threadIdSchema, "thread ID", (tx, t, id) => getThread(tx, t, id)),
     homeResults: withArg("results:read", resultsQuerySchema, "query", (tx, t, q, now) => homeResults(tx, t, q, now.getTime())),
     getBusiness: (p: AutomationPrincipal) => guarded(p, "business:read", (tx) => getBusinessProfile(tx, p.tenantId)),
+    /** OS-26: only for tenants on the outreach allowlist (OS-1). */
+    outreachResults: (p: AutomationPrincipal) => guarded(p, "outreach:read", (tx, now) => {
+      if (!outreachAllowed(deps.outreach, p.tenantId)) throw new TenantDenied();
+      return outreachResults(tx, p.tenantId, now);
+    }),
   };
 }
 export type TokenReads = ReturnType<typeof createTokenReads>;

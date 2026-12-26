@@ -1,6 +1,7 @@
 # Hub access: one agent surface for every client
 
-Status: draft contract, revision 5 (2026-11-12; revision 5 adds the blob upload route, H-16, and the site kind dispatch
+Status: draft contract, revision 6 (2026-12-26; revision 6 adds the read scope `outreach:read` and its one tool, H-18.
+Revision 5 (2026-11-12) adds the blob upload route, H-16, and the site kind dispatch
 with its blob reader, H-17; the daily publish limit is PL-25 in `plans.md`. Revision 4 (2026-11-11) added the `sites:publish` scope, the
 site allowlist and the `/automation/v1/sites` routes, H-13..H-15, and amends W-13 so `/me`
 names the tenant and the sites; it follows `/Users/zero-suminc./Inbox/plans/mishmash/2026-11/2026-11-11-mishmash-creator-identity-spec.md`
@@ -63,7 +64,7 @@ the CSP `<meta>` of a link page, and how a blob-route image passes the image gat
 - **H-2 Read scopes.** New scopes beside the W-10 propose scopes: `contacts:read`,
   `deals:read`, `bookings:read`, `inbox:read`, `results:read`, `business:read`. A token may
   hold all nine scopes (revision 3 and the connections contract added `connections:read`, and
-  revision 4 adds `sites:publish`: a token may hold all eleven). The scopes are operation scopes, not field filters; the disclosures
+  revision 4 adds `sites:publish` and revision 6 `outreach:read`: a token may hold all twelve). The scopes are operation scopes, not field filters; the disclosures
   each one makes are listed under "What each read scope discloses".
 - **H-3 Token guard.** Every token request that touches the database after authentication
   runs the same guard: `whoami`, `get_proposal`, every read and every proposal, on `/mcp` and
@@ -131,6 +132,7 @@ the CSP `<meta>` of a link page, and how a blob-route image passes the image gat
   | `list_threads`, `get_thread` | `inbox:read` | stdio schemas | member read outputs |
   | `home_results` | `results:read` | stdio schema | member read output |
   | `get_business` | `business:read` | none | `GET /v1/business` output |
+  | `list_outreach_results` | `outreach:read` | none | OS-26 totals (H-18) |
   | `propose_contact_upsert` | `contacts:propose` | W-12 input + `idempotencyKey` | W-13 |
   | `propose_deal_create`, `propose_deal_move_stage` | `deals:propose` | W-12 input + `idempotencyKey` | W-13 |
   | `propose_booking_create` | `bookings:propose` | W-12 input + `idempotencyKey` | W-13 |
@@ -349,6 +351,15 @@ the CSP `<meta>` of a link page, and how a blob-route image passes the image gat
   its allowlist names (empty for a token without `sites:publish`). Both come from the locked
   token row (H-3), never from a request. A client that connects with a token learns from this
   which tenant and sites it may touch.
+- **H-18 Outreach results (revision 6).** The read scope `outreach:read` gives one tool,
+  `list_outreach_results`: the totals of `outreach-sequencer.md` OS-26 for the newest 200 cold email
+  campaigns. It returns no name, address, message or prospect ID. H-1 (an expiry of 1 to 365 days),
+  H-3, H-7, H-8 and H-11 hold as for every read scope. For a tenant that is not on the outreach
+  allowlist (OS-1) the tool is not listed and a call answers -32601. The scope adds no write: no
+  token can create, fill, start or change a campaign. Migration
+  `20261226120000_outreach_read_scope.sql` adds the enum value, raises the scopes size check to 12
+  and adds the scope to the H-1 expiry check.
+  Test (`apps/api/test/outreach-results.test.ts`, `packages/core/test/outreach/results.test.ts`).
 
 ## What each read scope discloses
 
@@ -362,6 +373,8 @@ Owners see this text when they choose scopes.
 - `results:read`: lead, booking and revenue totals by source.
 - `business:read`: the business profile (name, contact details, address, currency, zone, opening
   hours, tone of voice and policies; who set each fact stays in the hub).
+- `outreach:read`: cold email totals for each campaign: its name and status, and how many people
+  were contacted, replied, bounced, unsubscribed or became a deal. No names, addresses or message text.
 - `sites:publish` (not a read scope; revision 4): "Publish and roll back the named sites.
   Cannot read customers." The owner sees the names of the bound sites next to it.
 

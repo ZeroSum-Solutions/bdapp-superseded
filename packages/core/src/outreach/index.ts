@@ -14,4 +14,5 @@ export * from "./config.js";
 export * from "./handlers.js";
 export * from "./records.js";
 export * from "./reads.js";
+export * from "./load.js";
 export * from "./worker.js";

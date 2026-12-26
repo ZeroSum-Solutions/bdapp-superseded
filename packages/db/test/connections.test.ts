@@ -132,7 +132,9 @@ describe("connections (C-1, C-5, C-7, C-8, C-12, C-13, C-16, A1)", () => {
     [t.a.id, randomUUID(), l, mA, NOW, exp]);
     await expectCode(tok(["connections:read"], null), "23514", "automation_tokens_read_expiry");
     await tok(["connections:read"], "2026-12-06T12:00:00.000Z"); await tok(scopes, "2026-12-06T12:00:00.000Z");
-    await expectCode(tok([...scopes, "contacts:read", "deals:read"], "2026-12-06T12:00:00.000Z"), "23514", "automation_tokens_scopes_size");
+    await expectCode(tok(["outreach:read"], null), "23514", "automation_tokens_read_expiry");
+    await tok([...scopes, "outreach:read"], "2026-12-06T12:00:00.000Z");
+    await expectCode(tok([...scopes, "outreach:read", "contacts:read", "deals:read"], "2026-12-06T12:00:00.000Z"), "23514", "automation_tokens_scopes_size");
   });
 
   it.each([

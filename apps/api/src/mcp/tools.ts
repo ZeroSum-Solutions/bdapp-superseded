@@ -102,6 +102,9 @@ export const TOOLS: readonly ToolDefinition[] = Object.freeze([
       const { factMarks: _marks, policies, ...profile } = await reads.getBusiness(principal);
       return { ...profile, policies: policies.map(({ title, text }) => ({ title, text })) };
     }),
+  // OS-26: totals only; listed only for tenants on the outreach allowlist.
+  read("list_outreach_results", "outreach:read", "Cold email totals for each campaign, newest first: people contacted, how many of them had the full 21 days to reply (matured) and replied inside it (maturedReplies), bounces, unsubscribes and deals. No names or addresses. Compare campaigns by maturedReplies over matured only.",
+    nothing, (_a, { principal, reads }) => reads.outreachResults(principal)),
   conn("list_connections", "List the business's connected apps (stores) that can be read: connectionId, app, label and status (active or reauthorize), at most 20.",
     listConnectionsToolInputSchema, readHints, async (_a, api) => ({
       items: (await api.list()).map((i) => ({ connectionId: i.id, toolkit: i.toolkit, label: i.accountLabel, status: i.status })),
@@ -125,5 +128,6 @@ export const TOOLS: readonly ToolDefinition[] = Object.freeze([
     ["propose_booking_create", "bookings:propose", "booking.create", "Propose a booking on a resource at a start time."],
   ] as const).map(propose),
 ]);
-export const toolsFor = (scopes: readonly AutomationScope[], options: { readonly connections?: boolean } = {}): ToolDefinition[] =>
-  TOOLS.filter((t) => t.scope === null || (scopes.includes(t.scope) && (t.scope !== "connections:read" || options.connections === true)));
+export const toolsFor = (scopes: readonly AutomationScope[], options: { readonly connections?: boolean; readonly outreach?: boolean } = {}): ToolDefinition[] =>
+  TOOLS.filter((t) => t.scope === null || (scopes.includes(t.scope)
+    && (t.scope !== "connections:read" || options.connections === true) && (t.scope !== "outreach:read" || options.outreach === true)));
