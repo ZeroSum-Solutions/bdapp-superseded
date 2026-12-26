@@ -95,15 +95,21 @@ export async function outreachResults(tx: Transaction, tid: string, now: Date): 
        SELECT e.campaign_id, e.status, e.first_at, e.first_at <= $2::timestamptz - make_interval(days => $3) AS matured,
          EXISTS (SELECT 1 FROM outreach_inbound_events i WHERE i.tenant_id=$1 AND i.prospect_id=e.id AND i.kind='reply'
            AND i.received_at >= e.first_at AND i.received_at <= e.first_at + make_interval(days => $3)) AS replied,
+         e.status='bounced' OR EXISTS (SELECT 1 FROM outreach_inbound_events i
+           WHERE i.tenant_id=$1 AND i.prospect_id=e.id AND i.kind='bounce') AS bounced,
+         CASE WHEN u.source LIKE 'outreach:%' THEN EXISTS (SELECT 1 FROM outreach_sends s
+             WHERE s.tenant_id=$1 AND s.prospect_id=e.id AND 'outreach:' || s.id::text = u.source)
+           ELSE u.address IS NOT NULL OR e.status='unsubscribed' END AS left_us,
          EXISTS (SELECT 1 FROM crm_contacts k JOIN crm_deals d ON d.tenant_id=k.tenant_id AND d.contact_id=k.id
            WHERE k.tenant_id=$1 AND k.normalized_email=e.email AND d.created_at >= e.first_at) AS dealt
-         FROM people e)
+         FROM people e LEFT JOIN suppressions u ON u.tenant_id=$1 AND u.channel='email' AND u.address=e.email
+           AND u.reason IN ('unsubscribe', 'marketing_unsubscribe') AND u.created_at >= e.first_at)
      SELECT c.id, c.name, c.status, min(f.first_at) AS first_sent_at,
        count(f.campaign_id)::int AS prospects, count(f.first_at)::int AS contacted,
        (count(*) FILTER (WHERE f.matured))::int AS matured,
        (count(*) FILTER (WHERE f.matured AND f.replied))::int AS matured_replies,
-       (count(*) FILTER (WHERE f.first_at IS NOT NULL AND f.status='bounced'))::int AS bounced,
-       (count(*) FILTER (WHERE f.first_at IS NOT NULL AND f.status='unsubscribed'))::int AS unsubscribed,
+       (count(*) FILTER (WHERE f.first_at IS NOT NULL AND f.bounced))::int AS bounced,
+       (count(*) FILTER (WHERE f.first_at IS NOT NULL AND f.left_us))::int AS unsubscribed,
        (count(*) FILTER (WHERE f.dealt))::int AS deals
        FROM picked c LEFT JOIN facts f ON f.campaign_id=c.id
       GROUP BY c.id, c.name, c.status, c.created_at ORDER BY c.created_at DESC, c.id`,

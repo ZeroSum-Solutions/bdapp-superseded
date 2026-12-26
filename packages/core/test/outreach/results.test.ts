@@ -45,3 +45,30 @@ it("counts replies only for people past the horizon and only inside it", async (
   expect((await read(rig.tenant, new Date(now.getTime() - HOUR))).items[0]).toMatchObject({ matured: 4 });
   expect((await read(await w.tenant("Other"))).items).toEqual([]); // two tenants, runtime role
 });
+
+it("counts who unsubscribed or bounced after the sequence stopped, once and for the right campaign", async () => {
+  const rig = await createRig(w, parseSealPrivateKey(w.seal.privateKey), [], { count: 7, activate: false });
+  const now = new Date(w.time.ms + 60 * DAY), ago = (days: number) => new Date(now.getTime() - days * DAY);
+  const people = await rig.prospects(), sends: string[] = [];
+  for (const p of people) sends.push(await rig.seed(p.id, 1, "sent", { at: ago(30) }));
+  const [done, replied, paused, active, elsewhere, early, bounced] = people;
+  const status = (id: string, to: string) => rig.q("UPDATE outreach_prospects SET status=$3 WHERE tenant_id=$1 AND id=$2", id, to);
+  const suppress = (email: string, reason: string, source: string, at: Date) => rig.q(
+    "INSERT INTO suppressions (tenant_id,channel,address,reason,source,created_at) VALUES ($1,'email',$2,$3,$4,$5)", email, reason, source, at);
+  const count = async () => { const { unsubscribed, bounced: b } = (await w.database.db.tenant(rig.tenant, (tx) => outreachResults(tx, rig.tenant, now))).items[0]!; return [unsubscribed, b]; };
+  expect(await count()).toEqual([0, 0]);
+  await status(done!.id, "completed"); await suppress(done!.email, "unsubscribe", `outreach:${sends[0]}`, ago(20));
+  expect(await count()).toEqual([1, 0]);
+  await status(replied!.id, "replied"); await suppress(replied!.email, "unsubscribe", `outreach:${sends[1]}`, ago(20));
+  await suppress(paused!.email, "unsubscribe", "email:another-kind-of-mail", ago(20)); // still active, its campaign is paused
+  expect(await count()).toEqual([3, 0]);
+  await status(active!.id, "unsubscribed"); await suppress(active!.email, "unsubscribe", `outreach:${sends[3]}`, ago(20));
+  expect(await count()).toEqual([4, 0]); // the status and the suppression are one person
+  await status(elsewhere!.id, "unsubscribed"); await suppress(elsewhere!.email, "unsubscribe", `outreach:${randomUUID()}`, ago(20));
+  await suppress(early!.email, "unsubscribe", "manual", ago(31)); // before the first email
+  expect(await count()).toEqual([4, 0]);
+  await status(bounced!.id, "completed"); await suppress(bounced!.email, "bounce", "outreach-bounce:m1", ago(29));
+  await rig.q("INSERT INTO outreach_inbound_events (tenant_id,id,mailbox_id,gmail_message_id,prospect_id,kind,received_at,recorded_at) VALUES ($1,$2,$3,$4,$5,'bounce',$6,$6)",
+    randomUUID(), rig.mailboxes[0], randomUUID(), bounced!.id, ago(29));
+  expect(await count()).toEqual([4, 1]);
+});

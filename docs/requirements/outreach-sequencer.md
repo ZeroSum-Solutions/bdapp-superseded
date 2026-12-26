@@ -541,7 +541,11 @@ an address, a name, a message or a prospect ID.
   counts those of them with a `reply` event inside their own 21 days. A person counts once.
   An automatic reply is not a reply. Two campaigns are compared only by `maturedReplies / matured`:
   the plain reply count of a young campaign is always too low.
-- `bounced` and `unsubscribed` count contacted people in that status. `deals` counts contacted
+- `bounced` and `unsubscribed` count contacted people, each once. The status alone is not enough: the
+  worker sets it only while a sequence still runs. So `bounced` also reads the `bounce` events, and
+  `unsubscribed` reads the suppression of the address from the first email on, also after the last
+  step, after a reply and while paused. An address in two campaigns counts for the one whose email
+  held the link (`outreach:<send id>`). `deals` counts contacted
   people whose address belongs to a CRM contact with a deal created after their first email. It shows
   order in time, not cause.
 - The hub does not read reply text (OS-19), so a reply that says no counts as a reply.
