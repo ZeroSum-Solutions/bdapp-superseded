@@ -3,6 +3,8 @@
 > **Superseded (2026-12-27).** This project is now called **BDAPP Superseded**. Switchyard replaces it, and
 > Switchyard is what "BrainDead" means from now on. Do not start new work here unless the owner names this
 > project. Formerly BrainDead App (`braindead-app`), and `zs-business` before that.
+>
+> What is unfinished and how to resume it: `docs/plans/2026-12-27-cloud-run-handoff.md`.
 
 Start here: `docs/vision.md` (the end goal: a whole company run from one phone, and the verdict on
 every product idea), then `docs/direction.md` (order of work, trust rules, stage gates), then the

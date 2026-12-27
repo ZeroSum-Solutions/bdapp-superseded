@@ -4,6 +4,8 @@
 > Switchyard is what "BrainDead" means from now on. Do not start new work here unless the owner names this
 > project. Formerly BrainDead App (`braindead-app`), and `zs-business` before that.
 >
+> What is unfinished and how to resume it: `docs/plans/2026-12-27-cloud-run-handoff.md`.
+>
 > GitHub redirects the old URLs. Hosted addresses, the Shopify apps and the `ZSB` ticket key keep their old names.
 
 Business service for the Zero Sum Business OS: CRM, booking, inbox, automations,
