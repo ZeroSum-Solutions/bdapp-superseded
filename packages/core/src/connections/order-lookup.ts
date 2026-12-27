@@ -21,8 +21,8 @@ export async function askStore<Row extends StoreRow>(deps: {
     const row = await deps.connectionOf();
     connectionId = row?.id ?? null;
     if (!row) return { outcome: "not_connected" };
-    if (deps.known === false) return { outcome: "not_matched" };
     if (row.status !== "active") return { outcome: "needs_reconnect" };
+    if (deps.known === false) return { outcome: "not_matched" };
     const out = await deps.look(row);
     // A disconnect, an uninstall or another store that committed meanwhile wins, over a failure too: the store that was
     // just disconnected refuses its old key.

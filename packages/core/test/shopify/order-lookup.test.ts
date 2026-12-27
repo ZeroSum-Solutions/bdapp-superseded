@@ -277,6 +277,15 @@ describe("the two reads (C-32)", () => {
     expect([await ask("1001"), queries().length]).toEqual([{ outcome: "not_connected" }, 2]);
   });
 
+  it("says a store is gone rather than what its last read failed with", async () => {
+    worker = makeNative({ fetch: async (i, init) => {
+      if (!String(i).includes("graphql")) return fake.fetch(i, init);
+      await q("UPDATE connections SET status='disconnecting' WHERE id=$1", [connA]);
+      return new Response("{}", { status: 503 });
+    } });
+    expect(await ask("1001")).toStrictEqual({ outcome: "not_connected" });
+  });
+
   it("drops the order when another store took the connection's place, and re-checks a no match too", async () => {
     const swap = async () => {
       await q("UPDATE connections SET status='disconnecting' WHERE tenant_id=$1 AND status='active'", [fx.a.tenantId]);

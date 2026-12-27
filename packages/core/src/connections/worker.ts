@@ -6,7 +6,7 @@ import {
   CONNECTION_RESULT_MAX_BYTES, isOauthToolkit, normalizeAccountLabel, type ConnectorCompleteResponse, type ConnectorRunResponse, type OrderLookupAnswer,
 } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
-import { asObj, pgErrCode, qFirst, qHit, safeReport } from "../common.js";
+import { asObj, nextMark, pgErrCode, qFirst, qHit, safeReport } from "../common.js";
 import type { NativeConnectionRow, NativeRunResult } from "../shopify/native-worker.js";
 import { askStore, type OrderQuestion } from "./order-lookup.js";
 import { OVERRIDE_KEYS, catalogTool, catalogToolkit } from "./catalog.js";
@@ -518,7 +518,7 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
       if (!trimmed) return fail("provider_unavailable");
       if (after.last_error_code === "provider_permission_denied") {
         const acctWhere = expectedAccountId === null ? "" : " AND composio_account_id=$4";
-        await updConn(input.tenantId, row.id, "last_error_code=NULL, updated_at=$3",
+        await updConn(input.tenantId, row.id, `last_error_code=NULL, ${nextMark("$3")}`,
           [now(), ...(expectedAccountId === null ? [] : [expectedAccountId])],
           ` AND status='active' AND last_error_code='provider_permission_denied'${acctWhere}`);
       }
@@ -534,7 +534,7 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
         return fail(now === "gone" ? "not_found" : now === "reconnect" ? "connection_needs_reconnect" : "provider_unavailable");
       }
       if (ans.code === "provider_permission_denied") {
-        await updConn(row.tenant_id, row.id, "last_error_code='provider_permission_denied', updated_at=$3", [now()], " AND status='active'");
+        await updConn(row.tenant_id, row.id, `last_error_code='provider_permission_denied', ${nextMark("$3")}`, [now()], " AND status='active'");
       }
       return fail(ans.code, ans.retryAfterSeconds);
     }
@@ -561,7 +561,7 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
           await markReauthorize(input.tenantId, row.id, "auth_error"); return fail("connection_needs_reconnect");
         }
         if (out.reason === "forbidden") {
-          await updConn(row.tenant_id, row.id, "last_error_code='provider_permission_denied', updated_at=$3",
+          await updConn(row.tenant_id, row.id, `last_error_code='provider_permission_denied', ${nextMark("$3")}`,
             [now(), row.composio_account_id], " AND status='active' AND composio_account_id=$4");
           return fail("provider_permission_denied");
         }
@@ -586,7 +586,7 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
         [tenantId, id, generation, now()])).rowCount !== 1) return false;
       return (await tx.query(
       `UPDATE connections SET status='reauthorize', reauthorize_reason=$3::connection_reauthorize_reason,
-         last_checked_at=$4, updated_at=$4,
+         last_checked_at=$4, ${nextMark("$4")},
          last_error_code=CASE WHEN last_error_code='provider_permission_denied' THEN NULL ELSE last_error_code END
        WHERE tenant_id=$1 AND id=$2
          AND (status='active' OR ($3::text='auth_error' AND status='reauthorize' AND reauthorize_reason='provider_status'))`,
@@ -677,7 +677,7 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
     const authConfigId = config.authConfigIds[row.toolkit];
     const markErr = async (code: string, stamp: boolean) => {
       await db.q(
-        `UPDATE connections SET ${stamp ? "last_checked_at=$4, " : ""}updated_at=$4,
+        `UPDATE connections SET ${stamp ? "last_checked_at=$4, " : ""}${nextMark("$4")},
            last_error_code=CASE WHEN last_error_code='provider_permission_denied' THEN last_error_code ELSE $3 END
          WHERE tenant_id=$1 AND id=$2 AND status IN ('active','reauthorize')`, [row.tenant_id, row.id, code, now()]);
       report({ kind: "health_failed", tenantId: row.tenant_id, connectionId: row.id, code });
@@ -690,19 +690,19 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
     }
     if (!isAccountActive(account, row.composio_account_id, row.tenant_id, row.toolkit, authConfigId)) {
       const moved = await updConn(row.tenant_id, row.id,
-        "status='reauthorize', reauthorize_reason='provider_status', last_checked_at=$3, updated_at=$3", [now()], " AND status='active'");
+        `status='reauthorize', reauthorize_reason='provider_status', last_checked_at=$3, ${nextMark("$3")}`, [now()], " AND status='active'");
       if (moved) report({ kind: "reauthorize", tenantId: row.tenant_id, connectionId: row.id, reason: "provider_status" });
-      else await updConn(row.tenant_id, row.id, "last_checked_at=$3, updated_at=$3", [now()], " AND status='reauthorize'");
+      else await updConn(row.tenant_id, row.id, `last_checked_at=$3, ${nextMark("$3")}`, [now()], " AND status='reauthorize'");
       return;
     }
     const restored = await db.qOne(
-      `UPDATE connections SET status='active', reauthorize_reason=NULL, last_error_code=NULL, last_checked_at=$3, updated_at=$3
+      `UPDATE connections SET status='active', reauthorize_reason=NULL, last_error_code=NULL, last_checked_at=$3, ${nextMark("$3")}
        WHERE tenant_id=$1 AND id=$2 AND status='reauthorize' AND reauthorize_reason='provider_status'
          AND NOT EXISTS (SELECT 1 FROM connections o WHERE o.tenant_id=$1 AND o.toolkit=$4 AND o.id<>$2
            AND o.status IN ('active','reauthorize','disconnecting'))`, [row.tenant_id, row.id, now(), row.toolkit]);
     if (restored) { report({ kind: "restored", tenantId: row.tenant_id, connectionId: row.id }); return; }
     await db.q(
-      `UPDATE connections SET last_checked_at=$3, updated_at=$3,
+      `UPDATE connections SET last_checked_at=$3, ${nextMark("$3")},
          last_error_code=CASE WHEN status='active' AND last_error_code=ANY($4::text[]) THEN NULL ELSE last_error_code END
        WHERE tenant_id=$1 AND id=$2 AND status IN ('active','reauthorize')`, [row.tenant_id, row.id, now(), TRANSIENT_CODES]);
   }
@@ -723,14 +723,14 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
         result.checked += 1;
         if (typeof found === "object") { await markReauthorize(row.tenant_id, row.id, "auth_error", found.refused); return; }
         if (found === "ok") {
-          await updConn(row.tenant_id, row.id, `last_checked_at=$3, updated_at=$3,
+          await updConn(row.tenant_id, row.id, `last_checked_at=$3, ${nextMark("$3")},
             last_error_code=CASE WHEN last_error_code=ANY($4::text[]) THEN NULL ELSE last_error_code END`, [now(), TRANSIENT_CODES], " AND status='active'");
           return;
         }
         const code = found === "rate_limited" ? "provider_rate_limited" : found === "unavailable" ? "provider_unavailable"
           : found === "forbidden" ? "provider_permission_denied" : found;
         const stamp = found === "forbidden" || found === "not_configured" ? "last_checked_at=$4, " : "";
-        await updConn(row.tenant_id, row.id, `${stamp}updated_at=$4,
+        await updConn(row.tenant_id, row.id, `${stamp}${nextMark("$4")},
           last_error_code=CASE WHEN last_error_code='provider_permission_denied' THEN last_error_code ELSE $3 END`, [code, now()], " AND status='active'");
         report({ kind: "health_failed", ...ids, code });
       });

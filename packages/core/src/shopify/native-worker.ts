@@ -12,7 +12,7 @@ import {
 } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
 import { setShopifyBilling } from "../billing/shopify-plans.js";
-import { asObj, pgErrCode, qAll, qFirst, qHit, safeReport, tryJson } from "../common.js";
+import { asObj, nextMark, pgErrCode, qAll, qFirst, qHit, safeReport, tryJson } from "../common.js";
 import { shopifyListWindow } from "../connections/catalog.js";
 import { DAY, HOUR, MINUTE, SECOND, SHOP_GID_RE, createWorkerStore, hasLiveToolkit } from "../connections/shared.js";
 import type { ShopifyClient, ShopifyFailure, ShopifyTokens } from "./client.js";
@@ -186,7 +186,7 @@ export function createShopifyNativeWorker(deps: ShopifyNativeDeps) {
       ? unseal(r, "access") : null;
   const markConnReauth = (tx: Transaction, where: string, params: readonly unknown[]) => tx.query(
     `UPDATE connections SET status='reauthorize', reauthorize_reason='auth_error',`
-    + ` last_checked_at=$${params.length + 1}, updated_at=$${params.length + 1} WHERE ${where}`, [...params, now()]);
+    + ` last_checked_at=$${params.length + 1}, ${nextMark(`$${params.length + 1}`)} WHERE ${where}`, [...params, now()]);
 
   async function markNeedsReauth(row: InstallRow): Promise<boolean> {
     const moved = await service(async (tx) => {
@@ -285,7 +285,7 @@ export function createShopifyNativeWorker(deps: ShopifyNativeDeps) {
             + ` ${tail} RETURNING ${INSTALL_COLS}`, observed === null ? vals : [...vals, observed]);
           if (ins) {
             await tx.query(
-              `UPDATE connections SET status='active', reauthorize_reason=NULL, last_error_code=NULL, last_checked_at=$2, updated_at=$2
+              `UPDATE connections SET status='active', reauthorize_reason=NULL, last_error_code=NULL, last_checked_at=$2, ${nextMark("$2")}
                WHERE tier='native' AND external_account_id=$1 AND status='reauthorize' AND reauthorize_reason='auth_error'`,
               [ins.shop_id, now()]);
           }
@@ -615,7 +615,7 @@ export function createShopifyNativeWorker(deps: ShopifyNativeDeps) {
         ? { kind: "error", code: "connection_needs_reconnect" } : { kind: "error", code: "provider_unavailable" };
     }
     if (reason === "forbidden") {
-      await db.q("UPDATE connections SET last_error_code='provider_permission_denied', updated_at=$3"
+      await db.q(`UPDATE connections SET last_error_code='provider_permission_denied', ${nextMark("$3")}`
         + " WHERE tenant_id=$1 AND id=$2 AND status='active'", [row.tenant_id, row.id, now()]);
       return { kind: "error", code: "provider_permission_denied" };
     }
@@ -718,7 +718,7 @@ export function createShopifyNativeWorker(deps: ShopifyNativeDeps) {
         const scope = { connections: await boundConnections(tx, bodyGid!), customer };
         if (!erase) return heldOrderReplies(tx, scope);
         // A lookup that Shopify answered before this event must not be drafted after it (C-33).
-        await tx.query(`UPDATE connections SET updated_at=greatest($2, updated_at + interval '1 microsecond')
+        await tx.query(`UPDATE connections SET ${nextMark("$2")}
           WHERE tier='native' AND external_account_id=$1 AND status='active'`, [bodyGid, now()]);
         return eraseOrderReplies(tx, scope, now());
       });

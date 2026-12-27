@@ -14,6 +14,8 @@ export const qFirst = async <T extends object>(tx: Transaction, sql: string, p: 
 export const readLocked = async <T>(read: () => Promise<T | undefined>): Promise<T | undefined> => (await read()) ?? read();
 export const qHit = async (tx: Transaction, sql: string, p: readonly unknown[] = []): Promise<boolean> =>
   ((await tx.query(sql, [...p])).rowCount ?? 0) > 0;
+/** `updated_at` as a connection's mark: it only moves forward, so two changes never leave the same one (connections.md C-33). */
+export const nextMark = (param: string): string => `updated_at=greatest(${param}, updated_at + interval '1 microsecond')`;
 export const pgErrCode = (e: unknown): string | undefined =>
   typeof e === "object" && e !== null && "code" in e ? String((e as { code: unknown }).code) : undefined;
 export const pgErrConstraint = (e: unknown): string | undefined => {

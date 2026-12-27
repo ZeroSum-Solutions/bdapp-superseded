@@ -1,7 +1,7 @@
 // Connections C-34: finds and erases the order data that drafted order replies left in the hub. Runs as the service role.
 import { MESSAGE_SEND_REQUESTED, ORDER_REPLY_DRAFT_ACTION, contactEmailInputSchema } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
-import { asObj, qAll } from "../common.js";
+import { asObj, nextMark, qAll } from "../common.js";
 import { ORDER_REPLY_SUMMARY } from "../connections/order-replies.js";
 import { serviceActor } from "../edge/dispatch-util.js";
 import { SEND_REPLY_ACTION } from "../inbox/replies.js";
@@ -119,14 +119,16 @@ export async function eraseOrderReplies(tx: Transaction, scope: OrderScope, now:
 
 /**
  * C-34: Etsy sends no privacy event, so an operator erases one buyer. The mark moves first, as in `customers/redact`: an answer that
- * is on its way is then not drafted. Answers how many replies were erased.
+ * is on its way is then not drafted. Answers how many replies were erased,
+ * and how many shops were marked.
  */
-export async function eraseEtsyBuyer(tx: Transaction, tenantId: string, customer: OrderCustomer, now: Date): Promise<number> {
+export async function eraseEtsyBuyer(tx: Transaction, tenantId: string, customer: OrderCustomer, now: Date): Promise<{ replies: number; shops: number }> {
   const connections = await qAll<{ tenant_id: string; id: string }>(tx,
     "SELECT tenant_id, id FROM connections WHERE tenant_id=$1 AND tier='oauth' AND toolkit='etsy' ORDER BY id FOR UPDATE", [tenantId]);
-  await tx.query(`UPDATE connections SET updated_at=greatest($2, updated_at + interval '1 microsecond')
+  const marked = await tx.query(`UPDATE connections SET ${nextMark("$2")}
     WHERE tenant_id=$1 AND tier='oauth' AND toolkit='etsy' AND status='active'`, [tenantId, now]);
-  return (await eraseOrderReplies(tx, { connections, customer, note: BUYER_ASKED }, now)).reduce((n, h) => n + h.replies.length, 0);
+  const erased = await eraseOrderReplies(tx, { connections, customer, note: BUYER_ASKED }, now);
+  return { replies: erased.reduce((n, h) => n + h.replies.length, 0), shops: marked.rowCount ?? 0 };
 }
 
 const ORDER_ID = /^(?:gid:\/\/shopify\/Order\/)?([0-9]{1,20})$/;

@@ -132,11 +132,12 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
     if (status !== 200) report({ kind: "oauth_call_failed", toolkit, step, status: res.status ?? 0 });
     return { status, data: res.ok && res.json.ok ? res.json.value : undefined, retryAfterSeconds: res.ok ? retryAfter(res.headers) : undefined };
   }
-  async function get(p: OauthProvider, client: OauthClient, access: string, read: OauthRead, signal?: AbortSignal): Promise<unknown> {
+  async function get(p: OauthProvider, client: OauthClient, access: string, read: OauthRead, signal?: AbortSignal, absentOk = false): Promise<unknown> {
     const res = await fetchBounded(doFetch, readUrl(p, read), { method: "GET", headers: { accept: "application/json", ...p.headers({ client, access }) } },
       { timeoutMs: CALL_TIMEOUT_MS, ...(signal ? { signal } : {}), maxBytes: READ_BYTES, maxErrorBytes: TOKEN_BYTES });
     if (res.ok && res.status === 200 && res.json.ok) return res.json.value;
-    report({ kind: "oauth_call_failed", toolkit: p.toolkit, step: "read", status: res.status ?? 0 });
+    // C-43: a line for an unknown order would tell it from another buyer's order in the log.
+    if (!(absentOk && res.status === 404)) report({ kind: "oauth_call_failed", toolkit: p.toolkit, step: "read", status: res.status ?? 0 });
     if (!res.ok || res.status === 200) throw new CallFailed("unavailable");
     const code = failCode(res.status);
     throw new CallFailed(code, code === "rate_limited" ? retryAfter(res.headers) : undefined);
@@ -401,7 +402,7 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
 
   /** Runs reads with a live token. A first 401 on a token that can be renewed gets one refresh and one more try. */
   async function withAccess<T>(
-    r: Ref, s: { provider: OauthProvider; client: OauthClient }, work: (get: (read: OauthRead) => Promise<unknown>, token: string) => Promise<T>,
+    r: Ref, s: { provider: OauthProvider; client: OauthClient }, work: (get: (read: OauthRead, absentOk?: boolean) => Promise<unknown>, token: string) => Promise<T>,
     pass?: PassContext, signal?: AbortSignal,
   ): Promise<{ kind: "ok"; value: T } | { kind: "refused"; generation: string }
     | { kind: "failed"; code: Exclude<FailCode, "auth">; retryAfterSeconds?: number }> {
@@ -414,7 +415,7 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
           : { kind: "failed", code: "rate_limited", retryAfterSeconds: a.retryAfterSeconds };
       }
       try {
-        return { kind: "ok", value: await work((read) => { count(pass); return get(s.provider, s.client, a.token, read, signal); }, a.token) };
+        return { kind: "ok", value: await work((read, absentOk) => { count(pass); return get(s.provider, s.client, a.token, read, signal, absentOk); }, a.token) };
       } catch (e) {
         if (!(e instanceof CallFailed)) throw e;
         if (e.code === "auth") {
@@ -451,7 +452,7 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
     if (!s) report({ kind: "oauth_not_configured", toolkit: row.toolkit });
     if (!s || !find) return { kind: "unavailable" };
     const out = await withAccess(row, s, async (call) => {
-      try { return find.read(await call(find.order(number, account)), number); } catch (e) {
+      try { return find.read(await call(find.order(number, account), true), number); } catch (e) {
         if (!(e instanceof CallFailed) || e.code !== "not_found") throw e;
         return find.isAccount(await call(find.account(account)), account) ? "none" as const : undefined;
       }

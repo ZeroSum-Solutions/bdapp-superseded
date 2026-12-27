@@ -153,7 +153,9 @@ Etsy sends no privacy event, so when a buyer asks a business to forget an order,
 drafted from that buyer's Etsy orders in one tenant, and withdraws the proposals to send them. Emails already
 sent stay sent. Name the buyer by `--email`, by `--order` (as often as needed), or both. The email finds
 replies by the address they were drafted for. The guards, the backup and the receipt are those of
-`db:hosted-plan-grant`. Output and receipts hold the tenant and how many replies, never the address or a number.
+`db:hosted-plan-grant`. Output and receipts hold the tenant, how many
+replies, and how many connected shops had their lookups on the way voided (`shops`), never the address or a number.
+`committed: "unknown"` means the write failed without a clear answer: see `repliesLeft`, and run it again.
 Your shell's history does hold them: delete that line afterwards.
 
 ```sh

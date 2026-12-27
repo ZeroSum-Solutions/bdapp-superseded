@@ -1219,7 +1219,8 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   - **Compare in the worker.** The buyer email never leaves the worker: it is not in an answer, a log, an error
     or a table.
   - **Check again after Shopify answers.** The connection is read again by tenant and ID; if it is no longer
-    `active` for the same store the answer is `not_connected` or `needs_reconnect`, not the order.
+    `active` for the same store the answer is `not_connected` or `needs_reconnect`, not the order. That holds for a
+    failed read too: a store that was just disconnected refuses its old key, and "try again" would be wrong.
   - **Answers.** `matched {connectionId, orderId, order}`, `not_matched` (no other field), `off`,
     `not_connected`, `needs_reconnect`, `permission_denied`, `rate_limited`, `busy`, `unavailable`. `order` is
     `{name, placedAt, cancelled, progress, shipments, truncated}` in our own words, never provider text:
@@ -1246,10 +1247,10 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
     same key returns the first draft and asks nobody; the same key for another order is refused. Two calls with the same key at the
     same moment may both ask and both be charged. At most one draft is written. A call that is refused on its way writes nothing, and
     the key then returns the draft of the other one.
-  - **When the store cannot be read** nothing is written. `off`, and an API without the native tier: 404. `not_connected`: 409
+  - **When the store cannot be read** nothing is written. `off`, and an API that offers no kind of store for this: 404. `not_connected`: 409
     `store_not_connected`. `needs_reconnect`: 409 `store_needs_reconnect`. `permission_denied`: 409 `order_access_denied`.
     `rate_limited`, or a full bucket: 429. `busy` or `unavailable`, or a worker that does not answer: 503.
-    With no store that could answer, it is 409 `store_not_connected` before a limit is charged.
+    With no store connected that could answer, it is 409 `store_not_connected` before a limit is charged.
   - In the transaction, for a matched order, it locks the connection and requires it to be `active` (409
     `store_not_connected`) and unchanged since the lookup began (409 `concurrent_update`, C-34). Then it locks the contact and checks that the address is still the one the worker compared
     (409 `concurrent_update`). Otherwise nothing is written. Then it writes the reply (`draft`) and its send proposal together
@@ -1447,7 +1448,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
     `off`, and nothing is read. It loads the connection by `tenant_id`, tier `oauth` and toolkit; none is `not_connected`, one in `reauthorize` is
     `needs_reconnect`, and Etsy is not called for either. After Etsy answers, the connection is read again as in C-32.
   - **The number.** Etsy's order number is taken to be the `receipt_id`: 1 to 20 digits, not starting with 0. Any other
-    number cannot be an Etsy order: `not_matched`, with no call.
+    number cannot be an Etsy order: `not_matched`, with no call. A shop that needs reconnecting says so first, whatever the number.
   - **The read.** One `GET` of that receipt under the connected shop, a path that C-40 already has. Etsy cannot be asked for less than the whole receipt. The worker takes
     from it only the fields named here and keeps none of the rest.
   - **`not_matched` needs a complete answer.** It is said when the receipt was read and its buyer email is another one, or when Etsy
@@ -1470,7 +1471,8 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
       failed, the first of this list is told: switched off, needs reconnecting, access denied, rate limited, unavailable, not connected.
     - Only when every store said `not_matched` is the customer told so.
     - The draft is bound to the connection that matched, and requires that it was there, and has not moved, since before the stores were asked.
-  - **Logs.** One `order_lookup` line as in C-32, with the toolkit.
+  - **Logs.** One `order_lookup` line as in C-32, with the toolkit. Etsy's 404 for the receipt gets no line of its own, so the log does not tell
+    an unknown number from another buyer's order. Every other failed call has its line.
   - Deploy order: the workers first, then the API. A worker from before this revision has no such route, which reads as a store that does not answer (503).
 
 ## Acceptance
@@ -1504,7 +1506,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   surprise fails closed.
 - Two documentation conflicts are open, each held in one constant or function: Etsy names two hosts for its token
   call, and Faire shows both snake case and camel case for its token request and does not say how several scopes are written.
-- Etsy hides `buyer_email` unless it grants the app access, case by case. No tool shows it. Until then every Etsy order reply is refused (`order_access_denied`).
+- Etsy hides `buyer_email` unless it grants the app access, case by case. No tool shows it. Until then a reply about any order that exists is refused (`order_access_denied`).
 - A Shippo shipment shows no carrier name (its label record has none), so tracking asks for the carrier.
 - Klaviyo names come from the provider's screen, so two accounts of one organization look alike before confirming.
 - Faire gives no order total, and lists orders oldest first: by default the last 30 days, one page of up to 50, with

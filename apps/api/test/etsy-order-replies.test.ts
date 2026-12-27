@@ -36,7 +36,7 @@ const build = (orderReplies: boolean, apiSecret = INTERNAL): App => {
   const h = getH(), time = makeClock(Date.parse(NOW));
   const oauth = createOauthWorker({
     service: (work) => asService(h.database.servicePool, work), newId: randomUUID, clock: time, sleep: async () => undefined, fetch: fake.fetch,
-    config: { clients: OAUTH_CLIENTS, sealKeys: KEYS, callbackUrl: CALLBACK_URL },
+    report: (e) => { reports.push(e); }, config: { clients: OAUTH_CLIENTS, sealKeys: KEYS, callbackUrl: CALLBACK_URL },
   });
   const worker = connectionsInternalRoutes({
     worker: makeWorker(h.database, new FakeComposio(), time, {}, reports, NATIVE_TIER_STUB, oauth, orderReplies), native: null,
@@ -90,6 +90,7 @@ describe("Etsy order replies over HTTP (C-43)", () => {
       texts.push(await bodyOf(res.body.result.replyId));
     }
     expect(texts[0]).toBe(texts[1]);
+    expect(reports).toEqual(Array(2).fill(expect.objectContaining({ kind: "order_lookup", code: "answered" })));
   });
 
   it("asks nobody and writes nothing when the worker is off or does not know the sender, and says why Etsy refused", async () => {
@@ -131,10 +132,10 @@ describe("db:hosted-order-erase (C-34)", () => {
   beforeAll(async () => { dir = await mkdtemp(join(tmpdir(), "zs-order-erase-")); });
   afterAll(async () => { await rm(dir, { recursive: true, force: true }); });
   const receiptOf = async (name: string) => { const text = await readFile(join(dir, name), "utf8"); return { text, json: JSON.parse(text) as unknown }; };
-  const run = (tenantId: string, who: string[], receipt?: string, backupFails = false) => {
+  const run = (tenantId: string, who: string[], receipt?: string, backupFails = false, service = getH().database.servicePool) => {
     const logs: string[] = [], mode = receipt ? ["--apply", "--backup", bak, "--receipt", join(dir, receipt)] : [dry];
     const done = runHostedOrderErase(parseHostedOrderEraseArgs(["--tenant", tenantId, ...who, ...mode], ENV), {
-      service: getH().database.servicePool, clock, log: (l) => logs.push(l), logError: (l) => logs.push(l),
+      service, clock, log: (l) => logs.push(l), logError: (l) => logs.push(l),
       checkBackup: async () => {
         if (backupFails) throw new Error("Refusing to apply: the backup is of another project");
         return { sha256: "0".repeat(64), manifest: { projectRef: FAKE_REF } } as never;
@@ -151,11 +152,13 @@ describe("db:hosted-order-erase (C-34)", () => {
       [[...T, dry], /--email <address>, --order/], [[...T, "--email", "", dry], /not an email/], [[...T, "--email", "ada-at-home", dry], /not an email/],
       [[...T, "--order", "", dry], /not an Etsy order number/], [[...T, "--order", "A-77", dry], /not an Etsy order number/],
       [[...T, "--order", "4001", "--order", "0", dry], /not an Etsy order number/],
+      [[...T, "4002", dry], /an argument is unknown/], [[...T, "--mail", BUYER.email, dry], /an argument is unknown/], [[...T, "--mail=ada@example.com", dry], /an argument is unknown/],
+      [[...T, dry, "--order"], /an argument is unknown/],
       [[...T, "--order", "4001"], /exactly one of --dry-run or --apply/], [[...T, "--order", "4001", "--apply", "--receipt", "r"], /--backup <file>/],
     ] as const) {
       let said = "";
       try { parseHostedOrderEraseArgs(argv, ENV); } catch (e) { said = (e as Error).message; }
-      expect(said).toMatch(re); expect(said).not.toMatch(/ada-at-home|A-77|ada@/);
+      expect(said).toMatch(re); expect(said).not.toMatch(/ada-at-home|A-77|ada@|4002/);
     }
     checkBadEnv((e) => parseHostedOrderEraseArgs([...T, "--order", "1", dry], e), ENV, [
       [{ SERVICE_DATABASE_URL: "postgres://postgres@127.0.0.1:55432/zs_dev" }, /Supabase pooler host/], [{ ZS_TARGET_REF: "" }, /ZS_TARGET_REF/]]);
@@ -179,8 +182,45 @@ describe("db:hosted-order-erase (C-34)", () => {
     expect(receipt.json).toMatchObject({ result: "committed", committed: true, tenantId, applied: { replies: planned }, repliesLeft: 0 });
     for (const said of [receipt.text, ...tried.logs, ...bad.logs, ...real.logs]) expect(said).not.toMatch(/ada@|"#?4001"|9400100|fake-password/);
 
-    expect(await run(tenantId, who, "again.json").done).toMatchObject({ replies: 0 });
-    expect((await receiptOf("again.json")).json).toMatchObject({ result: "unchanged", committed: false });
+    expect(await run(tenantId, who, "again.json").done).toMatchObject({ replies: 0, shops: 1 });
+    // No reply was left, but the shop's mark moved, and that is a change.
+    expect((await receiptOf("again.json")).json).toMatchObject({ result: "committed", committed: true, repliesLeft: 0 });
+  });
+
+  it("does not claim to know what a failed write did, and says what is left", async () => {
+    const tenantId = getH().a.tenantId, { replyId } = await draft(), who = ["--email", BUYER.email], pool = getH().database.servicePool;
+    /** The nth transaction loses its answer: before the commit, or just after it. */
+    const failing = (nth: number, commits: boolean | "down") => {
+      let seen = 0;
+      return new Proxy(pool, { get: (t, k) => k !== "connect" ? Reflect.get(t, k) as unknown : async () => {
+        const c = await t.connect(); if ((seen += 1) !== nth) return c;
+        if (commits === "down") { c.release(); throw new Error("connect ECONNREFUSED"); }
+        return new Proxy(c, { get: (x, f) => {
+          const v = Reflect.get(x, f) as unknown;
+          if (f !== "query") return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(x) : v;
+          return async (...a: unknown[]) => {
+            const sql = typeof a[0] === "string" ? a[0] : (a[0] as { text: string }).text;
+            if (!/^commit/i.test(sql)) return (x.query as (...b: unknown[]) => unknown)(...a);
+            await x.query(commits ? "COMMIT" : "ROLLBACK");
+            throw new Error("Connection terminated unexpectedly");
+          };
+        } });
+      } });
+    };
+    const lost = async (name: string, commits: boolean) => {
+      await expect(run(tenantId, who, name, false, failing(2, commits)).done).rejects.toThrow();
+      return (await receiptOf(name)).json;
+    };
+    expect(await lost("before.json", false)).toMatchObject({ result: "failed", failedPhase: "apply", committed: "unknown", repliesLeft: 1 });
+    expect(await bodyOf(replyId)).toContain(TRACK);
+    expect(await lost("after.json", true)).toMatchObject({ result: "failed", failedPhase: "apply", committed: "unknown", repliesLeft: 0 });
+    expect(await bodyOf(replyId)).not.toContain(TRACK);
+    // The check afterwards cannot read: what was written stays written.
+    const again = await draft();
+    await expect(run(tenantId, who, "verify.json", false, failing(3, "down")).done).rejects.toThrow();
+    expect((await receiptOf("verify.json")).json).toMatchObject(
+      { result: "failed", failedPhase: "verify", committed: true, repliesLeft: expect.stringContaining("unreadable: ") as string });
+    expect(await bodyOf(again.replyId)).not.toContain(TRACK);
   });
 
   it("touches one tenant only, and refuses one that does not exist", async () => {

@@ -16,7 +16,7 @@ const RECEIPT = "/v3/application/shops/77/receipts/4001", SHOP = "/v3/applicatio
 const KEYS = parseSealKeys({ current: randomBytes(32).toString("base64"), currentId: "k1" });
 interface Who { tenantId: string; userId: string; memberId: string }
 let env: TestEnv, fake: FakeOauth, reports: ConnectionsWorkerReport[], worker: ReturnType<typeof makeWorker>, seq = 0;
-let shopify: OrderLookupAnswer, charged: number, asked: string[];
+let shopify: OrderLookupAnswer, charged: number, asked: string[], shopifyGate: (() => Promise<void>) | null = null;
 
 const build = (orderReplies: boolean | undefined = true) => {
   const { clock } = env, report = (e: ConnectionsWorkerReport) => { reports.push(e); };
@@ -27,7 +27,7 @@ const build = (orderReplies: boolean | undefined = true) => {
 const connections = (o: { shop?: boolean; etsy?: boolean } = {}): NonNullable<EdgeDependencies["connections"]> => ({
   orderReplies: true, connector: createLocalConnectorPort(worker), stateSecrets: { current: STATE },
   limiter: { take: async () => { charged += 1; return { ok: true }; } }, oauthToolkits: o.etsy === false ? [] : ["etsy"],
-  ...(o.shop ? { shopify: { orderLookup: async () => { asked.push("shopify"); return shopify; } } as unknown as ShopifyPort } : {}),
+  ...(o.shop ? { shopify: { orderLookup: async () => { asked.push("shopify"); await shopifyGate?.(); return shopify; } } as unknown as ShopifyPort } : {}),
 });
 const s = (w: Who, o = {}) => env.session(w.tenantId, w.userId, { connections: connections(o) });
 const business = async (): Promise<Who> => {
@@ -74,7 +74,7 @@ const everywhere = async (tenantId: string) => {
 beforeAll(async () => { env = await createTestEnv("2026-12-01T09:00:00.000Z"); }, 120_000);
 afterAll(async () => { await env?.close(); });
 beforeEach(() => {
-  env.setNow("2026-12-01T09:00:00.000Z"); fake = new FakeOauth(); reports = []; worker = build(); shopify = { outcome: "not_matched" }; charged = 0; asked = [];
+  env.setNow("2026-12-01T09:00:00.000Z"); fake = new FakeOauth(); reports = []; worker = build(); shopify = { outcome: "not_matched" }; charged = 0; asked = []; shopifyGate = null;
 });
 
 describe("who an Etsy order is told to (C-31, C-43)", () => {
@@ -99,7 +99,8 @@ describe("who an Etsy order is told to (C-31, C-43)", () => {
     const all = `${await everywhere(w.tenantId)}${JSON.stringify(reports)}`;
     for (const secret of [BUYER.email, BUYER.name, BUYER.street, BUYER.message, "9400100", "Enamel mug"]) expect(all).not.toContain(secret);
     // The log cannot tell the two apart either.
-    expect(reports.filter((r) => r.kind === "order_lookup")).toMatchObject(Array(2).fill({ code: "answered", toolkit: "etsy" }));
+    expect(reports).toMatchObject(Array(2).fill({ kind: "order_lookup", code: "answered", toolkit: "etsy" }));
+    expect(reports[1]).toEqual({ ...reports[0], ms: (reports[1] as { ms: number }).ms });
   });
 
   it("does not call a hidden address a mismatch, and never guesses from an answer it cannot use", async () => {
@@ -119,8 +120,10 @@ describe("who an Etsy order is told to (C-31, C-43)", () => {
     expect(await ask(w, "4002")).toEqual({ outcome: "not_matched" });
     fake.reads[SHOP] = { shop_id: 78 };
     expect(await ask(w, "4002")).toEqual({ outcome: "unavailable" });
-    delete fake.reads[SHOP];
+    delete fake.reads[SHOP]; reports.length = 0;
     expect(await ask(w, "4002")).toEqual({ outcome: "unavailable" });
+    // Only the shop's own 404 is a failed call.
+    expect(reports.filter((r) => r.kind === "oauth_call_failed")).toMatchObject([{ status: 404, step: "read" }]);
   });
 
   it("reads nothing for a number that Etsy cannot have, when switched off, or for another business", async () => {
@@ -146,7 +149,7 @@ describe("who an Etsy order is told to (C-31, C-43)", () => {
     expect(await ask(w)).toEqual({ outcome: "needs_reconnect" });
     expect(await rowOf(id)).toEqual({ status: "reauthorize", reauthorize_reason: "auth_error" });
     const before = fake.calls.length;
-    expect([await ask(w), fake.calls.length]).toEqual([{ outcome: "needs_reconnect" }, before]);
+    for (const n of ["4001", "A-77"]) expect([await ask(w, n), fake.calls.length]).toEqual([{ outcome: "needs_reconnect" }, before]);
   });
 
   it("still drafts when the lookup had to renew the tokens", async () => {
@@ -194,7 +197,18 @@ describe("the order in our words (C-43)", () => {
 
 describe("more than one store (C-43)", () => {
   const order: OrderStatus = { name: "#4001", placedAt: "2026-11-20T03:00:00.000Z", cancelled: false, progress: "shipped", shipments: [], truncated: false };
-  it("asks both side by side for one charge; one match wins over the other store's failure", async () => {
+  it("asks both at the same moment", async () => {
+    const w = await business(); await connect(w); await shopifyRow(w);
+    const contactId = await customer(w);
+    // Each store answers only once the other was asked too; one after the other would never end.
+    let etsyAsked!: () => void, shopifyAsked!: () => void;
+    const etsy = new Promise<void>((r) => { etsyAsked = r; }), shop = new Promise<void>((r) => { shopifyAsked = r; });
+    fake.gate = async (step) => { if (step === "read") { etsyAsked(); await shop; } };
+    shopifyGate = async () => { shopifyAsked(); await etsy; };
+    expect((await draft(w, contactId, "4001", { shop: true })).result.matched).toBe(true);
+  }, 10_000);
+
+  it("asks both for one charge; one match wins over the other store's failure", async () => {
     const w = await business(), id = await connect(w), contactId = await customer(w); await shopifyRow(w);
     for (const outcome of ["not_matched", "unavailable", "needs_reconnect"] as const) {
       [shopify, charged, asked] = [{ outcome }, 0, []];
@@ -257,18 +271,28 @@ describe("erasing Etsy order replies (C-34)", () => {
   });
 
   it("erases one buyer by address or number, in one tenant, and a lookup in flight then drafts nothing", async () => {
-    const w = await business(), other = await business(); await connect(w); await connect(other);
+    const w = await business(), other = await business(), id = await connect(w); await connect(other);
     const contactId = await customer(w), erase = (t: string, c: { orderIds: string[]; email: string | null }) =>
       env.service((tx) => eraseEtsyBuyer(tx, t, c, env.clock.now()));
     const one = (await draft(w, contactId)).result, theirs = (await draft(other, await customer(other))).result;
-    expect(await erase(w.tenantId, { orderIds: ["9"], email: "someone@example.com" })).toBe(0);
-    expect(await erase(w.tenantId, { orderIds: [], email: BUYER.email })).toBe(1);
+    expect(await erase(w.tenantId, { orderIds: ["9"], email: "someone@example.com" })).toEqual({ replies: 0, shops: 1 });
+    expect(await erase(w.tenantId, { orderIds: [], email: BUYER.email })).toEqual({ replies: 1, shops: 1 });
     expect(await proposal(one.replyId)).toEqual({ status: "revoked", revoke_note: "The buyer asked us to erase this order" });
     const two = (await draft(w, contactId)).result;
-    expect(await erase(w.tenantId, { orderIds: ["4001"], email: null })).toBe(1);
+    expect(await erase(w.tenantId, { orderIds: ["4001"], email: null })).toEqual({ replies: 1, shops: 1 });
     expect(await bodyOf(two.replyId)).not.toContain("9400100");
     expect(await bodyOf(theirs.replyId)).toContain("9400100");
-    fake.gate = async (step) => { if (step === "read") await erase(w.tenantId, { orderIds: [], email: BUYER.email }); };
-    await expectErr(draft(w, contactId), "Conflict", { reason: "concurrent_update" });
+    // Whatever else writes to the connection afterwards, in the same instant, must not set the mark back.
+    for (const after of [async () => undefined, async () => {
+      fake.override({ step: "read", status: 403, times: 1 });
+      await worker.run({ tenantId: w.tenantId, connectionId: id, tool: "etsy_list_orders", arguments: {} });
+    }]) {
+      let once = true;
+      // The mark stands at exactly this instant when the lookup begins, so a plain write of the clock would bring it back.
+      env.advance(1000); await erase(w.tenantId, { orderIds: [], email: BUYER.email });
+      fake.gate = async (step) => { if (step === "read" && once) { once = false; await erase(w.tenantId, { orderIds: [], email: BUYER.email }); await after(); } };
+      await expectErr(draft(w, contactId), "Conflict", { reason: "concurrent_update" });
+      expect(once).toBe(false);
+    }
   });
 });
