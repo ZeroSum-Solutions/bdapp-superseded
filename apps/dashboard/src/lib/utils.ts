@@ -1,6 +1,8 @@
 import { clsx, type ClassValue } from "clsx";
+import { relativeTime as relativeTimeAt } from "@zs/client";
 import { twMerge } from "tailwind-merge";
-import { zonedDateKey } from "./time";
+
+export { formatPhone, initials } from "@zs/client";
 
 export const cn = (...inputs: ClassValue[]) => twMerge(clsx(inputs));
 export const formatMoney = (amount: number, currency = "USD", fractionDigits = 0) =>
@@ -10,24 +12,8 @@ export const formatMoney = (amount: number, currency = "USD", fractionDigits = 0
 export const formatNumber = (value: number) => new Intl.NumberFormat("en-US").format(value);
 export const weekChange = (thisWeek: number, lastWeek: number) =>
   lastWeek === 0 ? null : Math.round(((thisWeek - lastWeek) / lastWeek) * 100);
-export function relativeTime(iso: string, now = Date.now(), zone = Intl.DateTimeFormat().resolvedOptions().timeZone): string {
-  const minutes = Math.round((now - Date.parse(iso)) / 60000);
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  const [today, day] = [zonedDateKey(now, zone), zonedDateKey(iso, zone)];
-  if (day === today) return `${Math.round(minutes / 60)} h ago`;
-  const days = Math.round((Date.parse(today) - Date.parse(day)) / 86_400_000);
-  return days <= 1 ? "Yesterday" : `${days} days ago`;
-}
-export function initials(name: string | null | undefined): string {
-  if (!name) return "?";
-  const parts = name.trim().split(/\s+/);
-  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts.at(-1)?.[0] ?? "" : "")).toUpperCase();
-}
-export function formatPhone(phone: string | null): string | null {
-  const m = phone ? /^\+1(\d{3})(\d{3})(\d{4})$/.exec(phone) : null;
-  return m ? `+1 ${m[1]} ${m[2]} ${m[3]}` : phone;
-}
+export const relativeTime = (iso: string, now = Date.now(), zone = Intl.DateTimeFormat().resolvedOptions().timeZone): string =>
+  relativeTimeAt(iso, now, zone);
 /** Keeps focus ring unclipped inside horizontal scrollers. */
 export const revealOnFocus = (e: { currentTarget: HTMLElement }) => e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
 export function currencyDigits(currency: string): number {

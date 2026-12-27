@@ -1,0 +1,76 @@
+import { ApiError, defaultMessage } from "@zs/client";
+import type { AppSession } from "@zs/contracts";
+import { AuthError, type AuthClient } from "./auth-client";
+
+/** Where the phone keeps its refresh token (OA-8). The access token is never written: a start of the app asks for a new one. */
+export interface SecretStore { read(): Promise<string | null>; write(value: string): Promise<void>; clear(): Promise<void> }
+export type SessionStatus = "loading" | "unreadable" | "signed_out" | "signed_in";
+/** `ended`: the session stopped without the owner asking, so the sign-in screen says why. */
+export interface SessionState { status: SessionStatus; ended: boolean }
+export interface Session {
+  state(): SessionState;
+  subscribe(listener: () => void): () => void;
+  restore(): Promise<void>;
+  verify(email: string, code: string): Promise<void>;
+  /** A token that still works by the phone's own clock. `not`: one that the API just refused. */
+  accessToken(not?: string): Promise<string>;
+  signOut(): Promise<void>;
+}
+interface Held { refreshToken: string; access: { token: string; usableUntil: number } | null }
+/** A new token is fetched this long before the old one ends, so one never ends on the way to the API. */
+const EARLY_MS = 60_000;
+
+export function createSession({ auth, store, now }: { auth: AuthClient; store: SecretStore; now: () => number }): Session {
+  let state: SessionState = { status: "loading", ended: false }, held: Held | null = null;
+  let refreshing: Promise<string> | null = null, leaving: Promise<void> | null = null;
+  const listeners = new Set<() => void>();
+  const set = (status: SessionStatus, ended = false) => { state = { status, ended }; for (const l of [...listeners]) l(); };
+
+  /** The token in memory works even when the store refuses it. Supabase takes the one before it at the next start. */
+  async function hold(s: AppSession) {
+    held = { refreshToken: s.refreshToken, access: { token: s.accessToken, usableUntil: now() + s.expiresInSeconds * 1000 - EARLY_MS } };
+    await store.write(s.refreshToken).catch(() => undefined);
+  }
+  async function forget(ended: boolean) {
+    held = null;
+    await store.clear().catch(() => undefined); // The token in it no longer works.
+    set("signed_out", ended);
+  }
+  async function refresh(): Promise<string> {
+    if (!held) throw new ApiError("unauthorized", defaultMessage("unauthorized"));
+    try {
+      const next = await auth.refresh(held.refreshToken);
+      await hold(next);
+      return next.accessToken;
+    } catch (error) {
+      if (!(error instanceof AuthError)) throw error;
+      if (error.reason === "signed_out") { await forget(true); throw new ApiError("unauthorized", defaultMessage("unauthorized"), 401); }
+      const kind = error.reason === "offline" ? "network" : error.reason === "rate_limited" ? "rate_limited" : "server";
+      throw new ApiError(kind, defaultMessage(kind));
+    }
+  }
+
+  return {
+    state: () => state,
+    subscribe(listener) { listeners.add(listener); return () => void listeners.delete(listener); },
+    async restore() {
+      try {
+        const refreshToken = await store.read();
+        if (refreshToken) held = { refreshToken, access: null };
+        set(refreshToken ? "signed_in" : "signed_out");
+      } catch { set("unreadable"); } // A locked phone, for one: it says nothing about the session.
+    },
+    async verify(email, code) { await hold(await auth.verify(email, code)); set("signed_in"); },
+    async accessToken(not) {
+      if (leaving) await leaving.catch(() => undefined);
+      const access = held?.access;
+      if (access && access.token !== not && now() < access.usableUntil) return access.token;
+      return refreshing ??= refresh().finally(() => { refreshing = null; });
+    },
+    signOut: () => leaving ??= (async () => {
+      await refreshing?.catch(() => undefined); // It may be replacing the token that names the session.
+      if (held) await auth.signOut(held.refreshToken);
+      await forget(false);
+    })().finally(() => { leaving = null; }),
+  };
+}
