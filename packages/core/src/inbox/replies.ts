@@ -6,7 +6,7 @@ import {
 } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
 import { requireReplyRunning } from "../agents/stop.js";
-import { pgErrCode, qFirst, readLocked } from "../common.js";
+import { pgErrCode, qAll, qFirst, readLocked } from "../common.js";
 import { actionHandler, createTarget, idInUse, ownedTarget, rowOwned } from "../crm/rows.js";
 import { channelDestination } from "../delivery/policy.js";
 import { orderReplyApprovalId } from "../edge/ids.js";
@@ -128,15 +128,18 @@ export interface SendApproval {
   readonly id: string; readonly status: "pending" | "approved"; readonly requestedBy: string;
   readonly decidedBy: string | null; readonly destination: string | null; // A-16 bound address.
 }
-export async function openSendApproval(tx: Transaction, t: string, replyId: string, now: Date): Promise<SendApproval | null> {
-  const r = await qFirst<{
+/** Every proposal that could still send this reply, the newest first: any member may ask, so there can be several. */
+export async function openSendApprovals(tx: Transaction, t: string, replyId: string, now: Date): Promise<SendApproval[]> {
+  const rows = await qAll<{
     id: string; status: "pending" | "approved"; requested_by: string; decided_by: string | null; destination: string | null;
   }>(tx, `SELECT id, status, requested_by, decided_by, payload->>'destination' AS destination FROM approvals
       WHERE tenant_id=$1 AND action_type=$2 AND target_type='inbox_reply' AND target_id=$3
-        AND status IN ('pending','approved') AND expires_at > $4 ORDER BY requested_at DESC, id DESC LIMIT 1`,
+        AND status IN ('pending','approved') AND expires_at > $4 ORDER BY requested_at DESC, id DESC`,
     [t, SEND_REPLY_ACTION, replyId, now]);
-  return r ? { id: r.id, status: r.status, requestedBy: r.requested_by, decidedBy: r.decided_by, destination: r.destination } : null;
+  return rows.map((r) => ({ id: r.id, status: r.status, requestedBy: r.requested_by, decidedBy: r.decided_by, destination: r.destination }));
 }
+export const openSendApproval = async (tx: Transaction, t: string, replyId: string, now: Date): Promise<SendApproval | null> =>
+  (await openSendApprovals(tx, t, replyId, now))[0] ?? null;
 /** I-6: delivery worker settle hook (service role); non-UUID IDs safely return false. */
 export async function settleReplyDelivery(
   tx: Transaction, tenantId: string, replyId: string, outcome: "sent" | "failed", at: Date,

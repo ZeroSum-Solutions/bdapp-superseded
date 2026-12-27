@@ -1,9 +1,10 @@
 // PL-8/PL-21/PL-25/PL-27 plan gate and advisory locks. Imports nothing from the action layer.
 import {
-  ALERT_DEVICE_REMOVE_ACTION, CANCEL_BOOKING_ACTION, companyDailyBudgetMicros, CONFIRMATION_SEND_ACTION, Conflict, EMAIL_ALLOWANCE_WINDOW_DAYS,
+  ALERT_DEVICE_REMOVE_ACTION, CANCEL_BOOKING_ACTION, COMPANION_AGREE_ACTION, COMPANION_REPORT_ACTION, COMPANION_REVOKE_ACTION,
+  companyDailyBudgetMicros, CONFIRMATION_SEND_ACTION, Conflict, EMAIL_ALLOWANCE_WINDOW_DAYS,
   ENTITLED_PLAN_STATUSES, EXPORT_START_ACTION, FREE_PLAN_LIMITS, FREE_SITE_PUBLISHES_PER_DAY, MESSAGE_SEND_REQUESTED, PLAN_CATALOG,
   PLAN_CHECKOUT_CREATE_ACTION, PLAN_SITE_PUBLISHES_PER_DAY, planModelCapMicros, REMINDER_QUEUE_ACTION, REVIEW_QUEUE_ACTION,
-  TESTER_CODE_REDEEM_ACTION,
+  TESTER_CODE_REDEEM_ACTION, UNDO_REPLY_ACTION,
   type HubPlan, type PlanLimits, type PlanStatus,
 } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
@@ -60,7 +61,7 @@ export const sitePublishLimit = (row: PlanStandingRow | null | undefined, now: D
   const s = planStanding(row, now);
   return s.plan ? PLAN_SITE_PUBLISHES_PER_DAY[s.plan] : s.source === "free" ? FREE_SITE_PUBLISHES_PER_DAY : null;
 };
-export const MODEL_AGENT_KINDS: ReadonlySet<string> = new Set(["inquiry_followup"]);
+export const MODEL_AGENT_KINDS: ReadonlySet<string> = new Set(["inquiry_followup", "companion"]);
 
 const readPlanRow = (tx: Transaction, tid: string) =>
   one<PlanStandingRow>(tx, `SELECT ${STANDING_COLUMNS} FROM tenant_plans WHERE tenant_id=$1`, [tid]);
@@ -102,11 +103,11 @@ export const READ_ONLY_ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
   "voice.call.record", "voice.voicemail.record", "transcription.job.complete", "transcription.job.fail", "catalog.intake.result",
   "catalog.intake.fail", "media.variant.stage", "media.variant.fail", "agent.kill", "agent.kind.kill", "browser.kill",
   "agent.run.finish", "agent.run.stall", "agent.kind.run.finish", "agent.cost.warn", "member.remove", "connection.disconnect",
-  "calendar.google.disconnect", "automation.token.revoke", "approval.reject", "approval.revoke", "inbox.reply.discard",
+  "calendar.google.disconnect", "automation.token.revoke", "approval.reject", "approval.revoke", "inbox.reply.discard", UNDO_REPLY_ACTION,
   "outreach.campaign.pause", "outreach.prospect.stop", "outreach.mailbox.disconnect", "booking.self_cancel", "inbound.email.receive",
   "agent.task.expire", "agent.task.complete", "agent.task.fail", "agent.task.wait", "agent.task.settle", "agent.task.cancel", "agent.tenant.stop", "agent.send.discard",
   ALERT_DEVICE_REMOVE_ACTION,
-  EXPORT_START_ACTION,
+  EXPORT_START_ACTION, COMPANION_REVOKE_ACTION, COMPANION_REPORT_ACTION,
 ]);
 const COUNTED: Readonly<Record<string, { resource: keyof PlanLimits; count: string }>> = {
   "member.invite": { resource: "seats", count: "SELECT count(*)::int AS used FROM tenant_members WHERE tenant_id=$1" },
@@ -117,7 +118,7 @@ const COUNTED: Readonly<Record<string, { resource: keyof PlanLimits; count: stri
   "tenant.template.apply": { resource: "bookableResources",
     count: "SELECT count(*)::int AS used FROM booking_resources WHERE tenant_id=$1" },
 };
-const MODEL_ALWAYS: ReadonlySet<string> = new Set(["agent.run.start", "agent.followup.draft", "agent.resume"]);
+const MODEL_ALWAYS: ReadonlySet<string> = new Set(["agent.run.start", "agent.followup.draft", "agent.resume", COMPANION_AGREE_ACTION]);
 const EMAIL_SENDING: ReadonlySet<string> = new Set(["inbox.reply.send", REMINDER_QUEUE_ACTION, REVIEW_QUEUE_ACTION]);
 const EMAIL_NOTICE: ReadonlySet<string> = new Set([CONFIRMATION_SEND_ACTION, CANCEL_BOOKING_ACTION]);
 const startsModelAgent = (actionType: string, payload: unknown): boolean => {

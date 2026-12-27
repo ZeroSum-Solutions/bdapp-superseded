@@ -1,9 +1,10 @@
 // M6 agent edge (agents.md G-1, G-6, G-11, G-14, G-16, G-29).
 import * as C from "@zs/contracts";
 import type { Transaction } from "@zs/db";
+import { agentAuthorizeFor } from "../agents/authorize.js";
 import { agentActorId } from "../agents/controls.js";
 import { FAKE_MODEL_PRICES, type ModelPrices } from "../agents/cost.js";
-import { AGENT_COMMON_ACTIONS, AGENT_KIND_ACTIONS, COST_WARN_ACTION, STALL_RUN_ACTION } from "../agents/handlers.js";
+import { COST_WARN_ACTION, STALL_RUN_ACTION } from "../agents/handlers.js";
 import { assertKindModel } from "../agents/lanes.js";
 import type { FollowUpModel } from "../agents/model.js";
 import {
@@ -18,11 +19,7 @@ import { createSeatSession, type TaskClaim } from "./seat-session.js";
 import { directDispatch, type Authorize, type EdgeDependencies, type Principal } from "./session.js";
 
 /** G-1, G-14: principal runs only its kind's actions plus common actions scoped to its own kind. */
-export const agentAuthorizeFor = (kind: C.AgentKind): Authorize => async (_tx, b) => {
-  const common = AGENT_COMMON_ACTIONS.includes(b.actionType);
-  if (b.actorId !== agentActorId(b.tenantId, kind) || (!common && !AGENT_KIND_ACTIONS[kind].includes(b.actionType))
-    || (common && asObj(b.payload)?.agentKind !== kind)) throw new C.TenantDenied();
-};
+export { agentAuthorizeFor };
 export const agentAuthorize: Authorize = agentAuthorizeFor("inquiry_followup");
 /** G-16: shared stall helper for follow-up and templated agent kinds. */
 export async function stallAgentRun(

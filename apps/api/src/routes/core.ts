@@ -65,6 +65,14 @@ export const CORE_V1_ROUTES = [
     ["get", "/briefing", (c) => s(c).homeBriefing(c.req.query())],
     ["post", "/briefing/open", async (c) => s(c).openBriefing(await body(c), key(c))],
   ])],
+  // companion.md CP-1, CP-2: member sessions only, and no turn while the switch is off.
+  ["/v1/companion", routes([
+    ["get", "/", (c) => s(c).companionStatus()],
+    ["post", "/turns", async (c) => s(c).companionTurn(await body(c), key(c))],
+    ["post", "/agreement", async (c) => s(c).agreeCompanion(await body(c), key(c))],
+    ["delete", "/agreement", (c) => s(c).revokeCompanion(key(c))],
+    ["post", "/reports", async (c) => s(c).reportCompanion(await body(c), key(c))],
+  ])],
   ["/v1", routes([
     ["get", "/wallet", (c) => s(c).getWallet()],
     ["get", "/wallet/top-ups", (c) => s(c).listTopUps()],
@@ -87,6 +95,7 @@ export const CORE_V1_ROUTES = [
   ])],
   ["/v1/alerts", routes([
     ["get", "/", (c) => s(c).getAlerts()],
+    ["get", "/app", (c) => s(c).getAppAlerts()],
     ["post", "/devices", async (c) => s(c).addAlertDevice(await body(c), key(c)), 201],
     ["delete", "/devices/:id", (c) => s(c).removeAlertDevice(pid(c), key(c))],
   ])],

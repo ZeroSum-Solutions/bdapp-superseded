@@ -86,7 +86,9 @@ const readStatus = async (tx: Transaction, tid: string, kind: AgentKind, now: Da
   const companyBudget = await companyFigures(tx, tid, now);
   const noBudget: FollowUpStopReason | null = spent >= cap ? "cost_cap"
     : companyBudget.spentMicros >= companyBudget.capMicros ? "company_budget" : null;
-  return { controls, blockedBy: gate(controls, globalKilled, now) as FollowUpStopReason | null, noBudget, base: {
+  const blockedBy = gate(controls, globalKilled, now) as FollowUpStopReason | null;
+  // companion.md CP-13: a member asked just now, so its quiet hours are nobody's.
+  return { controls, blockedBy: kind === "companion" && blockedBy === "quiet_hours" ? null : blockedBy, noBudget, base: {
     revision: controls.revision, updatedAt: iso(controls.updatedAt), globalKilled,
     killed: controls.killed ? { at: controls.killed.at.toISOString(), by: controls.killed.by, note: controls.killed.note } : null,
     costSpentMicros: spent, costCapMicros: cap, costWarning: atWarningLine(spent, cap), companyBudget,
