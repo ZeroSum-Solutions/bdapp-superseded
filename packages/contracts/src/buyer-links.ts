@@ -26,10 +26,13 @@ export type BuyerLink = z.infer<typeof buyerLinkSchema>;
 export const buyerLinkResponseSchema = obj({ link: buyerLinkSchema.nullable() });
 export type BuyerLinkResponse = z.infer<typeof buyerLinkResponseSchema>;
 
+/** The link that was on the screen: one made since is another link, and ending it was not asked for. */
+export const endBuyerLinkRequestSchema = obj({ linkId: idSchema });
+
 /** IDs of ours only: these are kept in the action log and the outbox, which no erasure of a link reaches. */
 const linkIds = obj({ linkId: idSchema, contactId: idSchema, connectionId: idSchema });
 const contactCmd = targetCmd("contact", "contactId");
 export const createBuyerLinkCommandSchema = contactCmd(BUYER_LINK_CREATE_ACTION, linkIds);
 export const createBuyerLinkOutputSchema = actionOutSchema(linkIds);
-export const endBuyerLinkCommandSchema = contactCmd(BUYER_LINK_END_ACTION, obj({ contactId: idSchema }));
+export const endBuyerLinkCommandSchema = contactCmd(BUYER_LINK_END_ACTION, obj({ contactId: idSchema, linkId: idSchema }));
 export const endBuyerLinkOutputSchema = actionOutSchema(obj({ contactId: idSchema, linkId: idSchema }));

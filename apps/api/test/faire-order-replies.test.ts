@@ -64,6 +64,8 @@ const connectFaire = async () => {
   const done = await owner.req("POST", `${CP}/confirm`, { headers, body: { grantId: (pending.body as { grantId: string }).grantId } });
   expect(done.body).toMatchObject({ toolkit: "faire", status: "active" });
 };
+/** Our own random IDs can hold any hex digits, "ada" among them. */
+const noIds = (v: unknown) => JSON.stringify(v).replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, "ID");
 const path = (step = "", id = contactId) => `/v1/contacts/${id}/buyer-link${step}`;
 const owner = (method: string, to: string, body?: unknown, app = on, token = getH().a.token) =>
   call(app, method, to, { token, ...(method === "GET" || to.endsWith("/preview") ? {} : { key: randomUUID() }), ...(body === undefined ? {} : { body }) });
@@ -86,23 +88,26 @@ beforeEach(async () => {
 
 describe("the owner's link over HTTP (C-44)", () => {
   it("is shown, made, read and ended by an owner; the worker's log names nobody", async () => {
-    expect((await owner("POST", path("/end"))).status).toBe(200);
+    const live = (await owner("GET", path())).body.link.id;
+    expect((await owner("POST", path("/end"))).status).toBe(400);
+    expect((await owner("POST", path("/end"), { linkId: randomUUID() })).status).toBe(404);
+    expect((await owner("POST", path("/end"), { linkId: live })).status).toBe(200);
     const shown = await owner("POST", path("/preview"), { orderNumber: "#ABC123" });
     expect([shown.status, shown.body, shown.headers.get("cache-control")]).toEqual(
       [200, { buyer: { id: "r_77", name: "Corner Shop" }, email: ANN }, expect.stringContaining("no-store")]);
     const made = await owner("POST", path(), YES);
     expect(made.status).toBe(201);
-    expect(JSON.stringify(made.body)).not.toMatch(HIDDEN);
+    expect(noIds(made.body)).not.toMatch(HIDDEN);
     expect((await owner("GET", path())).body.link).toMatchObject({ id: made.body.result.linkId, status: "active" });
     const again = await owner("POST", path(), YES);
     expect([again.status, errorOf(again).details]).toEqual([409, { reason: "already_linked" }]);
     expect(reports).toEqual(Array(3).fill(expect.objectContaining({ kind: "order_buyer", toolkit: "faire", code: "answered" })));
-    expect(JSON.stringify(reports)).not.toMatch(HIDDEN);
+    expect(noIds(reports)).not.toMatch(HIDDEN);
   });
 
   it("is refused to staff and to another business, and is not there with the links off", async () => {
     const calls = fake.calls.length;
-    for (const [method, step, body] of [["GET", ""], ["POST", "/preview", { orderNumber: "ABC123" }], ["POST", "", YES], ["POST", "/end"]] as const) {
+    for (const [method, step, body] of [["GET", ""], ["POST", "/preview", { orderNumber: "ABC123" }], ["POST", "", YES], ["POST", "/end", { linkId: randomUUID() }]] as const) {
       for (const token of [staff.token, getH().b.token]) expect((await owner(method, path(step), body, on, token)).status, `${method} ${step}`).toBe(403);
       expect((await owner(method, path(step), body, linksOff)).status, `${method} ${step}`).toBe(404);
     }
@@ -121,8 +126,8 @@ describe("Faire order replies over HTTP (C-44)", () => {
     const made = await ask(on), out = draftOrderReplyOutputSchema.parse(made.body).result;
     expect([made.status, out.matched, out.orderId]).toEqual([201, true, "bo_abc123"]);
     expect(await bodyOf(out.replyId)).toContain(TRACK);
-    expect(JSON.stringify(made.body)).not.toMatch(/r_77|Corner Shop|1Z999|@|Ada/);
-    expect(JSON.stringify(reports)).not.toMatch(HIDDEN);
+    expect(noIds(made.body)).not.toMatch(/r_77|Corner Shop|1Z999|@|Ada/);
+    expect(noIds(reports)).not.toMatch(HIDDEN);
     expect(reports).toEqual([expect.objectContaining({ kind: "order_lookup", toolkit: "faire", code: "answered" })]);
   });
 });

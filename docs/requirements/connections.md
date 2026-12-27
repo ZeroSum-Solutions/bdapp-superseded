@@ -1500,7 +1500,8 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
       those that the owner was shown. Then, in one transaction, it locks the connection as C-33 does, ends an expired link, and writes the new one. An unexpired one is 409 `already_linked`.
     - A number that is no order of this shop is 409 `order_not_found`: an owner may know that. The other refusals and the two buckets are those of C-33.
     - The action's payload, result and event have our own IDs only: no number, retailer or address.
-  - **Seeing and ending it.** `GET /v1/contacts/:id/buyer-link` and `POST /v1/contacts/:id/buyer-link/end`, same permission. Ending it withdraws every open or given approval of the replies drafted through it, also
+  - **Seeing and ending it.** `GET /v1/contacts/:id/buyer-link` and `POST /v1/contacts/:id/buyer-link/end`, same permission. The end names the link that was shown (`linkId`); if that
+    one is no longer live it is 404 and a newer link stays. Ending it withdraws every open or given approval of the replies drafted through it, also
     on a plan that is read-only. A send that was queued finds its approval gone (`delivery.md` D-6).
   - **The operations.** On the connections worker, signed like the others. `order_lookup` takes `{tenantId, toolkit: "faire", orderNumber, buyerId}` in place of `replyEmail`. `order_buyer` takes `{tenantId, toolkit: "faire",
     orderNumber}` and answers `matched {connectionId, buyerId, buyerName}` or one of C-32's other answers. Both load and re-read the connection as in C-43.
