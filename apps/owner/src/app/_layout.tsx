@@ -1,5 +1,5 @@
 import { Manrope_400Regular, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold, useFonts } from "@expo-google-fonts/manrope";
-import { Stack } from "expo-router";
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
@@ -13,7 +13,7 @@ import { ToastProvider } from "../ui/toast";
 void SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
-  const { c } = useTheme(), { status } = useSession();
+  const { c, scheme } = useTheme(), { status } = useSession();
   const [fonts, fontError] = useFonts({ Manrope_400Regular, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold });
   const ready = (fonts || fontError !== null) && status !== "loading";
   useEffect(() => { void session.restore(); }, []);
@@ -33,8 +33,11 @@ export default function RootLayout() {
       </View>
     );
   }
+  const base = scheme === "dark" ? DarkTheme : DefaultTheme;
+  const nav = { ...base, colors: { ...base.colors, primary: c.accent, background: c.bg, card: c.bg, text: c.fg, border: c.border } };
   const signedIn = status === "signed_in";
   return (
+    <ThemeProvider value={nav}>
     <ToastProvider>
       <StatusBar style="auto" />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
@@ -42,5 +45,6 @@ export default function RootLayout() {
         <Stack.Protected guard={!signedIn}><Stack.Screen name="sign-in" /></Stack.Protected>
       </Stack>
     </ToastProvider>
+    </ThemeProvider>
   );
 }

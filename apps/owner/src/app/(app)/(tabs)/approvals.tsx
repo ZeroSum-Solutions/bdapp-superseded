@@ -2,7 +2,7 @@ import {
   canApproveHere, canRetry, cardTitle, channelLabel, customerName, elsewhereText, failureText, goneText, lookLink, payloadRows, queueRows, requesterLabel, retryLabel,
   type Decision, type QueueRow,
 } from "@zs/client";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Linking, View } from "react-native";
 import { DASHBOARD_URL } from "../../../config";
 import { useApp, useApprovals, useCan, useDesk, useMe, usePages, useZone } from "../../../data/app";
@@ -35,13 +35,21 @@ function Facts({ waiting: { approval: a }, zone }: { waiting: WaitingApproval; z
   return <View>{rows.map(([name, value], i) => <Fragment key={name}>{i > 0 ? <Divider /> : null}<Fact name={name}>{value}</Fact></Fragment>)}</View>;
 }
 
-function ApprovalCard({ row, waiting, zone, canDecide }: { row: QueueRow; waiting: WaitingApproval; zone: string; canDecide: boolean }) {
+/** A card that leaves pulls the next one up, so a second tap could land on a card nobody read. Buttons wait until the list has been still. */
+const STILL_MS = 800;
+function useStill(cards: string) {
+  const [seen, setSeen] = useState(cards);
+  useEffect(() => { const timer = setTimeout(() => setSeen(cards), STILL_MS); return () => clearTimeout(timer); }, [cards]);
+  return seen === cards;
+}
+
+function ApprovalCard({ row, waiting, zone, canDecide, still }: { row: QueueRow; waiting: WaitingApproval; zone: string; canDecide: boolean; still: boolean }) {
   const { desk } = useApp(), state = useDesk(), { approval: a, failure, gone } = row;
   const title = cardTitle(a), look = lookLink(a), note = canApproveHere(a) && !waiting.whole ? UPDATE_TEXT : elsewhereText(a);
   const about = a.send ? `To ${a.send.destination ?? "no address"}. ${a.send.body}` : a.summary;
   const button = (decision: Decision, label: string, busyLabel: string) => (
     <Btn style={{ flex: 1 }} variant={decision === "approve" ? "primary" : "secondary"} label={label} busyLabel={busyLabel} spoken={`${label}: ${title}`} hint={about}
-      busy={isBusy(state, row, decision)} disabled={state.busy !== null} onPress={() => void desk.decide(waiting, decision)} />
+      busy={isBusy(state, row, decision)} disabled={state.busy !== null || !still} onPress={() => void desk.decide(waiting, decision)} />
   );
   return (
     <Card testID="approval-card">
@@ -70,6 +78,7 @@ export default function Approvals() {
   const rows = queueRows(items.map((w) => w.approval), failures, list.hasNextPage);
   // A card that left the list keeps its retry: an approval that failed was tried from a card that showed everything.
   const waitingFor = ({ approval, failure }: QueueRow) => known.get(approval.id) ?? { approval, whole: failure?.decision === "approve" };
+  const still = useStill(rows.map((r) => `${r.approval.id}:${r.failure ? r.failure.decision : ""}`).join());
   const failed = list.isError && !list.isFetchNextPageError;
   return (
     <Screen testID="approvals" refresh={() => list.refetch()}>
@@ -80,7 +89,7 @@ export default function Approvals() {
       <Tray>
         {failed ? <ErrorNote error={list.error} retry={() => void list.refetch()} /> : null}
         {list.isPending || me.isPending ? <Card><Loading label="Loading approvals" rows={4} /></Card>
-          : rows.length > 0 ? rows.map((row) => <ApprovalCard key={row.approval.id} row={row} waiting={waitingFor(row)} zone={zone} canDecide={canDecide} />)
+          : rows.length > 0 ? rows.map((row) => <ApprovalCard key={row.approval.id} row={row} waiting={waitingFor(row)} zone={zone} canDecide={canDecide} still={still} />)
           : failed ? null : (
             <Empty title="Nothing is waiting">{canDecide ? "Replies and other changes show here when they need your approval." : "Your requests show here until an owner decides."}</Empty>
           )}

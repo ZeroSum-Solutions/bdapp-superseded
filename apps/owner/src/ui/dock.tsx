@@ -32,7 +32,7 @@ export function DockItem({ icon: Glyph, label, count = 0, isFocused = false, ref
     <Pressable {...props} ref={ref} accessibilityRole="tab" accessibilityState={{ selected: isFocused }}
       accessibilityLabel={count > 0 ? `${label}, ${count} waiting` : label}
       style={{ flex: 1, minHeight: 54, alignItems: "center", justifyContent: "center", gap: 2, borderRadius: RADIUS.tray - PAD }}>
-      <View>
+      <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <Glyph size={22} color={c[tone]} weight={isFocused ? "fill" : "regular"} />
         {count > 0 ? (
           <View style={{ position: "absolute", left: 14, top: -6, minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: RADIUS.pill, alignItems: "center", justifyContent: "center", backgroundColor: c["nav-fg-strong"] }}>

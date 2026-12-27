@@ -3,10 +3,11 @@ import { BRIEFING_QUIET, type BriefingTarget } from "@zs/contracts";
 import { router } from "expo-router";
 import { ArrowRightIcon, ArrowSquareOutIcon } from "phosphor-react-native";
 import { Fragment } from "react";
-import { Linking, Pressable } from "react-native";
+import { Linking, Pressable, View } from "react-native";
 import { DASHBOARD_URL } from "../../../config";
-import { useBriefing, useMe, useNow, useZone } from "../../../data/app";
+import { useBriefing, useCan, useMe, useNow, useResults, useZone } from "../../../data/app";
 import { Card, Divider, ErrorNote, Loading, Screen, Title, Tray, Txt, useTheme, when } from "../../../ui/kit";
+import { Results } from "../../../ui/results";
 import { SPACE, TOUCH } from "../../../ui/theme";
 
 /** What this app has a screen for. Everything else opens the dashboard on the web, and its arrow says so. */
@@ -17,16 +18,17 @@ function Line({ text, target }: { text: string; target: BriefingTarget }) {
     <Pressable accessibilityRole={here ? "button" : "link"} accessibilityLabel={text} accessibilityHint={here ? undefined : "Opens the dashboard on the web"}
       onPress={() => here ? router.navigate(here) : void Linking.openURL(`${DASHBOARD_URL}/${target}`)}
       style={({ pressed }) => ({ minHeight: TOUCH, flexDirection: "row", alignItems: "center", gap: SPACE[3], paddingVertical: SPACE[2], opacity: pressed ? 0.6 : 1 })}>
-      <Txt weight={700} style={{ flex: 1, fontVariant: ["tabular-nums"] }}>{text}</Txt><Arrow size={18} color={c.muted} />
+      <Txt weight={700} style={{ flex: 1, fontVariant: ["tabular-nums"] }}>{text}</Txt><View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Arrow size={18} color={c.muted} /></View>
     </Pressable>
   );
 }
 
 export default function Home() {
   const me = useMe(), { zone } = useZone(), now = useNow(), briefing = useBriefing(), { data } = briefing;
+  const seesResults = useCan("reports"), results = useResults(seesResults);
   const hour = Math.floor(zonedParts(now, zone).minute / 60);
   return (
-    <Screen testID="home" refresh={() => Promise.all([briefing.refetch(), me.refetch()])}>
+    <Screen testID="home" refresh={() => Promise.all([briefing.refetch(), me.refetch(), ...(seesResults ? [results.refetch()] : [])])}>
       <Title>{hour < 12 ? "Good morning." : hour < 18 ? "Good afternoon." : "Good evening."}</Title>
       <Tray title="Your briefing">
         <Card style={{ gap: SPACE[1] }}>
@@ -40,6 +42,7 @@ export default function Home() {
           ) : briefing.isError ? null : <Loading label="Loading your briefing" />}
         </Card>
       </Tray>
+      {seesResults ? <Results read={results} /> : null}
     </Screen>
   );
 }

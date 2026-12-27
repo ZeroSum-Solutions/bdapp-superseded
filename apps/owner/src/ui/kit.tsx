@@ -1,4 +1,4 @@
-import { avatarHue, defaultMessage, initials, isApiError, formatDay, formatTime } from "@zs/client";
+import { avatarHue, formatDay, formatTime, initials, messageOf } from "@zs/client";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   AccessibilityInfo, ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, TextInput, useColorScheme, View,
@@ -93,7 +93,6 @@ export function Avatar({ name, size = 40 }: { name: string; size?: 40 | 56 }) {
   );
 }
 
-export const messageOf = (error: unknown) => isApiError(error) ? error.message : defaultMessage("server");
 export function Notice({ tone, children, action }: { tone: "info" | "warn" | "danger"; children: string; action?: ReactNode }) {
   const { c } = useTheme();
   useEffect(() => { if (tone === "danger") AccessibilityInfo.announceForAccessibility(children); }, [tone, children]);
@@ -128,7 +127,7 @@ export function Field({ label, help, error, style, ...props }: TextInputProps & 
   const text: TextStyle = { fontFamily: FAMILY[400], fontSize: TYPE.field.size, color: c.fg };
   return (
     <View style={{ gap: 6 }}>
-      <Txt type="ui" weight={700}>{label}</Txt>
+      <Txt type="ui" weight={700} accessible={false} accessibilityElementsHidden importantForAccessibility="no">{label}</Txt>
       <TextInput accessibilityLabel={label} accessibilityHint={error ?? help} placeholderTextColor={c.meta} keyboardAppearance={scheme} selectionColor={c.accent}
         {...props} onFocus={(e) => { setFocused(true); props.onFocus?.(e); }} onBlur={(e) => { setFocused(false); props.onBlur?.(e); }}
         style={[text, { minHeight: 48, paddingHorizontal: SPACE[4], paddingVertical: SPACE[3], borderRadius: RADIUS.md, backgroundColor: c.surface,

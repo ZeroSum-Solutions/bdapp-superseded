@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Platform, View } from "react-native";
 import { useCan, useMe, useReplyStep, useThread, useZone } from "../../../data/app";
 import { UPDATE_TEXT } from "../../../lib/desk";
+import { stepNotice } from "../../../lib/thread";
 import { Avatar, Badge, Btn, Card, ErrorNote, Field, Loading, Notice, Screen, Tray, Txt, useTheme, when, type Tone } from "../../../ui/kit";
 import { ThreadBadges } from "../../../ui/thread-badges";
 import { useToast } from "../../../ui/toast";
@@ -16,6 +17,7 @@ const STATUS: Record<ReplyStatus, { label: string; tone: Tone }> = {
   failed: { label: "Failed", tone: "danger" }, discarded: { label: "Discarded", tone: "neutral" },
 };
 const ORDER_ADDRESS = "This reply can go only to the address the order was placed from. Add that address to the customer record to approve it.";
+const LOOK_UP_AGAIN = "It can go only to the address the order was placed from. For a new reply, the order must be looked up again.";
 
 function Incoming({ head, footer, children }: { head: string; footer: string; children: ReactNode }) {
   const { c } = useTheme();
@@ -50,6 +52,7 @@ function Reply({ entry, thread, whole, zone, step }: { entry: ReplyEntry; thread
     `Drafted by ${name(r.draftedBy)}, ${when(r.createdAt, zone)}`, r.approvedAt && `Approved by ${name(r.approvedBy)}, ${when(r.approvedAt, zone)}`,
     r.settledAt && `${r.status === "failed" ? "Delivery failed" : "Delivered"} ${when(r.settledAt, zone)}`,
     r.deliveryReason === "destination_changed" && "Not sent: the customer's address changed after approval.",
+    r.deliveryReason === "destination_changed" && entry.addressLocked && LOOK_UP_AGAIN,
     r.deliveryReason === "agents_stopped" && "Not sent: your team stopped the agents before it went out.",
   ].filter((line) => typeof line === "string");
   const doing = step.isPending && step.variables.kind !== "draft" && step.variables.replyId === r.id ? step.variables.kind : null;
@@ -72,6 +75,9 @@ function Reply({ entry, thread, whole, zone, step }: { entry: ReplyEntry; thread
               onPress={() => step.mutate({ kind: "approve", replyId: r.id, destination: email }, { onSuccess: () => toast("Approved. The reply is queued for delivery.") })} /> : null}
           </View>
         </View>
+      ) : canApprove && whole && email !== null && !entry.addressLocked && r.status === "failed" && r.deliveryReason === "destination_changed" ? (
+        <Btn variant="secondary" label="Draft again for the new address" busyLabel="Drafting…" busy={doing === "approve"} disabled={step.isPending}
+          onPress={() => step.mutate({ kind: "approve", replyId: r.id, destination: email })} />
       ) : null}
     </View>
   );
@@ -106,6 +112,7 @@ function Composer({ thread, contactId }: { thread: ThreadDetail; contactId: stri
 
 function Conversation({ thread: t, whole, zone }: { thread: ThreadDetail; whole: boolean; zone: string }) {
   const step = useReplyStep(), canDraft = useCan("inbox.drafts");
+  const notice = step.isError && step.variables.kind !== "draft" ? stepNotice(step.error, t.entries, step.variables.replyId) : null;
   const rejected = t.entries.some((e) => e.type === "request" && e.status === "rejected");
   return (
     <Tray>
@@ -113,7 +120,7 @@ function Conversation({ thread: t, whole, zone }: { thread: ThreadDetail; whole:
         <Avatar name={t.name} size={56} />
         <View style={{ flex: 1 }}>
           <Txt type="card-title" weight={800} accessibilityRole="header">{t.name}</Txt>
-          {t.email || t.phone ? <Txt type="ui" weight={400} tone="muted">{[t.email, formatPhone(t.phone)].filter(Boolean).join(" · ")}</Txt> : null}
+          {[t.email, formatPhone(t.phone)].map((line) => line ? <Txt key={line} type="ui" weight={400} tone="muted" selectable>{line}</Txt> : null)}
           <ThreadBadges thread={t} />
         </View>
       </View>
@@ -121,7 +128,7 @@ function Conversation({ thread: t, whole, zone }: { thread: ThreadDetail; whole:
         {t.olderEntries ? <Txt type="meta" tone="meta">Older messages are not shown. This shows the latest 200.</Txt> : null}
         {t.entries.map((e) => e.type === "request" ? <Request key={`r-${e.id}`} entry={e} zone={zone} /> : e.type === "email" ? <Email key={`e-${e.id}`} entry={e} zone={zone} />
           : <Reply key={`m-${e.reply.id}`} entry={e} thread={t} whole={whole} zone={zone} step={step} />)}
-        {step.isError ? <ErrorNote error={step.error} /> : null}
+        {notice ? <Notice tone={notice.tone}>{notice.message}</Notice> : null}
       </Card>
       {t.kind === "customer" ? (t.contactId && canDraft ? <Composer thread={t} contactId={t.contactId} /> : null) : (
         <Card><Txt tone="fg-2">{t.kind === "sender" ? "This sender is not linked to a customer. Email from them shows here; replying to it is not available yet."

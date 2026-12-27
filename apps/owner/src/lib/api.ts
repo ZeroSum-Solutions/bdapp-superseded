@@ -55,7 +55,7 @@ export function createApi({ baseUrl, fetch, session }: { baseUrl: string; fetch:
   const act = async (path: string, body: unknown, { idempotencyKey }: Write) => void await call("POST", path, { body, key: idempotencyKey });
   const page = (path: string, limit: number, cursor: string | null) => `${path}${path.includes("?") ? "&" : "?"}limit=${limit}${cursor ? `&cursor=${enc(cursor)}` : ""}`;
   return {
-    me: (o) => get("/v1/me", C.meReadSchema, o),
+    me: (o) => get("/v1/me?include=profile", C.meReadSchema, o),
     zone: async (o) => (await get("/v1/booking/resources", z.object({ items: z.array(C.resourceSummarySchema) }), o)).items[0]?.timeZone ?? null,
     briefing: (zone, o) => get(`/v1/home/briefing?zone=${enc(zone)}`, C.homeBriefingSchema, o),
     openBriefing: (asOf, o) => act("/v1/home/briefing/open", { asOf }, o),

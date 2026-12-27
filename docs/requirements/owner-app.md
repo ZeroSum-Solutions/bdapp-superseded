@@ -1,6 +1,6 @@
 # Owner app: sign-in and the first screens on iOS and Android
 
-Status: contract, revision 1 (2026-12-27, ZSB-84). Code follows this file; a change to a numbered rule needs a
+Status: contract, revision 2 (2026-12-27, ZSB-84). Revision 2 adds OA-11 and OA-12. Code follows this file; a change to a numbered rule needs a
 new revision of this file first. ADR 0001 decides one Expo app for the owner; this file says how the
 first part of it works. Push alerts (`approvals.md` A-18 to A-20), the companion (ADR 0002) and store
 releases come in later revisions.
@@ -71,6 +71,13 @@ has answered it for good, so a lost answer never runs an action twice.
 **OA-10 Look.** `design/DESIGN.md` is the source. Its values are in one module (`apps/owner/src/ui/theme.ts`), and a test
 compares that module with the file.
 
+**OA-11 Screens.** Four tabs and one page: Home (the briefing, and the week's results for a member with the `reports`
+permission), Inbox, Approvals, Account, and a conversation. A member sees only the steps their permissions allow. When someone
+else acted on a reply first, the app says so and shows the thread as it now is. Everything else opens on the web.
+
+**OA-12 No tap lands on the wrong card.** When the list of approvals changes, its decision buttons do nothing for 800 ms,
+so a second tap cannot decide the card that moved up.
+
 ## Release steps
 
 1. The Supabase "Magic Link" email template must also show the code (`{{ .Token }}`). Until it does, an owner
@@ -86,6 +93,8 @@ compares that module with the file.
 | OA-6, OA-8 | `apps/owner/test/session.test.ts` |
 | OA-9 | `apps/owner/test/approvals.test.ts` |
 | OA-10 | `apps/owner/test/theme.test.ts` |
+| OA-11 | `apps/owner/test/api.test.ts`, `apps/owner/test/thread.test.ts`; the screens were checked by hand in the iOS simulator |
+| OA-12 | None yet: it is in the screen, checked by hand |
 
 ## Known limits
 

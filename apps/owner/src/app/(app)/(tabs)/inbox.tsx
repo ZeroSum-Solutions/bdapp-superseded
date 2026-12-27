@@ -8,9 +8,9 @@ import { ThreadBadges } from "../../../ui/thread-badges";
 import { SPACE } from "../../../ui/theme";
 
 function Row({ thread: t, now, zone }: { thread: ThreadSummary; now: number; zone: string }) {
-  const says = [t.name, t.needsReply && "Needs reply", t.needsReview && "Needs review", t.drafts > 0 && `${t.drafts} drafts`, t.preview ?? "No message", relativeTime(t.lastActivityAt, now, zone)];
+  const says = [t.name, t.needsReply && "Needs reply", t.needsReview && "Needs review", t.drafts > 0 && `${t.drafts} draft${t.drafts === 1 ? "" : "s"}`, t.preview ?? "No message", relativeTime(t.lastActivityAt, now, zone)];
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={says.filter(Boolean).join(". ")} onPress={() => router.push({ pathname: "/thread/[id]", params: { id: t.id } })}
+    <Pressable accessibilityRole="button" accessibilityLabel={says.filter(Boolean).join(", ")} onPress={() => router.push({ pathname: "/thread/[id]", params: { id: t.id } })}
       style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}>
       <Card style={{ flexDirection: "row", gap: SPACE[3] }}>
         <Avatar name={t.name} />

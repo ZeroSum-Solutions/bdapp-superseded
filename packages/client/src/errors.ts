@@ -162,3 +162,5 @@ export const threadNotFound = notFound("We could not find that conversation. It 
 export const contactNotFound = notFound("We could not find that customer.");
 export const proposalNotFound = notFound("We could not find that suggested detail. It may have been decided already.");
 export const runNotFound = notFound("We could not find that run.");
+/** The sentence to show for any failure. Only an ApiError carries one that is safe to show. */
+export const messageOf = (error: unknown) => isApiError(error) ? error.message : defaultMessage("server");

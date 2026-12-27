@@ -76,6 +76,10 @@ export function useBriefing() {
   }, [api, client, due, zone]);
   return read;
 }
+export function useResults(allowed: boolean) {
+  const { api } = useApp(), { zone, ready } = useZone();
+  return useQuery({ queryKey: ["results", zone], queryFn: ({ signal }) => api.results(zone, { signal }), enabled: ready && allowed });
+}
 export function useApprovals() {
   const { api } = useApp();
   return useInfiniteQuery({

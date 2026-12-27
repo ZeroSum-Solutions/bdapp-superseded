@@ -3,5 +3,6 @@ export * from "./action-log.js";
 export * from "./approvals.js";
 export * from "./errors.js";
 export * from "./intent-key.js";
+export * from "./numbers.js";
 export * from "./people.js";
 export * from "./time.js";
