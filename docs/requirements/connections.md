@@ -1,12 +1,15 @@
 # Connections: one place a business connects its outside accounts
 
-Status: revision 10 (2026-12-27). Built: the managed tier and the native Shopify tier (C-18 to
-C-30), and order replies of revisions 5 and 7 to 10 (C-31 to C-34, C-43 to C-46; matrix: `conformance.md`), which ship switched off;
+Status: revision 11 (2026-12-27). Built: the managed tier and the native Shopify tier (C-18 to
+C-30), and order replies of revisions 5 and 7 to 11 (C-31 to C-34, C-43 to C-46; matrix: `conformance.md`), which ship switched off;
 the Etsy, Klaviyo, Shippo and Faire connections of revision 6 (C-35 to C-42), each off until its keys are set. The App Store listing was submitted on 2026-11-08
 and was awaiting review on 2026-11-20. Code follows this file; a change to a
 numbered rule needs a new revision of this file first. Extends `hub-access.md` (H-1..H-12):
 connection reads are new `/mcp` tools behind a new scope, under the same token guard,
 limits and usage rules. Reuses the connect shapes of `google-calendar.md` (G-1, G-2, G-4).
+
+Revision 11 (2026-12-27, part of ZSB-85): the one-time code on the screens. Added to C-46: what an owner and the staff see in a conversation, in the dashboard and in the owner app. Changed in C-46: `open` is never a code that a newer one for the same number replaced. No other rule changed: who may send a code,
+where it goes, how it is checked and what is refused is as in revision 10.
 
 Revision 10 (2026-12-27, part of ZSB-85): a one-time code for a customer who writes from another address than the one they ordered with. Added: C-46, after C-45,
 behind its own switch, off by default. Changed: C-31 (a code that was sent to the order's own mailbox and came back counts as a match), C-33 (a draft can carry that code), C-34 (what the hub keeps for it, and erasing by
@@ -1570,7 +1573,11 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   - **The operations.** `order_code_send {tenantId, codeId}` and `order_code_check {tenantId, codeId, code}` on the Shopify worker, and the same with `toolkit: "etsy"` on the connections worker, signed like the others. The first
     answers `done` or one of C-32's failures, the second as `order_lookup` does. The worker reads the number from the row, not from the caller. Logs: as C-32, and one warning when the mail service refused or failed, with no address.
   - **The offer.** C-45's read, asked with `include=codes`, has `codes: {open}` as well when codes are on and a store that can have one is connected. Without it the answer is as before, so an app from before codes keeps working. `open` is the
-    customer's latest code that is unused and has not ended, `{codeId, orderNumber, expiresAt}`, or null. It can be one that was tried too often or whose mail failed, which the API cannot tell: a screen offers a new code next to it.
+    customer's latest code that is unused, has not ended and has no newer one for the same number (revision 11: a used code must not bring an older one back), `{codeId, orderNumber, expiresAt}`, or null. It can be one that was tried too often or whose mail failed, which the API cannot tell: a screen offers a new code next to it.
+  - **On the screens (revision 11),** in the place for the order number of C-45, in the dashboard and in the owner app, and only when the offer has `codes`. After a lookup that did not match, a member with `approve` can have a code sent
+    for that number. While `open` is there, every member with `inbox.drafts` has a place for its digits, named by its order number, also after a reload, and an owner can send a new code next to it. What is checked is the open code and its own
+    number, never what stands in the place for the number. The screen says the same sentence whatever happened to the mail, never where a code went, and for a refused code never why. Only a store that cannot be read, a mail service that does not
+    answer and a limit are told, as errors. The digits are not offered from the member's own messages. The API goes first, then the dashboard and the app, and back in the other order: an API from before codes refuses `include`, which hides order replies.
   - **Deploy order:** the migration, the workers, then the API. The switch goes on in the worker first and off in the API first. A worker from before codes deletes none of them:
     before going back to one, wait a day after switching off, or empty `order_codes` by hand. The table stays: this worker's cleanup needs it.
 

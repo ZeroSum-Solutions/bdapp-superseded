@@ -196,6 +196,15 @@ describe("sending a code (C-46)", () => {
 });
 
 describe("using a code (C-46)", () => {
+  it("offers no older code for the same order once the newest one was used, and keeps one for another order", async () => {
+    const { w, contactId } = await setUp(), step = async (n?: string) => { const r = await send(w, contactId, n); env.advance(1000); return r.result.codeId; };
+    const open = async () => (await s(w).orderRepliesOffer({ contactId, include: "codes" }) as { codes?: { open: { codeId: string } | null } }).codes?.open?.codeId ?? null;
+    const other = await step("9999"), older = await step(), newest = await step();
+    expect(await open()).toBe(newest);
+    await draft(w, contactId, newest, codeIn(mails.at(-1)));
+    expect(older).not.toBe(newest);
+    expect(await open()).toBe(other);
+  });
   it("drafts the order for the address that the customer writes from, through to the send", async () => {
     const { w, connectionId, contactId } = await setUp(), { result: { codeId } } = await send(w, contactId), code = codeIn(mails[0]);
     const offer = async () => (await s(w).orderRepliesOffer({ contactId, include: "codes" })) as unknown;

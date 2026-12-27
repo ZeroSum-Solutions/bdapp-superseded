@@ -76,8 +76,8 @@ permission), Inbox, Approvals, Account, and a conversation. A member sees only t
 else acted on a reply first, the app says so and shows the thread as it now is. Everything else opens on the web.
 When the server says that the companion is on, Home also shows it (`companion.md` CP-11), and its answer takes the place of the
 briefing and the results. A card kind that this version of the app does not know is left out, and the answer's text still shows.
-A customer's conversation offers to look an order up when the server says that this can be answered (`connections.md` C-45). The
-Faire link stays on the web.
+A customer's conversation offers to look an order up when the server says that this can be answered (`connections.md` C-45), and
+to send and check a one-time code when that is on (C-46). The Faire link stays on the web.
 
 **OA-12 No tap lands on the wrong card.** When the list of approvals changes, its decision buttons do nothing for 800 ms,
 so a second tap cannot decide the card that moved up. The approvals in an answer of the companion follow the same rule.

@@ -1,5 +1,5 @@
-/** Order replies and the Faire link behind them, in the same words on the web and in the app (connections.md C-45). */
-import { orderNumberSchema } from "@zs/contracts";
+/** Order replies and the Faire link behind them, in the same words on the web and in the app (connections.md C-45, C-46). */
+import { orderCodeSchema, orderNumberSchema } from "@zs/contracts";
 
 export const ORDER_QUESTION = {
   title: "Answer an order question",
@@ -16,3 +16,19 @@ export function readOrderNumber(text: string): string | null {
 export const orderOutcome = (orderNumber: string, matched: boolean) => matched
   ? { tone: "info", message: `Order ${orderNumber} matches this customer. The draft with its details is in the conversation.` } as const
   : { tone: "warn", message: `We could not match order ${orderNumber} to this customer. The draft gives no order details and asks them to check the number.` } as const;
+
+/** The one-time code (C-46). None of these words may say whether there is such an order, or where a code went. */
+export const ORDER_CODE = {
+  offer: "Did they order with another email address? Email a one-time code to the address on the order. When they write it back here, you get the draft with the details.",
+  send: "Email a code", sending: "Sending…", again: "Send a new code",
+  label: (orderNumber: string) => `Code for order ${orderNumber}`,
+  sent: (orderNumber: string) => `If order ${orderNumber} exists, a code is on its way to the email on it.`,
+  help: (until: string) => `The customer finds the 8 digits in the mailbox they ordered with and writes them back here. Only the newest code works, until ${until}.`,
+  missing: "Enter the 8 digits of the code.", submit: "Check code", busy: "Checking…",
+  confirmed: (orderNumber: string) => `The code is right. The draft with the details of order ${orderNumber} is in the conversation.`,
+} as const;
+/** The digits, without the spaces and hyphens that people put in, or null when they are not a whole code. */
+export function readOrderCode(text: string): string | null {
+  const read = orderCodeSchema.safeParse(text);
+  return read.success ? read.data : null;
+}

@@ -40,6 +40,7 @@ export interface HomeResultsQuery { zone: string; weekStart: C.WeekStart }
 export type KindRunDetail = C.FollowUpRun & { decisions: C.KindDecision[] };
 /** `factsUnavailable` marks missing/unrecognized company facts (BP-16..BP-19) so saves never wipe them. */
 export type BusinessProfileView = C.BusinessProfile & { factsUnavailable?: true };
+export type SentOrderCode = C.SendOrderCodeOutput["result"];
 export type OrderReplyDraft = z.output<typeof C.draftOrderReplyOutputSchema>["result"];
 export type BuyerLinkPreview = z.output<typeof C.previewBuyerLinkResponseSchema>;
 export type EnrichmentDecision = "approve" | "reject";
@@ -87,7 +88,9 @@ export interface ZsApi {
   discardReply(replyId: string, o: WriteOptions): Promise<C.ReplyRecord>;
   /** A hint for the screen: the draft checks everything again (C-45). */
   getOrderRepliesOffer(contactId: string, o?: ReadOptions): Promise<C.OrderRepliesOffer>;
-  draftOrderReply(i: { contactId: string; orderNumber: string }, o: WriteOptions): Promise<OrderReplyDraft>;
+  /** With a code, the code is checked in place of the customer's address (connections.md C-46). */
+  draftOrderReply(i: { contactId: string; orderNumber: string; codeId?: string; code?: string }, o: WriteOptions): Promise<OrderReplyDraft>;
+  sendOrderCode(i: { contactId: string; orderNumber: string }, o: WriteOptions): Promise<SentOrderCode>;
   getBuyerLink(contactId: string, o?: ReadOptions): Promise<C.BuyerLinkResponse>;
   previewBuyerLink(contactId: string, orderNumber: string): Promise<BuyerLinkPreview>;
   createBuyerLink(contactId: string, i: { orderNumber: string; buyerId: string; email: string }, o: WriteOptions): Promise<void>;

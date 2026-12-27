@@ -5,7 +5,7 @@ import {
   type InfiniteData, type QueryClient, type QueryKey, type UseQueryOptions,
 } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import type { ActionLogEntry, BillingPlan, BookingRecord, ImageVariant, SlotsResponse, TemplatedKind } from "@zs/contracts";
+import type { ActionLogEntry, BillingPlan, BookingRecord, ImageVariant, OrderRepliesOffer, SlotsResponse, TemplatedKind } from "@zs/contracts";
 import { agentActorId } from "./agent-actor";
 import { alertsHere, takesAlertsHere } from "./alerts";
 import {
@@ -220,9 +220,9 @@ export const useTemplate = (kind: TemplatedKind, allowed: boolean) =>
 /** A shop can be disconnected and a link ended in another tab: both are read again whenever this one is looked at. */
 const LOOKED_AT = { staleTime: 0, refetchOnWindowFocus: true, retry: NO_NOT_FOUND_OR_FORBIDDEN };
 /** Hidden until the server says yes: an older API and a failed read are both "not offered", also after an earlier yes (C-45). */
-export const useOrderRepliesOffered = (contactId: string, allowed: boolean): boolean => {
+export const useOrderRepliesOffer = (contactId: string, allowed: boolean): OrderRepliesOffer | null => {
   const read = useApiQuery((k) => k.orderReplies(contactId), (a, s) => a.getOrderRepliesOffer(contactId, { signal: s }), { enabled: allowed, ...LOOKED_AT });
-  return allowed && read.isSuccess && read.data.offered;
+  return allowed && read.isSuccess && read.data.offered ? read.data : null;
 };
 export const useBuyerLink = (contactId: string, allowed: boolean) => useApiQuery((k) => k.buyerLink(contactId),
   (a, s) => a.getBuyerLink(contactId, { signal: s }), { enabled: allowed, ...LOOKED_AT });

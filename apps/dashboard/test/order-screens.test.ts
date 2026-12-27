@@ -1,7 +1,7 @@
 // Order replies and the Faire link, as the dashboard asks for them (connections.md C-33, C-44, C-45).
-import { ORDER_QUESTION, orderOutcome, readOrderNumber } from "@zs/client";
+import { ORDER_CODE, ORDER_QUESTION, orderOutcome, readOrderCode, readOrderNumber } from "@zs/client";
 import { expect, it } from "vitest";
-import { DEMO_FAIRE_ORDER, DEMO_ORDER } from "../src/lib/api/demo/order-replies";
+import { DEMO_CODE, DEMO_FAIRE_ORDER, DEMO_ORDER, DEMO_OTHER_ORDER } from "../src/lib/api/demo/order-replies";
 import { ACTION_ID, act, CONTACT_ID, expectCall, expectFail, httpClient, ikey, json, makeDemo, RESOURCE_ID } from "./fixture-kit";
 
 const EMAIL = "ada@example.com";
@@ -25,7 +25,7 @@ it("C-45: calls the six routes with the exact bodies that were shown", async () 
     json(201, act({ linkId: RESOURCE_ID, contactId: CONTACT_ID, connectionId: ACTION_ID })), json(200, act({ contactId: CONTACT_ID, linkId: RESOURCE_ID })),
   ]);
   expect(await api.getOrderRepliesOffer(CONTACT_ID)).toEqual({ offered: true });
-  expectCall(calls[0], "GET", `/api/v1/inbox/order-replies?contactId=${CONTACT_ID}`);
+  expectCall(calls[0], "GET", `/api/v1/inbox/order-replies?contactId=${CONTACT_ID}&include=codes`);
   expect(await api.draftOrderReply({ contactId: CONTACT_ID, orderNumber: "1042" }, ikey(1))).toEqual(draft);
   expectCall(calls[1], "POST", "/api/v1/inbox/order-replies", { body: { contactId: CONTACT_ID, orderNumber: "1042" }, key: ikey(1).idempotencyKey });
   expect((await api.getBuyerLink(CONTACT_ID)).link).toEqual(link);
@@ -44,7 +44,7 @@ it("C-45: the demo offers nothing without a store, then drafts and says only mat
   expect(await api.getOrderRepliesOffer(CONTACT_ID)).toEqual({ offered: false });
   await expectFail(api.draftOrderReply({ contactId: CONTACT_ID, orderNumber: DEMO_ORDER }, ikey(1)), { kind: "conflict", reason: "store_not_connected" });
   api.connectManagedNow("etsy");
-  expect(await api.getOrderRepliesOffer(CONTACT_ID)).toEqual({ offered: true });
+  expect(await api.getOrderRepliesOffer(CONTACT_ID)).toEqual({ offered: true, codes: { open: null } });
   expect(await api.draftOrderReply({ contactId: CONTACT_ID, orderNumber: DEMO_ORDER }, ikey(2))).toMatchObject({ matched: true });
   expect(await api.draftOrderReply({ contactId: CONTACT_ID, orderNumber: "9999" }, ikey(3)))
     .toMatchObject({ matched: false, connectionId: null, orderId: null });
@@ -70,4 +70,40 @@ it("C-44: a Faire shop answers only through a live link that the owner confirmed
   expect(await api.getBuyerLink(CONTACT_ID)).toEqual({ link: null });
   api.actAs("staff");
   await expectFail(api.getBuyerLink(CONTACT_ID), { kind: "forbidden" });
+});
+
+it("C-46: reads a code as people write it, and no wording tells whether the order exists or where the code went", () => {
+  expect(readOrderCode(" 4821 3906 ")).toBe("48213906");
+  expect(readOrderCode("4821-3906")).toBe("48213906");
+  for (const bad of ["", "4821390", "482139061", "4821390a"]) expect(readOrderCode(bad), bad).toBeNull();
+  expect(ORDER_CODE.sent("1043")).toBe("If order 1043 exists, a code is on its way to the email on it.");
+  for (const words of [ORDER_CODE.offer, ORDER_CODE.sent("1043"), ORDER_CODE.help("Dec 28, 3:00 PM")]) expect(words).not.toContain("@");
+});
+
+it("C-46: asks for a code and gives it back on the two routes", async () => {
+  const sent = { codeId: RESOURCE_ID, expiresAt: "2026-12-28T10:00:00.000Z" };
+  const draft = { replyId: RESOURCE_ID, approvalId: ACTION_ID, matched: true, connectionId: ACTION_ID, orderId: "5501043" };
+  const { api, calls } = httpClient([json(201, act(sent)), json(201, act(draft))]), asked = { contactId: CONTACT_ID, orderNumber: "1043" };
+  expect(await api.sendOrderCode(asked, ikey(1))).toEqual(sent);
+  expectCall(calls[0], "POST", "/api/v1/inbox/order-codes", { body: asked, key: ikey(1).idempotencyKey });
+  const given = { ...asked, codeId: RESOURCE_ID, code: "48213906" };
+  expect(await api.draftOrderReply(given, ikey(2))).toEqual(draft);
+  expectCall(calls[1], "POST", "/api/v1/inbox/order-replies", { body: given, key: ikey(2).idempotencyKey });
+});
+
+it("C-46: the demo's code opens an order placed with another address, once, and only an owner sends one", async () => {
+  const api = makeDemo(), asked = { contactId: CONTACT_ID, orderNumber: DEMO_OTHER_ORDER };
+  api.connectManagedNow("etsy");
+  expect(await api.draftOrderReply(asked, ikey(1))).toMatchObject({ matched: false });
+  const { codeId } = await api.sendOrderCode(asked, ikey(2));
+  expect((await api.getOrderRepliesOffer(CONTACT_ID)).codes?.open).toMatchObject({ codeId, orderNumber: DEMO_OTHER_ORDER });
+  await expectFail(api.draftOrderReply({ ...asked, codeId, code: "00000000" }, ikey(3)), { reason: "code_not_confirmed" });
+  await expectFail(api.draftOrderReply({ ...asked, orderNumber: DEMO_ORDER, codeId, code: DEMO_CODE }, ikey(4)), { reason: "code_not_confirmed" });
+  expect(await api.draftOrderReply({ ...asked, codeId, code: DEMO_CODE }, ikey(5))).toMatchObject({ matched: true });
+  await expectFail(api.draftOrderReply({ ...asked, codeId, code: DEMO_CODE }, ikey(6)), { reason: "code_not_confirmed" });
+  expect((await api.getOrderRepliesOffer(CONTACT_ID)).codes).toEqual({ open: null });
+  await api.sendOrderCode(asked, ikey(7)); await api.sendOrderCode(asked, ikey(8));
+  await expectFail(api.sendOrderCode(asked, ikey(9)), { reason: "too_many_codes" });
+  api.actAs("staff");
+  await expectFail(api.sendOrderCode(asked, ikey(10)), { kind: "forbidden" });
 });

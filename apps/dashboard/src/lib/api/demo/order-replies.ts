@@ -1,11 +1,12 @@
-/** Demo order replies and the Faire link (connections.md C-33, C-44, C-45). */
+/** Demo order replies and the Faire link (connections.md C-33, C-44 to C-46). */
 import * as C from "@zs/contracts";
 import { contactNotFound } from "../errors";
-import type { BuyerLinkPreview, OrderReplyDraft, WriteOptions } from "../types";
+import type { BuyerLinkPreview, OrderReplyDraft, SentOrderCode, WriteOptions } from "../types";
 import * as S from "./shared";
 
-/** The one order that each demo store has. Any customer may ask about it, and any other number does not match. */
-export const DEMO_ORDER = "1042", DEMO_FAIRE_ORDER = "FR7K2M9QXA";
+/** The one order that each demo store has. Any customer may ask about it, and any other number does not match. The other one was placed
+ *  with another address: only a code opens it, and the demo's code is always the same. */
+export const DEMO_ORDER = "1042", DEMO_FAIRE_ORDER = "FR7K2M9QXA", DEMO_OTHER_ORDER = "1043", DEMO_CODE = "48213906";
 const RETAILER = { id: "r_demojuniperlane", name: "Juniper Lane Gifts" }, LINK_MS = 365 * S.DAY_MS;
 const NOT_MATCHED = "Hello,\n\nWe could not match that order number to this email address, so we cannot share any order details here."
   + " Please check the number in your order confirmation, and write to us from the email address you used to place the order.";
@@ -17,10 +18,11 @@ interface OrderCtx extends S.DemoCtx {
   addDraft(d: { contactId: string; subject: string; body: string }): C.ReplyRecord;
   withdraw(replyId: string): void;
 }
+type Code = { id: string; contactId: string; orderNumber: string; email: string; createdAt: string; expiresAt: string; checks: number; used: boolean };
 type Link = { id: string; connectionId: string; email: string; linkedAt: string; expiresAt: string };
 
 export function createDemoOrderReplies(ctx: OrderCtx) {
-  const links = new Map<string, Link>(), moved = new Map<string, string>();
+  const links = new Map<string, Link>(), moved = new Map<string, string>(), codes: Code[] = [];
   const emailOf = (contactId: string) => moved.get(contactId) ?? ctx.emailOf(contactId);
   /** The address each reply may go to, and the link it was drafted through. */
   const drafts = new Map<string, { email: string; linkId: string | null }>();
@@ -33,6 +35,11 @@ export function createDemoOrderReplies(ctx: OrderCtx) {
       status: l.expiresAt <= ctx.now().toISOString() ? "expired" : l.email === emailOf(contactId) ? "active" : "address_changed",
     };
   };
+  const canCode = () => ctx.stores().some((s) => s.toolkit === "shopify" || s.toolkit === C.ETSY_TOOLKIT);
+  /** The customer's latest code that is unused, has not ended and has no newer one for the same number. */
+  const openCode = (contactId: string) => codes.findLast((c, i) => c.contactId === contactId && !c.used
+    && !codes.some((n, j) => j > i && n.contactId === contactId && n.orderNumber === c.orderNumber) && c.email === emailOf(contactId)
+    && c.expiresAt > ctx.now().toISOString()) ?? null;
   const live = (contactId: string) => { const l = linkOf(contactId); return l?.status === "active" ? l : null; };
   const asked = (contactId: string) =>
     ctx.stores().filter((s) => s.toolkit === "shopify" || s.toolkit === C.ETSY_TOOLKIT || (s.toolkit === C.FAIRE_TOOLKIT && live(contactId)));
@@ -56,15 +63,26 @@ export function createDemoOrderReplies(ctx: OrderCtx) {
     api: {
       async getOrderRepliesOffer(contactId: string): Promise<C.OrderRepliesOffer> {
         await ctx.wait(); known(contactId);
-        return { offered: emailOf(contactId) !== null && asked(contactId).length > 0 };
+        const open = openCode(contactId);
+        return {
+          offered: emailOf(contactId) !== null && asked(contactId).length > 0,
+          ...(canCode() ? { codes: { open: open && { codeId: open.id, orderNumber: open.orderNumber, expiresAt: open.expiresAt } } } : {}),
+        };
       },
-      draftOrderReply: (input: { contactId: string; orderNumber: string }, opts: WriteOptions): Promise<OrderReplyDraft> =>
-        S.runMutation(ctx, "inbox.order-reply.draft", input, opts, C.draftOrderReplyRequestSchema, ({ contactId, orderNumber }) => {
+      draftOrderReply: (input: { contactId: string; orderNumber: string; codeId?: string; code?: string }, opts: WriteOptions): Promise<OrderReplyDraft> =>
+        S.runMutation(ctx, "inbox.order-reply.draft", input, opts, C.draftOrderReplyRequestSchema, ({ contactId, orderNumber, codeId, code }) => {
           known(contactId);
           const email = emailOf(contactId), stores = asked(contactId);
           if (!email) throw S.conflict("no_email");
           if (stores.length === 0) throw S.conflict("store_not_connected");
-          const store = stores.find((s) => orderNumber === (s.toolkit === C.FAIRE_TOOLKIT ? DEMO_FAIRE_ORDER : DEMO_ORDER));
+          const sent = codeId === undefined ? null : codes.find((c) => c.id === codeId && c.contactId === contactId && c.orderNumber === orderNumber);
+          if (sent !== null) {
+            const good = sent && !sent.used && sent.email === email && sent.expiresAt > ctx.now().toISOString() && ++sent.checks <= 10
+              && code === DEMO_CODE && [DEMO_ORDER, DEMO_OTHER_ORDER].includes(orderNumber);
+            if (!good) throw S.conflict("code_not_confirmed");
+            sent.used = true;
+          }
+          const store = sent ? stores.find((s) => s.toolkit !== C.FAIRE_TOOLKIT) : stores.find((s) => orderNumber === (s.toolkit === C.FAIRE_TOOLKIT ? DEMO_FAIRE_ORDER : DEMO_ORDER));
           const reply = ctx.addDraft({
             contactId, subject: "About your order", body: store
               ? `Hello,\n\nHere is what we have for your order ${orderNumber}, placed on December 14, 2026.\n\nShipment 1: On its way.`
@@ -76,6 +94,20 @@ export function createDemoOrderReplies(ctx: OrderCtx) {
             orderId: !store ? null : store.toolkit === C.FAIRE_TOOLKIT ? `bo_${orderNumber.toLowerCase()}` : "5501042",
           };
         }),
+      sendOrderCode: (input: { contactId: string; orderNumber: string }, opts: WriteOptions): Promise<SentOrderCode> =>
+        S.runMutation(ctx, "inbox.order-code.send", input, opts, C.sendOrderCodeRequestSchema, ({ contactId, orderNumber }) => {
+          known(contactId);
+          const email = emailOf(contactId), at = ctx.now(), since = new Date(at.getTime() - S.DAY_MS).toISOString();
+          if (!email) throw S.conflict("no_email");
+          if (!canCode()) throw S.conflict("store_not_connected");
+          const today = codes.filter((c) => c.createdAt > since);
+          if (today.length >= 20 || today.filter((c) => c.contactId === contactId).length >= 3 || today.filter((c) => c.orderNumber === orderNumber).length >= 3) {
+            throw S.conflict("too_many_codes");
+          }
+          const code = { id: ctx.newId(), contactId, orderNumber, email, createdAt: at.toISOString(), expiresAt: S.isoAt(at, S.DAY_MS), checks: 0, used: false };
+          codes.push(code);
+          return { codeId: code.id, expiresAt: code.expiresAt };
+        }, true),
       async getBuyerLink(contactId: string): Promise<C.BuyerLinkResponse> {
         await ctx.wait(); S.requireOwner(ctx.actor);
         if (!ctx.hasContact(contactId)) throw contactNotFound();

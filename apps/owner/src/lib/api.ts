@@ -33,8 +33,10 @@ export interface OwnerApi {
   approveReply(id: string, destination: string, o: Write): Promise<void>;
   discardReply(id: string, o: Write): Promise<void>;
   /** C-45. An API without order replies answers 404. */
-  orderRepliesOffered(contactId: string, o?: Read): Promise<boolean>;
-  draftOrderReply(question: { contactId: string; orderNumber: string }, o: Write): Promise<{ matched: boolean }>;
+  orderRepliesOffer(contactId: string, o?: Read): Promise<C.OrderRepliesOffer>;
+  draftOrderReply(question: { contactId: string; orderNumber: string; codeId?: string; code?: string }, o: Write): Promise<{ matched: boolean }>;
+  /** C-46: the same answer whether or not there is such an order. */
+  sendOrderCode(question: { contactId: string; orderNumber: string }, o: Write): Promise<void>;
   alerts(o?: Read): Promise<C.AppAlertStatus>;
   addAlertDevice(token: string, o: Write): Promise<C.AlertDevice>;
   removeAlertDevice(id: string, o: Write): Promise<void>;
@@ -108,7 +110,8 @@ export function createApi({ baseUrl, fetch, session }: { baseUrl: string; fetch:
     draftReply: (reply, o) => act("/v1/inbox/replies", reply, o),
     approveReply: (id, destination, o) => act(`/v1/inbox/replies/${enc(id)}/approve`, { destination }, o),
     discardReply: (id, o) => act(`/v1/inbox/replies/${enc(id)}/discard`, {}, o),
-    orderRepliesOffered: async (contactId, o) => (await get(`/v1/inbox/order-replies?contactId=${enc(contactId)}`, C.orderRepliesOfferSchema, o)).offered,
+    orderRepliesOffer: (contactId, o) => get(`/v1/inbox/order-replies?contactId=${enc(contactId)}&include=codes`, C.orderRepliesOfferSchema, o),
+    sendOrderCode: (question, o) => act("/v1/inbox/order-codes", question, o),
     draftOrderReply: async (question, { idempotencyKey }) => {
       const { matched } = readKnown(C.draftOrderReplyOutputSchema, await call("POST", "/v1/inbox/order-replies", { body: question, key: idempotencyKey })).data.result;
       return { matched };

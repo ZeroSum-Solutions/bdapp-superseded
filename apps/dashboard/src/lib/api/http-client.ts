@@ -243,8 +243,9 @@ export function createHttpClient(config: HttpClientConfig): HttpApi {
     draftReply: ({ contactId, subject, body }, o) => actRes(`${INBOX}/replies`, { contactId, subject, body }, C.replyOutputSchema, o),
     approveReply: (id, o, dest) => actRes(`${INBOX}/replies/${enc(id)}/approve`, dest ? { destination: dest } : {}, C.replyOutputSchema, o),
     discardReply: (id, o) => actRes(`${INBOX}/replies/${enc(id)}/discard`, {}, C.replyOutputSchema, o),
-    getOrderRepliesOffer: (contactId, o) => get(`${INBOX}/order-replies`, C.orderRepliesOfferSchema, o, { contactId }),
+    getOrderRepliesOffer: (contactId, o) => get(`${INBOX}/order-replies`, C.orderRepliesOfferSchema, o, { contactId, include: "codes" }),
     draftOrderReply: (i, o) => actRes(`${INBOX}/order-replies`, i, C.draftOrderReplyOutputSchema, o),
+    sendOrderCode: (i, o) => actRes(`${INBOX}/order-codes`, i, C.sendOrderCodeOutputSchema, o),
     getBuyerLink: chkUuid("/v1/contacts/", C.buyerLinkResponseSchema, contactNotFound, "/buyer-link"),
     previewBuyerLink: (id, orderNumber) =>
       kl(`/v1/contacts/${enc(id)}/buyer-link/preview`, { orderNumber }, C.previewBuyerLinkResponseSchema, "repeatable"),

@@ -200,8 +200,10 @@ export const createOrderRepliesOffer = ({ deps, tenantId, read }: {
     const now = new Date(readClock(deps.clock)), { stores } = await storesFor(tx, tenantId, contactId, email, offer, now);
     const withCodes = include === "codes" ? codeStores(deps.connections) : null;
     if (!withCodes || !stores.some((s) => withCodes.includes(s.toolkit))) return { offered: stores.length > 0 };
-    const open = await qFirst<{ id: string; order_number: string; expires_at: Date }>(tx, `SELECT id, order_number, expires_at FROM order_codes
-      WHERE tenant_id=$1 AND contact_id=$2 AND reply_email=$3 AND used_at IS NULL AND expires_at > $4 ORDER BY created_at DESC, id LIMIT 1`, [tenantId, contactId, email, now]);
+    const open = await qFirst<{ id: string; order_number: string; expires_at: Date }>(tx, `SELECT c.id, c.order_number, c.expires_at FROM order_codes c
+      WHERE c.tenant_id=$1 AND c.contact_id=$2 AND c.reply_email=$3 AND c.used_at IS NULL AND c.expires_at > $4
+        AND NOT EXISTS (SELECT 1 FROM order_codes n WHERE n.tenant_id=c.tenant_id AND n.contact_id=c.contact_id AND n.order_number=c.order_number AND n.created_at > c.created_at)
+      ORDER BY c.created_at DESC, c.id LIMIT 1`, [tenantId, contactId, email, now]);
     return { offered: true, codes: { open: open ? { codeId: open.id, orderNumber: open.order_number, expiresAt: open.expires_at.toISOString() } : null } };
   });
 };

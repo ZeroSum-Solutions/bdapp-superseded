@@ -1,6 +1,6 @@
 import { doneMessage, isApiError, type IntentKeys, createIntentKeys } from "@zs/client";
 import { focusManager, QueryClient, QueryClientProvider, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import type { CompanionModelStatus, CompanionReportReason, HomeBriefing } from "@zs/contracts";
+import type { CompanionModelStatus, CompanionReportReason, HomeBriefing, OrderRepliesOffer } from "@zs/contracts";
 import { randomUUID } from "expo-crypto";
 import { useIsFocused } from "expo-router";
 import { createContext, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -239,19 +239,21 @@ export function useReplyStep() {
   });
 }
 /** C-45: an error, also the 404 of an API without order replies and one after an earlier yes, is no offer. */
-export function useOrderRepliesOffered(contactId: string) {
+export function useOrderRepliesOffer(contactId: string): OrderRepliesOffer | null {
   const { api } = useApp();
-  const read = useQuery({ queryKey: ["order-replies", contactId], queryFn: ({ signal }) => api.orderRepliesOffered(contactId, { signal }) });
-  return read.isSuccess && read.data;
+  const read = useQuery({ queryKey: ["order-replies", contactId], queryFn: ({ signal }) => api.orderRepliesOffer(contactId, { signal }) });
+  return read.isSuccess && read.data.offered ? read.data : null;
 }
 export interface OrderAsk { composition: string; contactId: string; orderNumber: string }
-export function useOrderQuestion() {
+export interface CodeCheck extends OrderAsk { codeId: string; code: string }
+/** One request about an order. Its key outlives the screen, so a retry after a lost answer is still the same request. */
+function useOrderStep<A extends OrderAsk, R>(kind: string, run: (api: OwnerApi, ask: Omit<A, "composition">, o: { idempotencyKey: string }) => Promise<R>) {
   const { api, intents } = useApp(), client = useQueryClient();
   return useMutation({
-    mutationFn: async (ask: OrderAsk) => {
-      const intent = { kind: "order", ...ask };
+    mutationFn: async (ask: A) => {
+      const intent = { kind, ...ask }, { composition: _, ...question } = ask;
       try {
-        const answer = await api.draftOrderReply({ contactId: ask.contactId, orderNumber: ask.orderNumber }, { idempotencyKey: intents.keyFor(intent) });
+        const answer = await run(api, question, { idempotencyKey: intents.keyFor(intent) });
         intents.settle(intent);
         return answer;
       } catch (error) { intents.settle(intent, error); throw error; }
@@ -259,4 +261,7 @@ export function useOrderQuestion() {
     onSettled: () => client.invalidateQueries(),
   });
 }
+export const useOrderQuestion = () => useOrderStep<OrderAsk, { matched: boolean }>("order", (api, ask, o) => api.draftOrderReply(ask, o));
+export const useOrderCodeSend = () => useOrderStep<OrderAsk, void>("order-code", (api, ask, o) => api.sendOrderCode(ask, o));
+export const useOrderCodeCheck = () => useOrderStep<CodeCheck, { matched: boolean }>("order-code-check", (api, ask, o) => api.draftOrderReply(ask, o));
 export const usePages = <T,>(pages: Paged<T>[] | undefined) => useMemo(() => pages?.flatMap((p) => p.items) ?? [], [pages]);
