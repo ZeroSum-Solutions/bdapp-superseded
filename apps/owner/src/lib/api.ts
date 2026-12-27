@@ -1,0 +1,82 @@
+import * as C from "@zs/contracts";
+import { errorFromBody, isApiError } from "@zs/client";
+import { z } from "zod";
+import { readKnown, request, type Fetch } from "./request";
+import type { Session } from "./session";
+
+export interface Read { signal?: AbortSignal | undefined }
+export interface Write { idempotencyKey: string }
+/** `whole`: this version of the app knows every field that the server sent for it (OA-9). */
+export interface WaitingApproval { approval: C.ApprovalView; whole: boolean }
+export interface OpenThread { thread: C.ThreadDetail; whole: boolean }
+export interface Paged<T> { items: T[]; nextCursor: string | null }
+export type Me = z.output<typeof C.meReadSchema>;
+export interface OwnerApi {
+  me(o?: Read): Promise<Me>;
+  zone(o?: Read): Promise<string | null>;
+  briefing(zone: string, o?: Read): Promise<C.HomeBriefing>;
+  openBriefing(asOf: string, o: Write): Promise<void>;
+  results(zone: string, o?: Read): Promise<C.HomeResults>;
+  approvals(cursor: string | null, o?: Read): Promise<Paged<WaitingApproval>>;
+  approvalCount(o?: Read): Promise<number>;
+  approve(id: string, o: Write): Promise<void>;
+  reject(id: string, o: Write): Promise<void>;
+  threads(cursor: string | null, o?: Read): Promise<Paged<C.ThreadSummary>>;
+  thread(id: string, o?: Read): Promise<OpenThread>;
+  draftReply(reply: { contactId: string; subject: string | null; body: string }, o: Write): Promise<void>;
+  approveReply(id: string, destination: string, o: Write): Promise<void>;
+  discardReply(id: string, o: Write): Promise<void>;
+}
+const APPROVAL_PAGE = 20, THREAD_PAGE = 30;
+const rawPage = z.object({ items: z.array(z.unknown()), nextCursor: z.string().nullable() });
+const enc = encodeURIComponent;
+
+export function createApi({ baseUrl, fetch, session }: { baseUrl: string; fetch: Fetch; session: Pick<Session, "accessToken"> }): OwnerApi {
+  async function call(method: "GET" | "POST", path: string, o: { body?: unknown; key?: string; signal?: AbortSignal | undefined } = {}): Promise<unknown> {
+    const send = async (token: string) => {
+      const answer = await request(fetch, `${baseUrl}${path}`, {
+        method, headers: {
+          Accept: "application/json", Authorization: `Bearer ${token}`,
+          ...(o.body === undefined ? {} : { "Content-Type": "application/json" }), ...(o.key ? { "Idempotency-Key": o.key } : {}),
+        },
+        ...(o.body === undefined ? {} : { body: JSON.stringify(o.body) }), ...(o.signal ? { signal: o.signal } : {}),
+      });
+      if (answer.status < 200 || answer.status >= 300) throw errorFromBody(answer.status, answer.body);
+      return answer.body;
+    };
+    const token = await session.accessToken();
+    try { return await send(token); } catch (error) {
+      // The API refused before it did anything, so the same request may go again with a new token, once.
+      if (!isApiError(error, "unauthorized")) throw error;
+      return await send(await session.accessToken(token));
+    }
+  }
+  const get = async <S extends z.ZodType>(path: string, schema: S, o?: Read) => readKnown(schema, await call("GET", path, { signal: o?.signal })).data;
+  const act = async (path: string, body: unknown, { idempotencyKey }: Write) => void await call("POST", path, { body, key: idempotencyKey });
+  const page = (path: string, limit: number, cursor: string | null) => `${path}${path.includes("?") ? "&" : "?"}limit=${limit}${cursor ? `&cursor=${enc(cursor)}` : ""}`;
+  return {
+    me: (o) => get("/v1/me?include=profile", C.meReadSchema, o),
+    zone: async (o) => (await get("/v1/booking/resources", z.object({ items: z.array(C.resourceSummarySchema) }), o)).items[0]?.timeZone ?? null,
+    briefing: (zone, o) => get(`/v1/home/briefing?zone=${enc(zone)}`, C.homeBriefingSchema, o),
+    openBriefing: (asOf, o) => act("/v1/home/briefing/open", { asOf }, o),
+    results: (zone, o) => get(`/v1/home/results?zone=${enc(zone)}&weekStart=monday`, C.homeResultsSchema, o),
+    async approvals(cursor, o) {
+      const { data } = readKnown(rawPage, await call("GET", page("/v1/approvals?status=pending", APPROVAL_PAGE, cursor), { signal: o?.signal }));
+      return { nextCursor: data.nextCursor, items: data.items.map((item) => {
+        const read = readKnown(C.approvalViewSchema, item);
+        return { approval: read.data, whole: read.unknown.length === 0 };
+      }) };
+    },
+    approvalCount: async (o) => (await get("/v1/approvals/summary", C.approvalSummarySchema, o)).pending,
+    approve: (id, o) => act(`/v1/approvals/${enc(id)}/approve`, {}, o),
+    reject: (id, o) => act(`/v1/approvals/${enc(id)}/reject`, {}, o),
+    threads: (cursor, o) => get(page("/v1/inbox/threads", THREAD_PAGE, cursor), C.threadPageSchema, o),
+    async thread(id, o) {
+      const read = readKnown(C.threadDetailSchema, await call("GET", `/v1/inbox/threads/${enc(id)}`, { signal: o?.signal }));
+      return { thread: read.data, whole: read.unknown.length === 0 };
+    },
+    draftReply: (reply, o) => act("/v1/inbox/replies", reply, o),
+    approveReply: (id, destination, o) => act(`/v1/inbox/replies/${enc(id)}/approve`, { destination }, o),
+    discardReply: (id, o) => act(`/v1/inbox/replies/${enc(id)}/discard`, {}, o),
+  };
+}

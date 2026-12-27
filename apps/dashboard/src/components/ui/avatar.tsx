@@ -1,18 +1,11 @@
 "use client";
 
+import { avatarHue } from "@zs/client";
 import { motion } from "motion/react";
 import { INSTANT, SPRING_POP, useReducedMotionLive } from "@/lib/motion";
 import { cn, initials } from "@/lib/utils";
 
-const HUES = ["#6f93ff", "#a58bff", "#ff7ab6", "#ffb547", "#4fd1ff", "#ff8a65", "#e07cff", "#7cc4ff"] as const;
 const SIZES = { sm: 32, md: 40, lg: 56 } as const;
-
-export function avatarHue(name: string): string {
-  // FNV-1a spreads similar names more evenly than a plain multiply.
-  let hash = 0x811c9dc5;
-  for (const ch of name) hash = Math.imul(hash ^ ch.charCodeAt(0), 0x01000193) >>> 0;
-  return HUES[hash % HUES.length] ?? HUES[0];
-}
 
 const CLS = "relative isolate inline-flex shrink-0 select-none items-center justify-center rounded-pill " +
   "font-semibold leading-none tracking-tight";
