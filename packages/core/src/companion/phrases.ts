@@ -1,5 +1,5 @@
 // The phrase match of the companion (companion.md CP-3). Pure: the same text gives the same answer, and nothing is guessed.
-import { COMPANION_NAME_MAX, MAX_REPLY_LENGTH, replyBodySchema, type CompanionDay, type CompanionIntent, type CompanionIntentKind } from "@zs/contracts";
+import { COMPANION_NAME_MAX, isPostgresText, MAX_REPLY_LENGTH, replyBodySchema, type CompanionDay, type CompanionIntent, type CompanionIntentKind } from "@zs/contracts";
 
 /** A complete intent, or what the sentence asked for and why it cannot be done as written. */
 export type PhraseMatch = { readonly intent: CompanionIntent } | { readonly kind: CompanionIntentKind; readonly text: string };
@@ -16,8 +16,8 @@ const DAY = "(today|tomorrow|this week)", BOOKINGS = "(?:bookings|appointments|c
 
 const PLAIN: readonly (readonly [Exclude<CompanionIntentKind, "bookings" | "customer" | "draft_reply" | "undo_draft">, RegExp])[] = [
   ["help", whole("help|what can (?:you do|i (?:ask|say))")],
-  ["briefing", whole(`briefing|(?:show(?: me)?|read|open) (?:the|my) briefing|brief me|${WHAT} new|good morning|what needs me|what needs my attention`)],
-  ["approvals", whole(`approvals|show (?:me )?${MY}approvals|what needs (?:my )?approval|what needs approving|${WHAT} waiting(?: for me)?`
+  ["briefing", whole(`(?:(?:show(?: me)?|read|open) )?${MY}briefing|brief me|${WHAT} new|good morning|what needs me|what needs my attention`)],
+  ["approvals", whole(`${SHOW}${MY}approvals|what needs (?:my )?approval|what needs approving|${WHAT} waiting(?: for me)?`
     + "|approve(?: (?:it|that|this|all|everything|them))?|yes|yes,? send it|send (?:it|that|this|them)|go ahead|do it|confirm|reject it")],
   ["inbox", whole(`${SHOW}${MY}(?:inbox|messages)|any new messages|${WHO} waiting(?: for a reply)?|who needs a reply`)],
   ["results", whole(`${SHOW}${MY}(?:(?:this week's|weekly) )?results|how (?:did|are) we (?:do|doing)(?: this week)?|how(?:'?s| is) business`)],
@@ -41,6 +41,7 @@ type Who = { readonly about: true } | { readonly name: string };
 const whoOf = (name: string | undefined, onScreen: boolean): Who | string | null => {
   if (!name) return null;
   if (ABOUT.test(name)) return onScreen ? { about: true } : "Which customer? Say their name.";
+  if (!isPostgresText(name)) return "That name holds a character that cannot be used.";
   return name.length > COMPANION_NAME_MAX ? "That name is too long." : { name };
 };
 

@@ -1,4 +1,4 @@
-import { formatPhone, formatRange, formatTime, queueRows, zonedDateKey, type QueueRow } from "@zs/client";
+import { formatPhone, formatRange, formatTime, isApiError, queueRows, zonedDateKey, type QueueRow } from "@zs/client";
 import { MAX_SAY, type BookingSummary, type CompanionCard, type CompanionCardOf, type CompanionIntent } from "@zs/contracts";
 import { router } from "expo-router";
 import { Fragment, useEffect, useState } from "react";
@@ -80,14 +80,17 @@ function Briefing({ card: { briefing } }: Of<"briefing">) {
 
 /** The same cards and the same desk as the Approvals screen: only a tap on what is shown decides (CP-5, OA-9, OA-12). */
 function Approvals({ card }: Of<"approvals">) {
-  const reads = useNamedApprovals(card.ids), canDecide = useCan("approve"), { failures } = useDesk(), { zone } = useZone();
+  // One that this member may not see any more leaves, also when it was loaded before.
+  const all = useNamedApprovals(card.ids), hidden = (r: (typeof all)[number]) => isApiError(r.error, "not_found") || isApiError(r.error, "forbidden");
+  const reads = all.filter((r) => !hidden(r)), ids = card.ids.filter((_, i) => !hidden(all[i]!)), canDecide = useCan("approve"), { failures } = useDesk(), { zone } = useZone();
   const known = new Map(reads.flatMap((r) => r.data ? [[r.data.approval.id, r.data] as const] : []));
-  const rows = queueRows([...known.values()].map((w) => w.approval).filter((a) => a.standing === "pending"), new Map([...failures].filter(([id]) => card.ids.includes(id))));
-  const still = useStill(rowsKey(rows)), failed = reads.find((r) => r.isError && !r.data);
+  const rows = queueRows([...known.values()].map((w) => w.approval).filter((a) => a.standing === "pending"), new Map([...failures].filter(([id]) => ids.includes(id))));
+  // The wait starts when the cards show, not while they load.
+  const loading = reads.some((r) => r.isPending), still = useStill(loading ? "" : rowsKey(rows)), failed = reads.find((r) => r.isError && !r.data);
   const waitingFor = ({ approval, failure }: QueueRow) => known.get(approval.id) ?? { approval, whole: failure?.decision === "approve" };
   return (
     <>
-      {reads.some((r) => r.isPending) ? <Card><Loading label="Loading approvals" /></Card>
+      {loading ? <Card><Loading label="Loading approvals" /></Card>
         : rows.map((row) => <ApprovalCard key={row.approval.id} row={row} waiting={waitingFor(row)} zone={zone} canDecide={canDecide} still={still} />)}
       {failed ? <ErrorNote error={failed.error} retry={() => void Promise.all(reads.filter((r) => r.isError).map((r) => r.refetch()))} /> : null}
       <Btn variant="secondary" label="Open Approvals" onPress={() => router.navigate("/approvals")} />
@@ -131,7 +134,7 @@ function Customer({ card: c }: Of<"customer">) {
 }
 
 function Agents({ card }: Of<"agents">) {
-  const { tap, busy } = useTurn(), { zone } = useZone(), resume = useResumeAgents();
+  const { tap, busy, companion, zone } = useTurn(), resume = useResumeAgents();
   return (
     <Card style={{ gap: SPACE[3], alignItems: "flex-start" }}>
       <Badge tone={card.stopped ? "warn" : "success"}>{card.stopped ? "Stopped" : "Running"}</Badge>
@@ -140,7 +143,7 @@ function Agents({ card }: Of<"agents">) {
       {card.canStop ? <Btn variant="secondary" label="Stop all agents" busyLabel="Stopping…" busy={busy} onPress={() => tap({ kind: "stop_agents" })} /> : null}
       {card.canResume ? <Btn label="Resume agents" busyLabel="Resuming…" busy={resume.isPending} disabled={busy}
         hint={card.heldCount > 0 ? "Held messages stay held until you decide each one on the web" : undefined}
-        onPress={() => resume.mutate(card.revision, { onSuccess: () => tap({ kind: "agents" }) })} /> : null}
+        onPress={() => void companion.after(() => resume.mutateAsync(card.revision), { kind: "agents" }, zone)} /> : null}
     </Card>
   );
 }
@@ -164,7 +167,7 @@ function Draft({ card: d }: Of<"draft">) {
         <Txt type="ui" weight={700}>{d.subject}</Txt><Txt>{d.body}</Txt>
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[2] }}>
-        <Btn style={{ flexGrow: 1 }} variant={d.waiting && canDecide ? "primary" : "secondary"} label={d.waiting && canDecide ? "Review and approve" : "Open conversation"} onPress={() => openThread(d.threadId)} />
+        {d.threadId === null ? null : <Btn style={{ flexGrow: 1 }} variant={d.waiting && canDecide ? "primary" : "secondary"} label={d.waiting && canDecide ? "Review and approve" : "Open conversation"} onPress={() => openThread(d.threadId!)} />}
         {d.canUndo && inTime ? <Btn style={{ flexGrow: 1 }} variant="secondary" label="Undo" busyLabel="Undoing…" busy={busy} hint="Discards this reply" onPress={() => tap({ kind: "undo_draft", replyId: d.replyId })} /> : null}
       </View>
     </Card>

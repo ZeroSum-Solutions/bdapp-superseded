@@ -4,12 +4,12 @@ import type { Transaction } from "@zs/db";
 import { agentStopStatus } from "../agents/index.js";
 import { countPendingApprovals, listApprovals } from "../approvals/reads.js";
 import { DAY_MS, offsetAt } from "../booking/time-zone.js";
-import { approvalReq, keyedEnvelope, mustFind, parseInput, parseKey } from "../edge/dispatch-util.js";
+import { approvalReq, keyedEnvelope, mustFind, parseKey } from "../edge/dispatch-util.js";
 import { derivedId } from "../edge/ids.js";
 import type { ReplyFlowHost } from "../edge/reply-flow.js";
 import { homeBriefing } from "../home/briefing.js";
 import { dayRange, firstInstantAtOrAfter } from "../home/week.js";
-import { currentEmail, draftReply, openSendApproval, SEND_REPLY_ACTION } from "../inbox/index.js";
+import { currentEmail, draftReply, openSendApproval, openSendApprovals, SEND_REPLY_ACTION } from "../inbox/index.js";
 import type { MemberAccess } from "../members/access.js";
 import { listBookings } from "../reads/booking.js";
 import { homeResults } from "../reads/home.js";
@@ -71,7 +71,7 @@ export function createCompanionMethods(host: CompanionHost) {
     const b = await readSnap("inbox.drafts", (tx, a) => homeBriefing(tx, tenantId, a, zone, now));
     return say(C.briefingText(b), { kind: "briefing", briefing: b });
   };
-  const approvals = (): Promise<Said> => read(null, async (tx, a) => {
+  const approvals = (): Promise<Said> => readSnap(null, async (tx, a) => {
     const now = nowDate(), all = C.roleCan(a.role, "approve"), own = all ? null : actorId;
     const { pending } = await countPendingApprovals(tx, tenantId, now, own);
     if (pending === 0) return say("Nothing waits for approval.");
@@ -127,25 +127,27 @@ export function createCompanionMethods(host: CompanionHost) {
     if (hits.length === 1) return { one: hits[0]!, full: hits[0]!.full };
     return hits.length === NAME_LIMIT ? { text: `More than ${C.COMPANION_CHOICES_MAX} customers match “${who.name}”. Give more of the name.` } : { many: hits };
   };
-  const customer = (intent: IntentOf<"customer">, t: Turn): Promise<Said> => read("customers", async (tx) => {
+  const customer = (intent: IntentOf<"customer">, t: Turn): Promise<Said> => read("customers", async (tx, a) => {
     const found = await find(tx, intent, t.about);
     if ("text" in found) return say(found.text);
     if ("many" in found) return say("Which customer do you mean?", { kind: "choice", body: null,
       choices: found.many.map((c) => ({ label: customerLabel(c), intent: { kind: "customer", contactId: c.id } })) });
     const { id, name, email, phone } = found.one;
-    const next = C.roleCan(t.role, "calendar") ? (await listBookings(tx, tenantId,
+    const next = C.roleCan(a.role, "calendar") ? (await listBookings(tx, tenantId,
       { limit: 1, offset: 0, status: "confirmed", contactId: id, from: nowDate().toISOString() })).items[0] ?? null : null;
-    const thread = C.roleCan(t.role, "inbox.drafts") && await hasCustomerThread(tx, tenantId, id);
+    const thread = C.roleCan(a.role, "inbox.drafts") && await hasCustomerThread(tx, tenantId, id);
     return say(`This is ${name}.`, { kind: "customer", contactId: id, name, email, phone, nextBooking: next, threadId: thread ? customerThreadId(id) : null });
   });
 
   /** What the records say about a reply now (CP-8, CP-10): a retry never repeats an older answer. */
   const draftNow = (replyId: string, undone = false): Promise<Said> => read("inbox.drafts", async (tx, a) => {
     const reply = mustFind(await loadReply(tx, tenantId, replyId)), approver = C.roleCan(a.role, "approve");
-    const open = reply.status === "draft" ? await openSendApproval(tx, tenantId, replyId, nowDate()) : null;
+    const all = reply.status === "draft" ? await openSendApprovals(tx, tenantId, replyId, nowDate()) : [];
+    const open = all.find((o) => o.status === "approved") ?? all[0];
     const name = (await customerById(tx, tenantId, reply.contactId))?.name ?? "Customer", waiting = open?.status === "pending";
-    const canUndo = reply.status === "draft" && reply.draftedBy.userId === actorId && open?.status !== "approved"
-      && (open === null || approver || open.requestedBy === actorId);
+    const thread = await hasCustomerThread(tx, tenantId, reply.contactId);
+    const canUndo = reply.status === "draft" && reply.draftedBy.userId === actorId
+      && all.every((o) => o.status !== "approved" && (approver || o.requestedBy === actorId));
     const text = reply.status === "discarded" ? `The reply to ${name} was discarded. Nothing was sent.`
       : reply.status === "approved" ? `The reply to ${name} is approved and on its way out.`
         : reply.status === "sent" ? `The reply to ${name} was sent.`
@@ -154,13 +156,15 @@ export function createCompanionMethods(host: CompanionHost) {
               : waiting ? `Saved a reply to ${name}. Nothing is sent until ${approver ? "you approve" : "an owner approves"} it.`
                 : open ? `The reply to ${name} is approved but not sent yet. Open it to finish.`
                   : `Saved a reply to ${name}, but it does not wait for approval yet. Open it to finish.`;
-    return say(text, { kind: "draft", replyId, contactId: reply.contactId, name, threadId: customerThreadId(reply.contactId),
+    return say(text, { kind: "draft", replyId, contactId: reply.contactId, name, threadId: thread ? customerThreadId(reply.contactId) : null,
       subject: reply.subject, body: reply.body, status: reply.status, waiting, canUndo });
   });
   const draft = async (intent: IntentOf<"draft_reply">, t: Turn): Promise<Said> => {
-    if (intent.name !== undefined && !C.roleCan(t.role, "customers")) return say(NOT_ALLOWED);
     const replyId = derivedId(tenantId, actorId, t.key, "companion-reply");
-    const target = await read("inbox.drafts", async (tx): Promise<{ contactId: string } | { said: Said }> => {
+    const target = await read("inbox.drafts", async (tx, a): Promise<{ contactId: string } | { said: Said }> => {
+      if (intent.name !== undefined && !C.roleCan(a.role, "customers")) return { said: say(NOT_ALLOWED) };
+      // Read before the draft: a twin of this call that commits in between then shows its draft too.
+      const used = (await tx.query("SELECT 1 FROM actions WHERE tenant_id=$1 AND idempotency_key=$2", [tenantId, keyFor(t.key)])).rows.length > 0;
       // CP-8: the stored draft first, so a customer who got the same name meanwhile changes nothing.
       const stored = await loadReply(tx, tenantId, replyId);
       if (stored) {
@@ -169,6 +173,8 @@ export function createCompanionMethods(host: CompanionHost) {
         if (!same) throw new C.IdempotencyConflict();
         return { contactId: stored.contactId };
       }
+      // The key made another kind of write before: refused here too, because a name would only lead to a question.
+      if (used) throw new C.IdempotencyConflict();
       const found = await find(tx, intent, t.about);
       if ("text" in found) return { said: say(found.text) };
       const confirm = (text: string, all: readonly Customer[]) => ({ said: say(text, { kind: "choice", body: intent.body,
@@ -176,7 +182,8 @@ export function createCompanionMethods(host: CompanionHost) {
       if ("many" in found) return confirm("Which customer is this reply for? Nothing is saved yet.", found.many);
       if ((await currentEmail(tx, tenantId, found.one.id)) === null)
         return { said: say(`${found.one.name} has no email address, so a reply can't be sent. Nothing was saved.`) };
-      return t.tapped || (C.roleCan(t.role, "approve") && found.full) ? { contactId: found.one.id }
+      // CP-6: only a button that carries the customer confirms them.
+      return (t.tapped && intent.contactId !== undefined) || (C.roleCan(a.role, "approve") && found.full) ? { contactId: found.one.id }
         : confirm(`Is this reply for ${found.one.name}? Nothing is saved yet.`, [found.one]);
     });
     if ("said" in target) return target.said;
@@ -237,7 +244,9 @@ export function createCompanionMethods(host: CompanionHost) {
     companionStatus: (): Promise<C.CompanionStatus> => read(null, async () => ({ on: host.on })),
     async companionTurn(body: unknown, rawKey: unknown): Promise<C.CompanionAnswer> {
       if (!host.on) throw new C.NotFound();
-      const key = parseKey(rawKey), req = parseInput(C.companionTurnRequestSchema, body);
+      const key = parseKey(rawKey), parsed = C.companionTurnRequestSchema.safeParse(body);
+      if (!parsed.success) throw new C.ValidationFailed("Invalid request"); // Fixed words: an issue can repeat a field name of the caller (CP-12).
+      const req = parsed.data;
       const { role } = await read(null, async (_tx, a) => a);
       const about = "say" in req ? req.about ?? null : null;
       const match = "intent" in req ? { intent: req.intent } : matchPhrase(req.say, about !== null);

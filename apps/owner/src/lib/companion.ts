@@ -22,6 +22,8 @@ export interface Companion {
   send(zone: string): Promise<void>;
   tap(intent: CompanionIntent, zone: string): Promise<void>;
   again(zone: string): Promise<void>;
+  /** Another write of a card, then the turn that shows how things stand. Nothing else starts in between. */
+  after(work: () => Promise<unknown>, intent: CompanionIntent, zone: string): Promise<void>;
   back(): void;
   /** The member acted on this reply elsewhere, so an answer about it no longer tells how it stands. */
   acted(replyId: string): void;
@@ -34,11 +36,12 @@ export const undoUntil = ({ answer, at }: Pick<CompanionState, "answer" | "at">)
 export function createCompanion({ api, newId, now, onWrote }: {
   api: Pick<OwnerApi, "companionTurn">; newId: () => string; now: () => number; onWrote: () => void;
 }): Companion {
-  const keys = createIntentKeys(newId), listeners = new Set<() => void>();
+  const keys = createIntentKeys(newId), listeners = new Set<() => void>(), acted = new Set<string>();
   let state: CompanionState = { text: "", busy: false, answer: null, error: null, failed: null, at: 0 };
   const set = (next: Partial<CompanionState>) => { state = { ...state, ...next }; for (const l of [...listeners]) l(); };
   async function turn(asked: Asked, zone: string) {
     if (state.busy) return;
+    acted.clear();
     set({ busy: true, error: null, failed: null });
     // The key belongs to the words, not to the zone, which can become known between two tries.
     try {
@@ -46,7 +49,9 @@ export function createCompanion({ api, newId, now, onWrote }: {
       keys.settle(asked);
       // What was typed while it ran is a new sentence and stays.
       const sent = "say" in asked && state.text.trim() === asked.say;
-      set({ busy: false, answer, at: now(), ...(sent ? { text: "" } : {}) });
+      // Decided elsewhere while this ran: the answer may be older than the decision.
+      const old = answer.cards.some((c) => c.kind === "draft" && acted.has(c.replyId));
+      set({ busy: false, answer: old ? null : answer, at: now(), ...(sent ? { text: "" } : {}) });
       if (answer.intent !== null && WRITES.includes(answer.intent)) onWrote();
     } catch (error) {
       keys.settle(asked, error);
@@ -64,8 +69,15 @@ export function createCompanion({ api, newId, now, onWrote }: {
     },
     tap: (intent, zone) => turn({ intent }, zone),
     async again(zone) { if (state.failed) await turn(state.failed, zone); },
+    async after(work, intent, zone) {
+      if (state.busy) return;
+      set({ busy: true });
+      const done = await work().then(() => true, () => false); // Who gave the work shows its error.
+      set({ busy: false });
+      if (done) await turn({ intent }, zone);
+    },
     back() { set({ answer: null, error: null, failed: null }); },
-    acted(replyId) { if (state.answer?.cards.some((c) => c.kind === "draft" && c.replyId === replyId)) set({ answer: null }); },
+    acted(replyId) { acted.add(replyId); if (state.answer?.cards.some((c) => c.kind === "draft" && c.replyId === replyId)) set({ answer: null }); },
   };
 }
 

@@ -10,7 +10,7 @@ import { HOUR, holdLock, openFollowUpWorld, waitForLock } from "./edge-helpers.j
 const intentOf = (say: string, about = false) => { const m = matchPhrase(say, about); return m === null ? null : "intent" in m ? m.intent : m; };
 describe("the phrase match (CP-3)", () => {
   it.each([
-    ["Help!", "help"], ["what can I ask?", "help"], ["What’s new", "briefing"], ["Good morning.", "briefing"], ["please brief me", "briefing"],
+    ["Help!", "help"], ["what can I ask?", "help"], ["What’s new", "briefing"], ["Good morning.", "briefing"], ["please brief me", "briefing"], ["my briefing", "briefing"], ["show the briefing", "briefing"], ["my approvals", "approvals"],
     ["approve", "approvals"], ["Approve all", "approvals"], ["yes, send it", "approvals"], ["yes send it!", "approvals"], ["go ahead please", "approvals"],
     ["what's waiting for me?", "approvals"], ["who is waiting?", "inbox"], ["show me my messages", "inbox"], ["results", "results"],
     ["how did we do this week?", "results"], ["how's business", "results"], ["stop", "agents"], ["resume the agents", "agents"], ["agent status", "agents"],
@@ -30,6 +30,8 @@ describe("the phrase match (CP-3)", () => {
     expect(intentOf("tell: ready")).toMatchObject({ kind: "draft_reply", text: expect.stringContaining("before the colon") });
     expect(intentOf("tell Uma:  ")).toMatchObject({ text: "Write the reply after the colon." });
     expect(intentOf(`tell Uma: ${"x".repeat(5001)}`)).toMatchObject({ text: "A reply has at most 5,000 characters." });
+    for (const name of ["U\u0000ma", "U\ud800ma"])
+      expect(intentOf(`tell ${name}: ready`), JSON.stringify(name)).toEqual({ kind: "draft_reply", text: "That name holds a character that cannot be used." });
     expect(intentOf("tell Uma: a\u0000b")).toMatchObject({ text: "The reply holds a character that cannot be saved." });
   });
   it("keeps the fixed phrases before customer names, and names within 100 characters", () => {
@@ -163,6 +165,12 @@ describe("a reply draft (CP-6, CP-8)", () => {
     const saved = await tap(choices[0]!.intent, { by: w.staff });
     expect([saved.text, cardOf(saved, "draft").canUndo, await replies(c)]).toEqual(["Saved a reply to Ivo Stone. Nothing is sent until an owner approves it.", true, 1]);
   });
+  it("takes only a button that carries the customer as a confirmation", async () => {
+    const c = await person("Nora Field"), before = await everything();
+    for (const [by, name] of [[w.staff, "Nora Field"], [w.staff, "Nora"], [w.owner, "Nora"]] as const)
+      cardOf(await tap({ kind: "draft_reply", name, body: "Ready." }, { by }), "choice");
+    expect([await replies(c), await everything()]).toEqual([0, before]);
+  });
   it("saves nothing for a customer without an email address", async () => {
     const c = await person("Nora Phone", { email: null });
     expect(await turn("tell Nora Phone: Hi")).toMatchObject({ text: expect.stringContaining("no email address"), cards: [] });
@@ -218,6 +226,36 @@ describe("undo (CP-6, I-7)", () => {
       .toMatchObject({ text: "That reply is not here any more.", cards: [] });
     expect([await status(mine.replyId), await asks(mine.replyId)]).toEqual(["draft", 1]);
     expect((await undo(mine.replyId, w.staff)).text).toContain("was discarded");
+  });
+  it("looks at every open proposal, not only the newest", async () => {
+    const ask = (replyId: string, by: string) => at(by).requestApproval({ action: { actionType: "inbox.reply.send", target: { type: "inbox_reply", id: replyId }, payload: { replyId } }, summary: "Send it" }, uid());
+    const older = (replyId: string) => w.exec("UPDATE approvals SET requested_at=requested_at - interval '1 minute' WHERE tenant_id=$1 AND target_id=$2", [w.a, replyId]);
+    const one = await drafted("Undo Many"); await older(one.replyId); await ask(one.replyId, w.owner);
+    expect(await asks(one.replyId)).toBe(2);
+    expect((await undo(one.replyId)).text).toContain("was discarded");
+    expect([await asks(one.replyId), await asks(one.replyId, "revoked")]).toEqual([0, 2]);
+    // Somebody else's older one: staff may not take it back, and the card offers no Undo.
+    const two = await drafted("Undo Others", w.staff);
+    await w.exec("UPDATE approvals SET requested_by=$3 WHERE tenant_id=$1 AND target_id=$2", [w.a, two.replyId, w.owner]);
+    await older(two.replyId); await ask(two.replyId, w.staff);
+    expect(cardOf(await tap(two.intent, { by: w.staff, key: two.key }), "draft")).toMatchObject({ waiting: true, canUndo: false });
+    expect(await undo(two.replyId, w.staff)).toMatchObject({ text: expect.stringContaining("Another member asked"), cards: [] });
+    // An older approved one.
+    const three = await drafted("Undo Approved");
+    await w.exec("UPDATE approvals SET status='approved', decided_by=$3, decided_at=requested_at WHERE tenant_id=$1 AND target_id=$2", [w.a, three.replyId, w.owner]);
+    await older(three.replyId); await ask(three.replyId, w.owner);
+    expect(cardOf(await tap(three.intent, { key: three.key }), "draft")).toMatchObject({ waiting: false, canUndo: false });
+    expect(await undo(three.replyId)).toMatchObject({ text: expect.stringContaining("already approved"), cards: [] });
+    expect(await status(three.replyId)).toBe("draft");
+  });
+  it("leaves no way to a conversation that does not exist", async () => {
+    const { replyId } = await drafted("Undo Thread");
+    expect(cardOf(await undo(replyId), "draft").threadId).toBeNull();
+  });
+  it("refuses its key for a draft, also when the name would only lead to a question", async () => {
+    const { replyId } = await drafted("Undo Key"), key = uid();
+    await undo(replyId, w.owner, key);
+    await expect(turn("tell Undo: Ready.", { key })).rejects.toMatchObject({ code: "IdempotencyConflict" });
   });
   it("refuses after an approval", async () => {
     const { replyId } = await drafted("Undo Three");

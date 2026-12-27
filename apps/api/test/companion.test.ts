@@ -43,8 +43,8 @@ describe("/v1/companion", () => {
       const { contactId } = await contactAndDeal(api.h, api.h.a, "vic@example.com");
       await turn({ zone, intent: { kind: "draft_reply", contactId, body: `${word} one` } }, { key });
       const answers = [await turn({ zone, intent: { kind: "draft_reply", contactId, body: `${word} two` } }, { key }),
-        await turn({ zone: word, say: word }), await turn({ zone, say: `${word}\u0000` }), await turn({ zone, say: `x ${word}` })];
-      expect(answers.map((a) => a.status)).toEqual([409, 400, 200, 200]);
+        await turn({ zone: word, say: word }), await turn({ zone, say: "help", [word]: 1 }), await turn({ zone, say: `show ${word}\u0000x` }), await turn({ zone, say: `${word}\u0000` }), await turn({ zone, say: `x ${word}` })];
+      expect(answers.map((a) => a.status)).toEqual([409, 400, 400, 200, 200, 200]);
       for (const a of answers) expect(JSON.stringify(a.body)).not.toContain(word);
       for (const s of [...spies, out, err]) expect(JSON.stringify(s.mock.calls)).not.toContain(word);
     } finally { for (const s of [...spies, out, err]) s.mockRestore(); }

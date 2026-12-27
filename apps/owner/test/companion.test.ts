@@ -100,6 +100,27 @@ describe("CP-11: the companion on Home", () => {
   });
 });
 
+describe("CP-11: decisions beside a turn", () => {
+  it("drops a late answer about a reply that was decided while it ran", async () => {
+    const t = companion(answer({ intent: "draft_reply", cards: [draft] }), answer({ intent: "draft_reply", cards: [draft] }));
+    const late = t.c.tap({ kind: "briefing" }, "UTC");
+    t.c.acted(id(3)); await late;
+    expect([t.c.state().answer, t.c.state().busy]).toEqual([null, false]);
+    await t.c.tap({ kind: "briefing" }, "UTC"); // A later answer is newer than that decision.
+    expect(t.c.state().answer).not.toBeNull();
+  });
+  it("starts no turn during another write, and shows how things stand after it", async () => {
+    const t = companion(answer({ intent: "agents" }), answer()); let finish = () => {};
+    const work = t.c.after(() => new Promise<void>((done) => { finish = done; }), { kind: "agents" }, "UTC");
+    t.c.type("show Uma"); await t.c.send("UTC");
+    expect([t.calls.length, t.c.state().busy]).toEqual([0, true]);
+    finish(); await work;
+    expect([t.calls.map((x) => x.body), t.c.state().busy, t.c.state().text]).toEqual([[{ zone: "UTC", intent: { kind: "agents" } }], false, "show Uma"]);
+    await t.c.after(async () => { throw new Error("no"); }, { kind: "agents" }, "UTC");
+    expect([t.calls.length, t.c.state().busy]).toEqual([1, false]);
+  });
+});
+
 describe("CP-11: the AI notice", () => {
   it("shows once per member and phone, and again after a sign-out or when the phone cannot tell", async () => {
     let held: string | null = null;

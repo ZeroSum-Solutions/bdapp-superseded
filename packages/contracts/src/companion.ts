@@ -60,7 +60,7 @@ export const companionCardSchema = z.discriminatedUnion("kind", [
     canStop: z.boolean(), canResume: z.boolean(),
   }),
   card("draft", {
-    replyId: idSchema, contactId: idSchema, name: z.string(), threadId: z.string(), subject: z.string(), body: z.string(),
+    replyId: idSchema, contactId: idSchema, name: z.string(), threadId: z.string().nullable(), subject: z.string(), body: z.string(),
     status: replyStatusSchema, waiting: z.boolean(), canUndo: z.boolean(),
   }),
   card("choice", { body: z.string().max(MAX_REPLY_LENGTH).nullable(), choices: z.array(companionChoiceSchema).min(1).max(COMPANION_CHOICES_MAX) }),

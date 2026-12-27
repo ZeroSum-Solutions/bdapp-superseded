@@ -1,7 +1,11 @@
 # The companion: talk home, typed first
 
-Status: contract, revision 3 (2026-12-27, ZSB-83). Code follows this file; a change to a numbered rule needs a new
+Status: contract, revision 4 (2026-12-27, ZSB-83). Code follows this file; a change to a numbered rule needs a new
 revision of this file first. It serves `docs/vision.md` V-32 to V-34, V-38, D-7 and D-8, and ADR 0002.
+
+Revision 4, after a review of the code: only a button that carries the `contactId` confirms a customer (CP-6), Undo looks at
+every open proposal of the reply (CP-6), a draft card has no thread button when there is no thread (CP-9), and "my briefing"
+and "my approvals" are phrases (CP-3).
 
 Revision 3, after a look at the screen: the label of every choice under `help` is also a phrase (CP-3).
 
@@ -53,8 +57,8 @@ customer patterns, so a customer named "Results" is reached with "customer resul
 |---|---|
 | `draft_reply` | "reply to / write to / tell / message / text / email / answer / draft a reply to / write a reply to NAME: BODY" |
 | `help` | "help", "what can you do", "what can I ask / say" |
-| `briefing` | "briefing", "(show (me) / read / open) the / my briefing", "brief me", "what's new", "good morning", "what needs me", "what needs my attention" |
-| `approvals` | "approvals", "show (me) (my / the) approvals", "what needs (my) approval", "what needs approving", "what's waiting (for me)", and every word of consent: "approve (it / that / this / all / everything / them)", "yes", "yes send it", "send it / that / this / them", "go ahead", "do it", "confirm", "reject it" |
+| `briefing` | "(show (me) / read / open) (the / my) briefing", "brief me", "what's new", "good morning", "what needs me", "what needs my attention" |
+| `approvals` | "(show (me)) (my / the) approvals", "what needs (my) approval", "what needs approving", "what's waiting (for me)", and every word of consent: "approve (it / that / this / all / everything / them)", "yes", "yes send it", "send it / that / this / them", "go ahead", "do it", "confirm", "reject it" |
 | `inbox` | "(show (me)) (my / the) inbox / messages", "any new messages", "who is waiting (for a reply)", "who needs a reply" |
 | `bookings` | "(show (me)) (my / the) bookings / appointments / calendar / schedule (for) (today / tomorrow / this week)", "what's on (my calendar) (…)", "who is coming (in) (…)", "today's / tomorrow's / this week's bookings / appointments"; no day means today |
 | `results` | "(show (me)) (my / the) (this week's / weekly) results", "how did we do (this week)", "how are we doing (this week)", "how is / how's business" |
@@ -96,10 +100,11 @@ only a tap on the exact card approves. No intent queues an `order_reply` task (`
   calls the existing route with the revision the card showed.
 - `draft_reply`, for an owner whose sentence names exactly one customer by the full display name, or by `about`. It is
   private: nothing goes to the customer before an owner taps Approve on the exact words. In every other case (staff, part of a name)
-  the answer is a `choice` card with the customer and the exact body, and the tap saves the draft.
+  the answer is a `choice` card with the customer and the exact body, and the tap saves the draft. Only an intent with
+  the `contactId` counts as that tap; one with a name is treated as the sentence is.
 - Undo is the action `inbox.reply.undo`. In one transaction, with the send approvals locked before the reply as every send
-  does, it discards the draft and revokes its open proposal. It runs only for the member who drafted the reply, while the reply is a
-  draft. A send approval that was approved refuses it, and so does an open proposal of somebody else when the member may
+  does, it discards the draft and revokes every open proposal of it. It runs only for the member who drafted the reply, while the reply is a
+  draft. One send approval that was approved refuses it, and so does one open proposal of somebody else when the member may
   not approve. A refusal changes nothing and says why. The app shows the button for 60 seconds; that is a matter of the
   screen, not of the rule. Afterwards Discard stays on the draft in its thread.
 
@@ -132,7 +137,7 @@ from the tenant, the member and that key under the reserved prefix `companion:`.
 | `results` | the week's results | none |
 | `customer` | name, email, phone, next booking | opens the thread, when there is one |
 | `agents` | running or stopped, since when, how many sends are held | Stop, or Resume for who may |
-| `draft` | the customer, the exact subject and body, the reply's status, whether it waits for approval | opens the thread; Undo |
+| `draft` | the customer, the exact subject and body, the reply's status, whether it waits for approval | opens the thread, when there is one; Undo |
 | `choice` | up to 5 buttons, each a label and a complete intent, and the body when it is a draft | sends that intent |
 
 Text from a record is shown as it is, as plain text: no markup is run, no link is made or followed. No card holds a word that

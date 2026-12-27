@@ -145,9 +145,9 @@ derived from the caller's key. A proposal left pending can never run, since the 
 a draft. An approved reply cannot be withdrawn here; M3d decides what stopping a queued send
 means (revoking its approval stops delivery, A-8, A-10).
 **Undo** (revision 10, `companion.md` CP-6): `inbox.reply.undo` `{ replyId }`, permission `inbox.drafts`, discards the draft and
-revokes its open proposal in one transaction. It locks the reply's send approvals before the reply, as a send does. It is refused with
-409 `not_drafter` for anyone but the member who drafted the reply, `not_draft` when it is no longer a draft, `send_approved` when its send was approved,
-`asked_by_other` when the open proposal is another member's and the caller may not approve, and `proposal_changed` when a proposal
+revokes every open proposal of it in one transaction. It locks the reply's send approvals before the reply, as a send does. It is refused with
+409 `not_drafter` for anyone but the member who drafted the reply, `not_draft` when it is no longer a draft, `send_approved` when one of its sends was approved,
+`asked_by_other` when an open proposal is another member's and the caller may not approve, and `proposal_changed` when a proposal
 arrived while it waited. A refusal changes nothing. It can never be the subject of an approval, and only the companion's route reaches it.
 
 **I-8. Routes.** Owner routes under `/v1/inbox`, through the edge session:

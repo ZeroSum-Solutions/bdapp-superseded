@@ -3,7 +3,7 @@ import { focusManager, QueryClient, QueryClientProvider, useInfiniteQuery, useMu
 import type { HomeBriefing } from "@zs/contracts";
 import { randomUUID } from "expo-crypto";
 import { useIsFocused } from "expo-router";
-import { createContext, useContext, useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AppState } from "react-native";
 import { API_URL } from "../config";
 import { createApi, type OwnerApi, type Paged, type WaitingApproval } from "../lib/api";
@@ -53,7 +53,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   });
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => focusManager.setFocused(state === "active"));
-    return () => { sub.remove(); client.clear(); };
+    // However the session ended, its notice goes with it (CP-11).
+    return () => { sub.remove(); client.clear(); if (session.state().status === "signed_out") void notice.forget(); };
   }, [client]);
   return <QueryClientProvider client={client}><AppContext value={app}>{children}</AppContext></QueryClientProvider>;
 }
@@ -80,8 +81,9 @@ const onAppState = (listener: () => void) => { const sub = AppState.addEventList
 export function useOpened(briefing: HomeBriefing | undefined, shown: boolean, onOpened?: (asOf: string) => void) {
   const { api } = useApp(), due = briefing?.opened === false ? briefing.asOf : null, tell = useEffectEvent((asOf: string) => onOpened?.(asOf));
   const focused = useIsFocused(), state = useSyncExternalStore(onAppState, () => AppState.currentState), seen = shown && focused && state === "active";
+  const told = useRef<string | null>(null); // An answer of the companion keeps its briefing as it came, so it is remembered here.
   useEffect(() => {
-    if (due !== null && seen) api.openBriefing(due, { idempotencyKey: randomUUID() }).then(() => tell(due), () => undefined);
+    if (due !== null && seen && told.current !== due) api.openBriefing(due, { idempotencyKey: randomUUID() }).then(() => { told.current = due; tell(due); }, () => undefined);
   }, [api, due, seen]);
 }
 /** `shown`: an answer of the companion can take its place, and a briefing that nobody saw stays unopened. */
@@ -162,7 +164,7 @@ export function useSignOut() {
   const { api, signOut } = useApp(), client = useQueryClient();
   return async () => {
     await alerts.turnOff(api);
-    try { await signOut(); await notice.forget(); } catch (error) { void client.invalidateQueries({ queryKey: ["alerts"] }); throw error; }
+    try { await signOut(); } catch (error) { void client.invalidateQueries({ queryKey: ["alerts"] }); throw error; }
   };
 }
 export function useDesk() { const { desk } = useApp(); return useSyncExternalStore(desk.subscribe, desk.state); }
