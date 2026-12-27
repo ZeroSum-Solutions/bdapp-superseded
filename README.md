@@ -1,6 +1,10 @@
-# BrainDead App
+# BDAPP Superseded
 
-Formerly `zs-business` (renamed 2026-12-02). GitHub redirects the old URL.
+> **Superseded (2026-12-27).** This project is now called **BDAPP Superseded**. Switchyard replaces it, and
+> Switchyard is what "BrainDead" means from now on. Do not start new work here unless the owner names this
+> project. Formerly BrainDead App (`braindead-app`), and `zs-business` before that.
+>
+> GitHub redirects the old URLs. Hosted addresses, the Shopify apps and the `ZSB` ticket key keep their old names.
 
 Business service for the Zero Sum Business OS: CRM, booking, inbox, automations,
 approvals and the owner dashboard. Mish (public, Apache-2.0) stays the front door and site
