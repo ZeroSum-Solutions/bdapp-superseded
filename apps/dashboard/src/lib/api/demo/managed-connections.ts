@@ -10,6 +10,9 @@ export interface DemoManagedConnectionsControls {
   setManagedRevokeFails(fails: boolean): void;
   setManagedTokensWithAccess(count: number): void;
   setOfferedToolkits(toolkits: readonly C.OauthToolkit[]): void;
+  /** As if the owner had connected it earlier. */
+  connectManagedNow(toolkit: C.OauthToolkit): C.Connection;
+  connectedStores(): { id: string; toolkit: string }[];
 }
 export const DEMO_CONNECTIONS_WORKER_MS = 1500, DEMO_RETIRED_KEPT = 20, DEMO_MANAGED_GRANT_MS = 10 * S.MIN_MS;
 type Grant = { grantId: string; toolkit: string; shopDomain: string; accountLabel: string; expiresAtMs: number; stagedBy: string };
@@ -89,6 +92,14 @@ export function createDemoManagedConnections(ctx: S.DemoCtx) {
     expireManagedPendingGrant: () => grants.expire(),
     setManagedRevokeFails(v: boolean) { revokeFails = v; },
     setOfferedToolkits(list: readonly C.OauthToolkit[]) { offered = list; },
+    connectManagedNow(toolkit: C.OauthToolkit) {
+      const now = ctx.now().toISOString(), [accountLabel, accountDomain] = ACCOUNTS[toolkit];
+      return store.add({
+        id: ctx.newId(), toolkit, accountLabel, accountDomain, status: "active", tier: "oauth", reauthorizeReason: null,
+        revokeFailed: false, readBlocked: false, lastCheckedAt: now, createdAt: now,
+      });
+    },
+    connectedStores: () => [...store.map.values()].filter((c) => c.status === "active").map(({ id, toolkit }) => ({ id, toolkit })),
     setManagedTokensWithAccess(n: number) { tokensWithAccess = n; },
   };
 }

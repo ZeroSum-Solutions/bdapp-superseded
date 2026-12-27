@@ -1,4 +1,5 @@
 import type * as C from "@zs/contracts";
+import type { z } from "zod";
 
 export type {
   AgentKindStatus, BookingOutcome, BookingPageChanges, BookingPageSummary, BookingRecord, BusinessProfile,
@@ -39,6 +40,8 @@ export interface HomeResultsQuery { zone: string; weekStart: C.WeekStart }
 export type KindRunDetail = C.FollowUpRun & { decisions: C.KindDecision[] };
 /** `factsUnavailable` marks missing/unrecognized company facts (BP-16..BP-19) so saves never wipe them. */
 export type BusinessProfileView = C.BusinessProfile & { factsUnavailable?: true };
+export type OrderReplyDraft = z.output<typeof C.draftOrderReplyOutputSchema>["result"];
+export type BuyerLinkPreview = z.output<typeof C.previewBuyerLinkResponseSchema>;
 export type EnrichmentDecision = "approve" | "reject";
 export interface ManagedConnectOutcome { connection: "connected" | "confirm" | "pending" | "error"; reason?: string | undefined }
 export interface CancelManagedConnectResult { cancelled: boolean; revokeFailed: boolean }
@@ -82,6 +85,13 @@ export interface ZsApi {
   draftReply(i: NewReply, o: WriteOptions): Promise<C.ReplyRecord>;
   approveReply(replyId: string, o: WriteOptions, destination?: string | null): Promise<C.ReplyRecord>;
   discardReply(replyId: string, o: WriteOptions): Promise<C.ReplyRecord>;
+  /** A hint for the screen: the draft checks everything again (C-45). */
+  getOrderRepliesOffer(contactId: string, o?: ReadOptions): Promise<C.OrderRepliesOffer>;
+  draftOrderReply(i: { contactId: string; orderNumber: string }, o: WriteOptions): Promise<OrderReplyDraft>;
+  getBuyerLink(contactId: string, o?: ReadOptions): Promise<C.BuyerLinkResponse>;
+  previewBuyerLink(contactId: string, orderNumber: string): Promise<BuyerLinkPreview>;
+  createBuyerLink(contactId: string, i: { orderNumber: string; buyerId: string; email: string }, o: WriteOptions): Promise<void>;
+  endBuyerLink(contactId: string, o: WriteOptions): Promise<void>;
   getResults(q: HomeResultsQuery, o?: ReadOptions): Promise<C.HomeResults>;
   getBriefing(zone: string, o?: ReadOptions): Promise<C.HomeBriefing>;
   openBriefing(i: { asOf: string }, o: WriteOptions): Promise<C.OpenBriefingOutput["result"]>;

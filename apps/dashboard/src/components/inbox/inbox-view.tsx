@@ -26,6 +26,7 @@ import { resourceLabel } from "@/lib/resources";
 import { APPROVE_REPLIES, useCan, useSession } from "@/lib/session";
 import { zonedDateKey } from "@/lib/time";
 import { cn, formatPhone, relativeTime } from "@/lib/utils";
+import { OrderQuestion } from "./order-question";
 
 export const QUEUED_MESSAGE = "Approved. The reply is queued for delivery.";
 export const AGENT_AUTHOR = "the follow-up agent";
@@ -455,6 +456,7 @@ function ThreadPane({ id }: { id: string }) {
         {d.contactId ? <Link href={`/customers/${d.contactId}`} className={`-my-1 text-sm ${LINK_CLS}`}>Customer record</Link> : null}
       </header>
       <section aria-label="Conversation" className="card p-4 lg:p-5"><ThreadEntries thread={d} zone={zone} /></section>
+      {d.kind === "customer" && d.contactId ? <OrderQuestion key={`order-${d.id}`} contactId={d.contactId} /> : null}
       {d.kind === "customer" ? <Composer key={d.id} thread={d} />
         : d.kind === "sender" ? (
           <NoticeCard testId="sender-notice">

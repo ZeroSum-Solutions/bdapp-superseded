@@ -243,6 +243,13 @@ export function createHttpClient(config: HttpClientConfig): HttpApi {
     draftReply: ({ contactId, subject, body }, o) => actRes(`${INBOX}/replies`, { contactId, subject, body }, C.replyOutputSchema, o),
     approveReply: (id, o, dest) => actRes(`${INBOX}/replies/${enc(id)}/approve`, dest ? { destination: dest } : {}, C.replyOutputSchema, o),
     discardReply: (id, o) => actRes(`${INBOX}/replies/${enc(id)}/discard`, {}, C.replyOutputSchema, o),
+    getOrderRepliesOffer: (contactId, o) => get(`${INBOX}/order-replies`, C.orderRepliesOfferSchema, o, { contactId }),
+    draftOrderReply: (i, o) => actRes(`${INBOX}/order-replies`, i, C.draftOrderReplyOutputSchema, o),
+    getBuyerLink: chkUuid("/v1/contacts/", C.buyerLinkResponseSchema, contactNotFound, "/buyer-link"),
+    previewBuyerLink: (id, orderNumber) =>
+      kl(`/v1/contacts/${enc(id)}/buyer-link/preview`, { orderNumber }, C.previewBuyerLinkResponseSchema, "repeatable"),
+    createBuyerLink: async (id, i, o) => { await act(`/v1/contacts/${enc(id)}/buyer-link`, i, C.createBuyerLinkOutputSchema, o); },
+    endBuyerLink: async (id, o) => { await act(`/v1/contacts/${enc(id)}/buyer-link/end`, {}, C.endBuyerLinkOutputSchema, o); },
     getResults: (q, o) => get("/v1/home/results", C.homeResultsSchema, o, { ...q }),
     getBriefing: (zone, o) => get("/v1/home/briefing", C.homeBriefingSchema, o, { zone }),
     openBriefing: (i, o) => actRes("/v1/home/briefing/open", i, C.openBriefingOutputSchema, o),

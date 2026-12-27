@@ -15,6 +15,7 @@ import { createDemoBrowser, type DemoBrowserControls } from "./browser";
 import { createDemoCalendar, type DemoCalendarControls } from "./calendar";
 import { createDemoEnrichment } from "./enrichment";
 import { createDemoExport, type DemoExportControls } from "./export";
+import { createDemoOrderReplies, type DemoOrderControls } from "./order-replies";
 import { createDemoManagedConnections, type DemoManagedConnectionsControls } from "./managed-connections";
 import {
   buildSeed, DEMO_BOOKING_PAGE, DEMO_BUSINESS_SUBJECT, DEMO_OWNER, DEMO_PIPELINE, DEMO_RESOURCES,
@@ -30,7 +31,7 @@ export type DemoClock = S.DemoClock;
 export interface DemoAdapterOptions { clock?: DemoClock; newId?: () => string; latencyMs?: number; pipelines?: C.PipelineSummary[] }
 export interface DemoControls extends
   DemoAgentControls, DemoTemplateControls, DemoBrowserControls, DemoCalendarControls, DemoManagedConnectionsControls, DemoSetupControls,
-  DemoExportControls, DemoAlertControls {
+  DemoExportControls, DemoAlertControls, DemoOrderControls {
   editBusinessElsewhere(changes?: C.BusinessProfileChanges): C.BusinessProfile;
   /** The server answers with facts that this dashboard cannot read. */
   hideFacts(): void;
@@ -260,6 +261,7 @@ export function createDemoAdapter(options: DemoAdapterOptions = {}): DemoApi {
     S.requireOwner(ctx.actor);
     const draft = draftOrThrow(replyId), email = contacts.get(draft.contactId)?.email;
     if (!email) throw S.conflict("no_email");
+    if (!orders.mayGoTo(draft, email)) throw S.conflict("order_reply_address");
     if (expected && expected !== email) throw S.conflict("destination_changed");
     return setReply(draft, "approved", { approvedBy: DEMO_OWNER, approvedAt: nowIso() });
   };
@@ -279,6 +281,19 @@ export function createDemoAdapter(options: DemoAdapterOptions = {}): DemoApi {
     ...ctx, bookings, contacts, replies, threads: allThreads, approvalCount: () => approvals.countApprovals(),
   });
   const managedConnections = createDemoManagedConnections(ctx);
+  const orders = createDemoOrderReplies({
+    ...ctx, hasContact: (id) => contacts.has(id), emailOf: (id) => contacts.get(id)?.email ?? null, stores: managedConnections.connectedStores,
+    addDraft: (d) => {
+      const reply = S.makeReply({
+        id: newId(), ...d, status: "draft", draftedBy: actor.role === "owner" ? DEMO_OWNER : DEMO_STAFF, createdAt: nowIso(),
+      });
+      replies.set(reply.id, reply); return reply;
+    },
+    withdraw: (replyId) => {
+      const reply = replies.get(replyId);
+      if (reply?.status === "approved") replies.set(replyId, { ...reply, status: "failed", settledAt: nowIso(), deliveryReason: "approval_revoked" });
+    },
+  });
   const billing = createDemoBilling({
     clock, wait, actor: () => actor,
     switches: async (offer) => {
@@ -306,7 +321,7 @@ export function createDemoAdapter(options: DemoAdapterOptions = {}): DemoApi {
 
   return {
     ...agents, ...templates, ...browser, ...stages, ...enrichment, ...approvals, ...calendar, ...setup, ...managedConnections, ...billing,
-    ...exporting, ...briefing, ...createDemoAlerts(ctx),
+    ...exporting, ...briefing, ...orders.api, ...createDemoAlerts(ctx),
     getBusiness: async () => {
       await wait();
       return { ...S.clone(profile), ...(factsHidden ? { hours: null, factsUnavailable: true as const } : {}) };
@@ -504,7 +519,9 @@ export function createDemoAdapter(options: DemoAdapterOptions = {}): DemoApi {
           type: "request", id: i.id, at: i.createdAt, channel: i.channel, status: i.status,
           name: i.submitted.name, notes: i.submitted.notes, booking: withLiveBooking(i).booking,
         })),
-        ...(cd ? cd.sent.map((reply): C.ThreadEntry => ({ type: "reply", at: reply.createdAt, reply })) : []),
+        ...(cd ? cd.sent.map((reply): C.ThreadEntry => ({
+          type: "reply", at: reply.createdAt, reply, ...(orders.locked(reply.id) ? { addressLocked: true as const } : {}),
+        })) : []),
       ].sort((a, b) => a.at.localeCompare(b.at));
       return S.clone<C.ThreadDetail>({
         ...summary, phone: cd ? cd.contact.phone ?? null : reqs[0]?.submitted.phone ?? null,

@@ -30,6 +30,7 @@ export const keys = {
   contacts: (search = "") => ["crm", "contacts", "list", search] as const,
   contactNames: (ids: readonly string[]) => ["crm", "contacts", "names", ids] as const,
   contact: (id: string) => ["crm", "contact", id] as const,
+  buyerLink: (id: string) => ["crm", "contact", id, "buyerLink"] as const,
   contactEnrichment: (id: string) => ["crm", "contact", id, "enrichment"] as const,
   enrichmentProposals: ["crm", "enrichment", "proposals"] as const,
   dealsAll: ["crm", "deals"] as const, deals: (query: DealListQuery = {}) => ["crm", "deals", query] as const,
@@ -40,6 +41,7 @@ export const keys = {
   approvalDesk: ["approvals", "desk"] as const, approval: (id: string) => ["approvals", "detail", id] as const,
   alerts: ["alerts"] as const, othersAlerts: ["alerts", "others"] as const,
   inboxAll: ["inbox"] as const, threads: ["inbox", "threads"] as const, thread: (id: string) => ["inbox", "thread", id] as const,
+  orderReplies: (contactId: string) => ["inbox", "orderReplies", contactId] as const,
   agentsAll: ["agents"] as const, agentActor: ["agents", "actor"] as const,
   followUp: ["agents", "followup", "status"] as const, followUpRuns: ["agents", "followup", "runs"] as const,
   followUpRun: (id: string) => ["agents", "followup", "run", id] as const,
@@ -215,6 +217,11 @@ export const useAgentKindStatus = (kind: TemplatedKind) =>
   useApiQuery((k) => k.agentKind(kind), (a, s) => a.getAgentKindStatus(kind, { signal: s }), FRESH_MIN);
 export const useTemplate = (kind: TemplatedKind, allowed: boolean) =>
   useApiQuery((k) => k.template(kind), (a, s) => a.getTemplate(kind, { signal: s }), { enabled: allowed, staleTime: 0 });
+/** Hidden until the server says yes: an older API and a failed read are both "not offered" (C-45). */
+export const useOrderRepliesOffered = (contactId: string, allowed: boolean): boolean => useApiQuery((k) => k.orderReplies(contactId),
+  (a, s) => a.getOrderRepliesOffer(contactId, { signal: s }), { enabled: allowed, staleTime: 60_000, retry: NO_NOT_FOUND_OR_FORBIDDEN }).data?.offered === true;
+export const useBuyerLink = (contactId: string, allowed: boolean) => useApiQuery((k) => k.buyerLink(contactId),
+  (a, s) => a.getBuyerLink(contactId, { signal: s }), { enabled: allowed, retry: NO_NOT_FOUND_OR_FORBIDDEN });
 export const useContactEnrichment = (id: string) => useApiQuery((k) => k.contactEnrichment(id),
   (a, s) => a.getContactEnrichment(id, { signal: s }),
   { refetchInterval: pollWhile(4_000, (d) => d.requests.some((r) => ["pending", "leased", "uncertain"].includes(r.status))) });

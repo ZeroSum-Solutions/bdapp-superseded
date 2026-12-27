@@ -13,6 +13,7 @@ import { browserZone, useBookings, useContact, useContactEnrichment, useDeals, u
 import { useCan } from "@/lib/session";
 import { formatDay, formatTime } from "@/lib/time";
 import { formatPhone, relativeTime } from "@/lib/utils";
+import { FaireLink } from "./faire-link";
 import { NewDealButton } from "./new-deal-dialog";
 import { BackLink, LIST_CLS, META_CLS, MUTED_CLS, Notice, QueryBody, ROW_CLS, TitledCard, useEnv, useIntentMutation } from "./shared";
 
@@ -121,6 +122,7 @@ export function ContactDetail({ id }: { id: string }) {
         </div>
         <div className="space-y-4">
           <CompanyDetails contactId={id} />
+          <FaireLink contactId={id} />
           <TitledCard id="reach-title" title="Contact">
             <ul className="space-y-1">{reach.map(([href, Icon, text]) => (
               <li key={href}><a href={href} className="flex min-h-11 items-center gap-3 text-sm text-fg hover:text-accent">
