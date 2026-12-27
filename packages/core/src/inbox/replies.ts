@@ -42,7 +42,7 @@ export const orderReplyLock = async (tx: Transaction, t: string, replyId: string
  *  stands. Any other reply passes. */
 export function assertOrderReplyAddress(lock: OrderReplyLock, address: string | null): void {
   if (lock && (address === null || lock.destination !== address || !lock.linkStands))
-    throw new Conflict("This order reply can go only to the address the order was placed from; look the order up again",
+    throw new Conflict("This order reply can go only to the address it was checked for; look the order up again",
       { reason: "order_reply_address" });
 }
 /** connections.md C-34: a proposal about an order reply waits for an erasure or holds it off, and is refused once the reply has ended. */

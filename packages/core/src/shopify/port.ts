@@ -1,6 +1,6 @@
 // Connections C-21..C-24: signed HTTP port, local port, and worker route dispatcher for native Shopify ops.
 import {
-  SHOPIFY_OPERATIONS, SHOPIFY_PATH_PREFIX, shopifyClaimCancelRequestSchema, shopifyClaimCancelResponseSchema,
+  SHOPIFY_OPERATIONS, orderCodeSendResponseSchema, shopifyOrderCodeCheckRequestSchema, shopifyOrderCodeSendRequestSchema, SHOPIFY_PATH_PREFIX, shopifyClaimCancelRequestSchema, shopifyClaimCancelResponseSchema,
   shopifyClaimConfirmRequestSchema, shopifyClaimConfirmResponseSchema, shopifyClaimStartRequestSchema,
   shopifyClaimStartResponseSchema, shopifyClaimStatusRequestSchema, shopifyClaimStatusResponseSchema,
   shopifyCreateHubRequestSchema, shopifyCreateHubResponseSchema, shopifyOpenRequestSchema, shopifyOpenResponseSchema,
@@ -24,6 +24,8 @@ const RPC = {
   claimConfirm: ["claim_confirm", shopifyClaimConfirmRequestSchema, shopifyClaimConfirmResponseSchema],
   orders: ["orders", shopifyOrdersRequestSchema, shopifyOrdersResponseSchema],
   orderLookup: ["order_lookup", shopifyOrderLookupRequestSchema, shopifyOrderLookupResponseSchema],
+  orderCodeSend: ["order_code_send", shopifyOrderCodeSendRequestSchema, orderCodeSendResponseSchema],
+  orderCodeCheck: ["order_code_check", shopifyOrderCodeCheckRequestSchema, shopifyOrderLookupResponseSchema],
 } as const;
 type Method = keyof typeof RPC;
 const BY_OP = Object.fromEntries(Object.entries(RPC).map(([m, [op, req]]) => [op, { method: m as Method, req }])) as unknown as
@@ -54,7 +56,9 @@ export const handleShopifyOperation = (
   const run = async (d: never, s?: AbortSignal) =>
     operation === "claim_status" ? { claim: await worker.claimStatus(d) }
       : operation === "orders" ? worker.orders(d, s)
-        : operation === "order_lookup" ? worker.orderLookup(d, s) : worker[method](d);
+        : operation === "order_lookup" ? worker.orderLookup(d, s)
+          : operation === "order_code_send" ? worker.orderCodeSend(d, s)
+            : operation === "order_code_check" ? worker.orderCodeCheck(d, s) : worker[method](d);
   return dispatchRpc(req, run, rawBody, signal);
 };
 export const createLocalShopifyPort = (worker: ShopifyWorkerOps): ShopifyPort => bindPort(async (op, req, schema, s) => {

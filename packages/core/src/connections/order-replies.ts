@@ -1,4 +1,4 @@
-// Connections C-31, C-33: a drafted reply to "where is my order". The order goes only to the matched address (`assertOrderReplyAddress`).
+// Connections C-31, C-33: a drafted reply to "where is my order". The order goes only to the address that was matched or that a code confirmed (`assertOrderReplyAddress`).
 import {
   APPROVAL_DEFAULT_MINUTES, Conflict, MAX_REPLY_LENGTH, NotFound, ORDER_REPLY_DRAFT_ACTION, TenantDenied, ValidationFailed,
   draftOrderReplyCommandSchema, draftOrderReplyOutputSchema, draftOrderReplyRequestSchema, orderRepliesQuerySchema, type ActionCommand, type ActionResult, type Fact,
@@ -74,6 +74,7 @@ type Answered = Extract<OrderLookupAnswer, { outcome: "matched" | "not_matched" 
 interface OrderReplyCheck {
   readonly replyEmail: string; readonly answer: Answered; readonly stores: readonly StoreMark[];
   /** C-44: set when Faire was asked. */ readonly link: LiveLink | undefined;
+  /** C-46: a code was asked about, not the address. */ readonly codeId: string | undefined;
 }
 /** A store as it was before it was asked. An erasure moves the mark (C-34), so an answer from before it is not written after it. */
 export interface StoreMark { readonly id: string; readonly mark: string }
@@ -102,13 +103,19 @@ const valueOf = <T>(fact: Fact<T>): T | null => (fact.status === "known" ? fact.
 export const draftOrderReplyHandler = actionHandler(
   createTarget("inbox_replies", "inbox_reply", "reply", "An order reply needs an inbox_reply target"), draftOrderReplyCommandSchema,
   async ({ tx, command, binding: { tenantId: t, actorId }, clock, config, payload: p }) => {
-    const { replyEmail, answer, stores, link } = checkOf(config), order = answer.outcome === "matched" ? answer : null;
+    const { replyEmail, answer, stores, link, codeId } = checkOf(config), order = answer.outcome === "matched" ? answer : null;
     // The connection first: nothing that holds a connection's lock may wait for a draft that holds the contact's.
     if (order) await lockAskedStore(tx, t, order.connectionId, stores);
     // C-44: a Faire order rests on the link, so the link must be the one that was asked about, and still live.
     const linkId = order && link?.connectionId === order.connectionId ? link.id : null;
     if (linkId !== null && (await liveLink(tx, t, p.contactId, replyEmail, clock(), true))?.id !== linkId)
       throw new Conflict("The customer's link to the retailer changed during the lookup", { reason: "concurrent_update" });
+    if (codeId !== p.codeId) throw new ValidationFailed("The code is not the one that was checked");
+    // C-46: a code tells one order, once, to the address that it was checked for.
+    if (codeId !== undefined && !(await qHit(tx, `UPDATE order_codes SET used_at=$6
+        WHERE tenant_id=$1 AND id=$2 AND contact_id=$3 AND order_number=$4 AND reply_email=$5 AND used_at IS NULL AND expires_at > $6 RETURNING 1`,
+      [t, codeId, p.contactId, p.orderNumber, replyEmail, clock()])))
+      throw new Conflict("The code was used or ended during the lookup", { reason: "concurrent_update" });
     if (!(await rowOwned(tx, "SELECT 1 FROM crm_contacts WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [t, p.contactId])))
       throw new TenantDenied("Contact is not owned by this tenant");
     // The worker compared this address. If it is no longer the customer's, the answer is about someone else.
@@ -136,7 +143,7 @@ export const draftOrderReplyHandler = actionHandler(
   });
 
 /** C-43: which failure is told when several stores had one. */
-const FAILURES = ["off", "needs_reconnect", "permission_denied", "rate_limited", "busy", "unavailable", "not_connected"] as const;
+export const FAILURES = ["off", "needs_reconnect", "permission_denied", "rate_limited", "busy", "unavailable", "not_connected"] as const;
 export function refuse(outcome: (typeof FAILURES)[number]): never {
   switch (outcome) {
     case "off": throw new NotFound();
@@ -159,7 +166,18 @@ const offeredStores = (c: EdgeDependencies["connections"]): { readonly toolkits:
   const toolkits = [...(c?.shopify ? [SHOPIFY_TOOLKIT] : []), ...(c?.oauthToolkits?.includes(ETSY_TOOLKIT) ? [ETSY_TOOLKIT] : [])], faire = linksOffered(c);
   return c?.orderReplies && (toolkits.length > 0 || faire) ? { toolkits, faire } : null;
 };
-const requireContact = async (tx: Transaction, t: string, contactId: string) => {
+/** C-46: the kinds of store that can have a code sent, or null when codes are off. */
+export const codeStores = (c: EdgeDependencies["connections"]): readonly string[] | null => {
+  const toolkits = c?.orderReplyCodes === true ? offeredStores(c)?.toolkits : undefined;
+  return toolkits?.length ? toolkits : null;
+};
+/** Every store at once. A worker that did not answer is one store's failure: another may still have the order. */
+export const askEach = <A extends { readonly outcome: string }>(stores: readonly { readonly toolkit: string }[], ask: (toolkit: string) => Promise<A>) =>
+  Promise.all(stores.map((s): Promise<A | { readonly outcome: "unavailable" }> => tryConnector(ask(s.toolkit)).catch((e: unknown) => {
+    if (e instanceof ConnectionsRefused) return { outcome: "unavailable" as const };
+    throw e;
+  })));
+export const requireContact = async (tx: Transaction, t: string, contactId: string) => {
   if (!(await rowOwned(tx, "SELECT 1 FROM crm_contacts WHERE tenant_id=$1 AND id=$2", [t, contactId])))
     throw new TenantDenied("Contact is not owned by this tenant");
 };
@@ -179,9 +197,16 @@ export const createOrderRepliesOffer = ({ deps, tenantId, read }: {
     await requireContact(tx, tenantId, contactId);
     const offer = offeredStores(deps.connections), email = offer && await currentEmail(tx, tenantId, contactId);
     if (!offer || !email) return { offered: false };
-    return { offered: (await storesFor(tx, tenantId, contactId, email, offer, new Date(readClock(deps.clock)))).stores.length > 0 };
+    const now = new Date(readClock(deps.clock)), { stores } = await storesFor(tx, tenantId, contactId, email, offer, now);
+    const withCodes = codeStores(deps.connections);
+    if (!withCodes || !stores.some((s) => withCodes.includes(s.toolkit))) return { offered: stores.length > 0 };
+    const open = await qFirst<{ id: string; order_number: string; expires_at: Date }>(tx, `SELECT id, order_number, expires_at FROM order_codes
+      WHERE tenant_id=$1 AND contact_id=$2 AND reply_email=$3 AND used_at IS NULL AND expires_at > $4 ORDER BY created_at DESC, id LIMIT 1`, [tenantId, contactId, email, now]);
+    return { offered: true, codes: { open: open ? { codeId: open.id, orderNumber: open.order_number, expiresAt: open.expires_at.toISOString() } : null } };
   });
 };
+/** C-46: one answer for a wrong, ended or used code and for an order that is gone. */
+const codeNotConfirmed = () => new Conflict("The code was not confirmed", { reason: "code_not_confirmed" });
 /** C-33: the lookup happens between two transactions, never inside one; a retry with the same key asks nobody. */
 export function createOrderReplyDraft(host: {
   readonly deps: EdgeDependencies; readonly tenantId: string;
@@ -190,7 +215,7 @@ export function createOrderReplyDraft(host: {
 }) {
   const { deps, tenantId, runWith, read } = host;
   return async (body: unknown, key: unknown, signal?: AbortSignal) => {
-    const req = parseInput(draftOrderReplyRequestSchema, body), { id, ...rest } = keyedEnvelope(tenantId, parseKey(key), "inbox_reply");
+    const { code, codeId, ...asked } = parseInput(draftOrderReplyRequestSchema, body), req = { ...asked, ...(codeId === undefined ? {} : { codeId }) }, { id, ...rest } = keyedEnvelope(tenantId, parseKey(key), "inbox_reply");
     const finish = async (config: DispatchConfig) => parseInput(draftOrderReplyOutputSchema,
       await runWith(config)({ actionType: ORDER_REPLY_DRAFT_ACTION, ...rest, payload: { replyId: id, ...req } }), "result");
     const first = await read("inbox.drafts", async (tx) => {
@@ -202,6 +227,15 @@ export function createOrderReplyDraft(host: {
       // The dispatcher checks the plan again. Here it saves a read of the store for a draft that cannot be written.
       await planGate(tx, tenantId, ORDER_REPLY_DRAFT_ACTION, new Date(readClock(deps.clock)));
       const replyEmail = await requireEmail(tx, tenantId, req.contactId);
+      if (codeId !== undefined) {
+        const withCodes = codeStores(deps.connections);
+        if (!withCodes) throw new NotFound();
+        // Saves a read of the store. The worker counts the check, and the draft's transaction decides.
+        if (!(await qHit(tx, `SELECT 1 FROM order_codes WHERE tenant_id=$1 AND id=$2 AND contact_id=$3 AND order_number=$4 AND reply_email=$5
+            AND used_at IS NULL AND expires_at > $6`, [tenantId, codeId, req.contactId, req.orderNumber, replyEmail, new Date(readClock(deps.clock))])))
+          throw codeNotConfirmed();
+        return { replyEmail, link: undefined, stores: await askable(tx, tenantId, withCodes) };
+      }
       return { replyEmail, ...(await storesFor(tx, tenantId, req.contactId, replyEmail, offer, new Date(readClock(deps.clock)))) };
     });
     if (first === "replay") return finish({});
@@ -209,14 +243,14 @@ export function createOrderReplyDraft(host: {
     if (stores.length === 0) return refuse("not_connected");
     await chargeLimiter(limiter, runCharges(tenantId), signal);
     const { orderNumber } = req, question = { tenantId, orderNumber, replyEmail }, until = withDeadline(signal);
-    const ask = (toolkit: string): Promise<OrderLookupAnswer> => toolkit === SHOPIFY_TOOLKIT ? shopify!.orderLookup(question, until)
+    const ask = (toolkit: string): Promise<OrderLookupAnswer> => codeId !== undefined && code !== undefined
+      ? toolkit === SHOPIFY_TOOLKIT ? shopify!.orderCodeCheck({ tenantId, codeId, code }, until)
+        : connector.orderCodeCheck({ tenantId, codeId, code, toolkit: ETSY_TOOLKIT }, until)
+      : toolkit === SHOPIFY_TOOLKIT ? shopify!.orderLookup(question, until)
       : toolkit === FAIRE_TOOLKIT ? connector.orderLookup({ tenantId, orderNumber, toolkit, buyerId: link!.buyerId }, until)
       : connector.orderLookup({ ...question, toolkit: ETSY_TOOLKIT }, until);
-    const answers = await Promise.all(stores.map((s): Promise<OrderLookupAnswer> => tryConnector(ask(s.toolkit)).catch((e: unknown) => {
-      // Its worker did not answer. Another store may still have the order.
-      if (e instanceof ConnectionsRefused) return { outcome: "unavailable" };
-      throw e;
-    })));
-    return finish(checked({ replyEmail, answer: oneAnswer(answers), stores, link }));
+    const answer = oneAnswer(await askEach(stores, ask));
+    if (codeId !== undefined && answer.outcome !== "matched") throw codeNotConfirmed();
+    return finish(checked({ replyEmail, answer, stores, link, codeId }));
   };
 }

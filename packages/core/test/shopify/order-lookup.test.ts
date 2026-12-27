@@ -1,11 +1,11 @@
-// Order lookup (connections.md C-31, C-32) against Postgres and FakeShopify. Every buyer is synthetic.
+// Order lookup (connections.md C-31, C-32), and the one-time code that is sent to an order's own address (C-46), against Postgres and FakeShopify. Every buyer is synthetic.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { asService, type Transaction } from "@zs/db";
 import { createTestDatabase, createTwoTenantFixture, type TestDatabase, type TwoTenantFixture } from "@zs/db/testing";
 import { shopifyOrderLookupResponseSchema } from "@zs/contracts";
-import { createLocalShopifyPort, createShopifyClient, createShopifyNativeWorker, handleShopifyOperation, parseSealKeys,
-  type HubPort, type ShopifyNativeReport, type ShopifyWorkerOps } from "../../src/index.js";
+import { createLocalShopifyPort, createOrderCodes, createShopifyClient, createShopifyNativeWorker, handleShopifyOperation, parseSealKeys,
+  type CodeMail, type HubPort, type ShopifyNativeReport, type ShopifyWorkerOps } from "../../src/index.js";
 import { sealToken } from "../../src/shopify/seal.js";
 import { addMember, makeClock, seedConnection, T0, type TestClock } from "../connections/harness.js";
 import { CLIENT_ID, CLIENT_SECRET, FakeShopify, SHOP, SHOP_GID, type FakeOrder } from "./fake-shopify.js";
@@ -21,8 +21,11 @@ const members: Record<string, string> = {};
 const q = (sql: string, p?: unknown[]) => db.pool.query(sql, p);
 
 const onService = <T>(w: (tx: Transaction) => Promise<T>) => asService(db.servicePool, w);
-const makeNative = (o: { on?: boolean; fetch?: typeof fetch; service?: typeof onService } = {}) => createShopifyNativeWorker({
+const mails: CodeMail[] = [], CODE_KEY = Buffer.alloc(32, 9);
+const makeNative = (o: { on?: boolean; codes?: boolean; fetch?: typeof fetch; service?: typeof onService } = {}) => createShopifyNativeWorker({
   service: o.service ?? onService, clock, hub: {} as HubPort, newId: randomUUID, report: (e) => reports.push(e),
+  ...(o.codes ? { orderCodes: createOrderCodes({ service: onService, clock, key: CODE_KEY, report: () => undefined,
+    mail: async (m) => { mails.push(m); return { status: "accepted", providerMessageId: "m1" }; } }) } : {}),
   client: createShopifyClient({
     clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, apiVersion: "2026-10", fetch: o.fetch ?? fake.fetch, timeoutMs: 1000,
   }),
@@ -379,5 +382,49 @@ describe("the order in our own words (C-32)", () => {
     await ask("1001");
     expect(reports.pop()).toMatchObject({ code: "answered", ms: 40 });
     expect(reports).toEqual(Array(2).fill({ kind: "order_lookup", tenantId: fx.a.tenantId, connectionId: connA, code: "answered", ms: 0 }));
+  });
+});
+
+describe("a one-time code at Shopify (C-46)", () => {
+  const codeRow = async (orderNumber: string, tenantId = fx.a.tenantId, replyEmail = "ada.work@example.com") => {
+    const codeId = randomUUID(), contactId = randomUUID();
+    await q("INSERT INTO crm_contacts (tenant_id,id,display_name,normalized_email,created_at,updated_at) VALUES ($1,$2,'Guest',$3,$4,$4)", [tenantId, contactId, `${codeId}@example.com`, new Date(T0)]);
+    await q("INSERT INTO order_codes (tenant_id,id,contact_id,order_number,reply_email,created_by,created_at,expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+      [tenantId, codeId, contactId, orderNumber, replyEmail, members[tenantId], new Date(T0), new Date(T0 + 86_400_000)]);
+    return { tenantId, codeId };
+  };
+  const port = () => createLocalShopifyPort(worker);
+  beforeEach(() => { mails.length = 0; worker = makeNative({ codes: true }); });
+
+  it("goes to the order's buyer, and only that code brings the order back", async () => {
+    const ref = await codeRow("1002");
+    expect(await port().orderCodeSend(ref)).toStrictEqual({ outcome: "done" });
+    expect(mails.map((m) => [m.to, m.idempotencyKey])).toEqual([[BOB, `${ref.codeId}-${connA}`]]);
+    const code = /code: (\d{4}) (\d{4})/.exec(mails[0]!.text)!.slice(1).join(""), wrong = String((Number(code) + 1) % 100_000_000).padStart(8, "0");
+    expect(await port().orderCodeCheck({ ...ref, code: wrong })).toStrictEqual(NOT_MATCHED);
+    expect(await port().orderCodeCheck({ ...ref, code })).toMatchObject({ outcome: "matched", connectionId: connA, orderId: "2", order: { name: "#1002" } });
+    // The same code is worth nothing for another code's row, or once the order names another buyer.
+    expect(await port().orderCodeCheck({ ...(await codeRow("1002")), code })).toStrictEqual(NOT_MATCHED);
+    fake.orders = [order(2, "#1002", ADA)];
+    expect(await port().orderCodeCheck({ ...ref, code })).toStrictEqual(NOT_MATCHED);
+    expect(JSON.stringify(reports)).not.toContain("@");
+  });
+
+  it("answers alike and mails nobody for no order, no address, the customer's own address and another tenant's code", async () => {
+    const refs = [await codeRow("9999"), await codeRow("1003"), await codeRow("1001", undefined, ADA), { ...(await codeRow("1002")), tenantId: fx.b.tenantId }];
+    for (const ref of refs) expect(await port().orderCodeSend(ref)).toStrictEqual({ outcome: "done" });
+    expect(await port().orderCodeCheck({ ...refs[1]!, code: "12345678" })).toStrictEqual(NOT_MATCHED);
+    expect(mails).toEqual([]);
+  });
+
+  it("drops the code when the shop goes away during the read, and is off without the switch", async () => {
+    const ref = await codeRow("1002");
+    worker = makeNative({ codes: true, fetch: afterRead(1, () => q("UPDATE connections SET status='disconnecting' WHERE id=$1", [connA])) });
+    expect((await port().orderCodeSend(ref)).outcome).toBe("not_connected");
+    expect(mails).toEqual([]);
+    for (const o of [{}, { codes: true, on: false }]) {
+      worker = makeNative(o);
+      expect([await port().orderCodeSend(ref), await port().orderCodeCheck({ ...ref, code: "12345678" })]).toEqual(Array(2).fill({ outcome: "off" }));
+    }
   });
 });

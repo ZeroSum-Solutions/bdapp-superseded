@@ -7,7 +7,7 @@ import { actionOutSchema, httpsUrl, idSchema, instantSchema, intRange, obj, str,
 /** Native Shopify tier (connections.md C-21..C-33). */
 export const SHOPIFY_OPERATIONS = Object.freeze([
   "open", "create_hub", "redeem_claim", "sign_in", "claim_start", "claim_status", "claim_cancel", "claim_confirm", "orders",
-  "order_lookup",
+  "order_lookup", "order_code_send", "order_code_check",
 ] as const);
 export type ShopifyOperation = (typeof SHOPIFY_OPERATIONS)[number];
 export const SHOPIFY_PATH_PREFIX = "/internal/shopify/";
@@ -158,6 +158,17 @@ export const connectorOrderLookupRequestSchema = z.discriminatedUnion("toolkit",
 ]);
 export const connectorOrderLookupResponseSchema = shopifyOrderLookupResponseSchema;
 export type OrderLookupAnswer = ShopifyOrderLookupResponse;
+/** C-46: the worker reads the order number from the code's own row. */
+const orderCodeRef = { tenantId: idSchema, codeId: idSchema };
+/** Eight digits; the spaces and hyphens that people put in one are dropped. */
+export const orderCodeSchema = z.string().max(32).transform((v) => v.replace(/[\s-]/g, "")).pipe(z.string().regex(/^[0-9]{8}$/));
+export const shopifyOrderCodeSendRequestSchema = obj(orderCodeRef);
+export const shopifyOrderCodeCheckRequestSchema = obj({ ...orderCodeRef, code: orderCodeSchema });
+export const connectorOrderCodeSendRequestSchema = obj({ ...orderCodeRef, toolkit: z.literal(ETSY_TOOLKIT) });
+export const connectorOrderCodeCheckRequestSchema = obj({ ...shopifyOrderCodeCheckRequestSchema.shape, toolkit: z.literal(ETSY_TOOLKIT) });
+/** `done` says that nothing went wrong, never that a mail was sent. */
+export const orderCodeSendResponseSchema = z.discriminatedUnion("outcome", [obj({ outcome: z.literal("done") }), noAnswer]);
+export type OrderCodeSendAnswer = z.infer<typeof orderCodeSendResponseSchema>;
 /** C-44: whose order it is, asked only for an owner who is about to link that retailer to a customer. */
 export const connectorOrderBuyerRequestSchema = obj({ tenantId: idSchema, toolkit: z.literal(FAIRE_TOOLKIT), orderNumber: orderNumberSchema });
 export const connectorOrderBuyerResponseSchema = z.discriminatedUnion("outcome", [
@@ -168,15 +179,22 @@ export type OrderBuyerAnswer = z.infer<typeof connectorOrderBuyerResponseSchema>
 
 /** C-33: the drafted order reply. The stored action holds IDs, the number asked for and the outcome, never the order. */
 export const ORDER_REPLY_DRAFT_ACTION = "inbox.order-reply.draft";
-export const draftOrderReplyRequestSchema = obj({ contactId: idSchema, orderNumber: orderNumberSchema });
+const orderAsked = { contactId: idSchema, orderNumber: orderNumberSchema };
+/** C-46: with a code, both the code and which one it is. */
+export const draftOrderReplyRequestSchema = obj({ ...orderAsked, codeId: idSchema.optional(), code: orderCodeSchema.optional() })
+  .refine((r) => (r.codeId === undefined) === (r.code === undefined), "codeId and code go together");
 export const draftOrderReplyCommandSchema = targetCmd("inbox_reply", "replyId")(
-  ORDER_REPLY_DRAFT_ACTION, obj({ replyId: idSchema, ...draftOrderReplyRequestSchema.shape }));
+  ORDER_REPLY_DRAFT_ACTION, obj({ replyId: idSchema, ...orderAsked, codeId: idSchema.optional() }));
 export const draftOrderReplyOutputSchema = actionOutSchema(obj({
   replyId: idSchema, approvalId: idSchema, matched: z.boolean(), connectionId: idSchema.nullable(), orderId: storeOrderIdSchema.nullable(),
 }));
 /** C-45: whether a member can ask for such a draft for this customer now. It never says which store, or why not. */
 export const orderRepliesQuerySchema = obj({ contactId: idSchema });
-export const orderRepliesOfferSchema = obj({ offered: z.boolean() });
+/** C-46: `codes` is there only when a code can be sent. `open` is the customer's latest one that can still be used. */
+export const orderRepliesOfferSchema = obj({
+  offered: z.boolean(),
+  codes: obj({ open: obj({ codeId: idSchema, orderNumber: orderNumberSchema, expiresAt: instantSchema }).nullable() }).optional(),
+});
 export type OrderRepliesOffer = z.infer<typeof orderRepliesOfferSchema>;
 export const SHOPIFY_EMBEDDED_ADDRESS_HEADER = "x-zs-embedded-address";
 export const SHOPIFY_EMBEDDED_ADDRESS_SIGNATURE_HEADER = "x-zs-embedded-address-signature";

@@ -73,6 +73,8 @@ export type OauthRunResult =
 type NoOrder = { readonly kind: "not_matched" | "permission_denied" | "rate_limited" | "unavailable" }
   | { readonly kind: "refused"; readonly generation: string };
 export type OauthOrderResult = { readonly kind: "matched"; readonly orderId: string; readonly order: OrderStatus } | NoOrder;
+/** C-46: for the worker itself. */
+export type OauthPlacedResult = { readonly kind: "matched"; readonly orderId: string; readonly order: OrderStatus; readonly placedBy: string } | NoOrder;
 export type OauthBuyerResult = { readonly kind: "matched"; readonly buyerId: string; readonly buyerName: string } | NoOrder;
 export type OauthCancelResult = { readonly outcome: "cancelled"; readonly revokeFailed: boolean }
   | { readonly outcome: "not_found" | "unavailable" } | { readonly outcome: "in_progress"; readonly retryAfterSeconds: number };
@@ -475,6 +477,10 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
       if (placedBy === null) return { kind: "permission_denied" };
       return find.same(placedBy, asked) ? { kind: "matched", orderId, order } : { kind: "not_matched" };
     });
+  /** C-46: the order with the address that placed it, for the code that is sent there. */
+  const orderPlaced = (row: OauthConnectionRow, number: string, signal?: AbortSignal): Promise<OauthPlacedResult> =>
+    withOrder<OauthPlacedResult>(row, number, signal, ({ placedBy, orderId, order }) =>
+      placedBy === null ? { kind: "permission_denied" } : { kind: "matched", orderId, order, placedBy });
   /** C-44: whose order it is, for an owner. */
   const orderBuyer = (row: OauthConnectionRow, number: string, signal?: AbortSignal): Promise<OauthBuyerResult> =>
     withOrder<OauthBuyerResult>(row, number, signal, async ({ placedBy }, { buyer }, call) => {
@@ -565,6 +571,6 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
     }
   }
 
-  return { has, link, hasAttempt, complete, cancel, run, orderLookup, orderBuyer, check, finishDisconnect, sweep, reseal };
+  return { has, link, hasAttempt, complete, cancel, run, orderLookup, orderPlaced, orderBuyer, check, finishDisconnect, sweep, reseal };
 }
 export type OauthWorker = ReturnType<typeof createOauthWorker>;

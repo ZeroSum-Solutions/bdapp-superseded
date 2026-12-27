@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout } from "node:timers/promises";
 import {
-  createComposioClient, createConnectionsWorker, createOauthWorker, createShopifyClient, createShopifyNativeWorker,
+  createCodeMailer, createComposioClient, createConnectionsWorker, createOauthWorker, createOrderCodes, createShopifyClient, createShopifyNativeWorker,
   type ConnectionsWorker, type ConnectionsWorkerReport, type ShopifyNativeReport, type ShopifyNativeWorker,
 } from "@zs/core";
 import type { Pool } from "pg";
@@ -14,6 +14,7 @@ import { createShopifyHub } from "./shopify-hub.js";
 const NOTEWORTHY = new Set<ConnectionsWorkerReport["kind"]>([
   "reauthorize", "disconnect_retry", "sweep_failed", "health_failed", "pass_stopped",
   "oauth_call_failed", "oauth_unsealable", "oauth_not_configured", "cooldown", "account_mismatch", "link_orphan", "key_refused", "link_refused", "database_error",
+  "order_code_mail",
 ]);
 const NATIVE_NOTEWORTHY = new Set<ShopifyNativeReport["kind"]>(["needs_reauth", "non_expiring_refused", "hub_failed", "claim_locked", "order_data_request", "order_list_unreadable"]);
 type Logger = { info(m: string, e: unknown): void; warn(m: string, e: unknown): void };
@@ -37,7 +38,9 @@ export const startConnectionsWorker = (
   withSinglePool(env, "zs-connections", "Connections", (pool) => {
     const service = serviceOf(pool);
     const fetchOpt = deps.fetch ? { fetch: deps.fetch } : {};
-    const s = env.shopify;
+    const s = env.shopify, report = connectionsWorkerReporter(console);
+    const codes = env.orderCodes === null ? {} : { orderCodes: createOrderCodes({
+      service, clock: deps.clock, key: env.orderCodes.key, report, mail: createCodeMailer({ config: env.orderCodes.resend, ...fetchOpt }) }) };
     const native = s === null ? null : createShopifyNativeWorker({
       service, newId: randomUUID, clock: deps.clock,
       client: createShopifyClient({ clientId: s.clientId, clientSecret: s.secrets.current, apiVersion: s.apiVersion, ...fetchOpt }),
@@ -47,9 +50,8 @@ export const startConnectionsWorker = (
         auth: createSupabaseAuthAdmin({ projectRef: s.projectRef, serviceKey: s.serviceKey, ...fetchOpt }),
         report: (event) => console.warn("Shopify hub", event),
       }),
-      report: shopifyNativeReporter(console),
+      report: shopifyNativeReporter(console), ...codes,
     });
-    const report = connectionsWorkerReporter(console);
     // Also without its settings: connections and attempts that are left still have to end (C-39).
     const oauth = createOauthWorker({
       service, newId: randomUUID, clock: deps.clock, sleep: (ms) => setTimeout(ms), ...fetchOpt, report,
@@ -62,7 +64,7 @@ export const startConnectionsWorker = (
       ...(native === null ? {} : {
         native: { run: native.run, finishDisconnect: native.finishDisconnect, pass: native.pass },
       }),
-      oauth, orderReplies: env.orderReplies, orderReplyLinks: env.orderReplyLinks,
+      oauth, orderReplies: env.orderReplies, orderReplyLinks: env.orderReplyLinks, ...codes,
       report,
     });
     return { worker, native };

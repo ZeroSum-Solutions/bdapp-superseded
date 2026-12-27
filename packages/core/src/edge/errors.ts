@@ -45,7 +45,7 @@ const CONFLICT_REASONS = new Set([
   "upload_missing", ...ENRICHMENT_ERROR_CODES, ...OUTREACH_ERROR_CODES, "consent_required", "lease_lost", "intake_not_in_review",
   "intake_changed", "intake_target_changed", "plan_exists", "checkout_open", "checkout_closed", "no_customer", "founding_full",
   "billing_provider", "plan_read_only", "plan_limit", "plan_price_hold", "company_budget",
-  "store_not_connected", "store_needs_reconnect", "order_access_denied", "order_reply_address", "already_linked", "order_not_found",
+  "store_not_connected", "store_needs_reconnect", "order_access_denied", "order_reply_address", "already_linked", "order_not_found", "code_not_confirmed", "too_many_codes",
   "agents_stopped", "not_stopped", "not_held", "hold_changed", "outcome_unknown", "export_limit", "export_expired",
   "tester_code_invalid", "tester_code_used", "plan_not_free",
 ]);

@@ -302,7 +302,7 @@ describe("http client: inbox (I-8), home (H-1), deal details (H-3), and reads pa
     const got = [];
     for (const [i] of reasons.entries()) got[i] = await errOf(api.approveReply(REPLY, ikey(i + 1)));
     expect(got.map((e) => [e.message, isReplyConflict(e)])).toEqual([
-      ["This reply can go only to the address the order was placed from. The customer has a different address now."
+      ["This reply can go only to the address it was checked for. The customer has a different address now."
         + " For a new reply, the order must be looked up again.", true],
       ["No connected store can look up this customer's orders.", false],
       ["Your store needs to be connected again before we can look up orders.", false],

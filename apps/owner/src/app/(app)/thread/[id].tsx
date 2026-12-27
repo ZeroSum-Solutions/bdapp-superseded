@@ -19,8 +19,8 @@ const STATUS: Record<ReplyStatus, { label: string; tone: Tone }> = {
   draft: { label: "Draft", tone: "neutral" }, approved: { label: "Approved and queued", tone: "info" }, sent: { label: "Sent", tone: "success" },
   failed: { label: "Failed", tone: "danger" }, discarded: { label: "Discarded", tone: "neutral" },
 };
-const ORDER_ADDRESS = "This reply can go only to the address the order was placed from. Add that address to the customer record to approve it.";
-const LOOK_UP_AGAIN = "It can go only to the address the order was placed from. For a new reply, the order must be looked up again.";
+const ORDER_ADDRESS = "This reply can go only to the address it was checked for. Add that address to the customer record to approve it.";
+const LOOK_UP_AGAIN = "It can go only to the address it was checked for. For a new reply, the order must be looked up again.";
 
 function Incoming({ head, footer, children }: { head: string; footer: string; children: ReactNode }) {
   const { c } = useTheme();

@@ -70,6 +70,8 @@ Fixed rules:
    Closed by B03 (ZSB-41): the send approval binds the destination address in its digest, and
    the worker voids the send if the contact's address changes
    (`packages/core/src/delivery/worker.ts`, `recheck`).
+   One exception, switched off until Devin accepts it: the one-time code of `connections.md` C-46.
+   The owner approves one fixed mail to the address on an order, and is not shown that address.
 2. Money is read-only. An agent may show a balance and prepare a note. The owner releases money
    in the provider's own screen.
 3. Caps, quiet hours, suppression lists and kill switches are code outside the model

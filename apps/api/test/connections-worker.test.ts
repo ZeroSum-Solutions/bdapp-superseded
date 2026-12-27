@@ -29,7 +29,7 @@ describe("parseConnectionsEnv, internal routes, cron & log", () => {
       cronSecret: CRON_SECRET, worker: {
         env: "preview", composioApiKey: API_KEY, internalSecrets: { current: SECRET },
         serviceDatabaseUrl: ENV.CONNECTIONS_DATABASE_URL, databaseCaCert: undefined,
-        authConfigIds: { shopify: "ac_shopify" }, callbackUrl: ENV.CONNECTIONS_CALLBACK_URL, orderReplies: false, orderReplyLinks: false, shopify: null, oauth: null,},});
+        authConfigIds: { shopify: "ac_shopify" }, callbackUrl: ENV.CONNECTIONS_CALLBACK_URL, orderReplies: false, orderReplyLinks: false, orderCodes: null, shopify: null, oauth: null,},});
     const remote = "postgres://zs_connections@db.example.test:5432/postgres";
     expect([pc({ ...ENV, CONNECTIONS_INTERNAL_PREVIOUS_SECRET: PREV }).worker?.internalSecrets,
       pc({ ...ENV, CONNECTIONS_CALLBACK_URL: "http://127.0.0.1:3000/api/connections/callback" }).worker !== null,

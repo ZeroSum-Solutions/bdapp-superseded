@@ -193,8 +193,8 @@ const EmailBubble = ({ entry, zone }: { entry: EmailEntry; zone: string }) => (
   </IncomingBubble>
 );
 
-export const ADD_ORDER_ADDRESS = "This reply can go only to the address the order was placed from. Add that address to the customer record to approve it.";
-export const LOOK_UP_AGAIN = "It can go only to the address the order was placed from. For a new reply, the order must be looked up again.";
+export const ADD_ORDER_ADDRESS = "This reply can go only to the address it was checked for. Add that address to the customer record to approve it.";
+export const LOOK_UP_AGAIN = "It can go only to the address it was checked for. For a new reply, the order must be looked up again.";
 function ReplyBubble({ reply, zone, addressLocked = false, agentId = null, viewerId = null, children }: {
   reply: ReplyRecord; zone: string; addressLocked?: boolean; agentId?: string | null; viewerId?: string | null; children?: ReactNode;
 }) {

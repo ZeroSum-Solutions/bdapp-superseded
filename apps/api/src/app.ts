@@ -135,7 +135,7 @@ export function createApp(deps: AppDependencies) {
     ...(conn ? { connections: {
       connector: conn.connector, stateSecrets: conn.stateSecrets, limiter: conn.limiter ?? limiter(),
       ...(conn.reportQuota ? { report: conn.reportQuota } : {}), ...(conn.shopify ? { shopify: conn.shopify } : {}),
-      orderReplies: conn.orderReplies, orderReplyLinks: conn.orderReplyLinks === true, ...(conn.oauthToolkits ? { oauthToolkits: conn.oauthToolkits } : {}),
+      orderReplies: conn.orderReplies, orderReplyLinks: conn.orderReplyLinks === true, orderReplyCodes: conn.orderReplyCodes === true, ...(conn.oauthToolkits ? { oauthToolkits: conn.oauthToolkits } : {}),
     } } : {}),
     ...(sites ? { sites } : {}), ...(images ? { images } : {}), ...(outreach ? { outreach } : {}),
     ...(deps.alerts ? { alerts: deps.alerts } : {}), ...(deps.companion === true ? { companion: true } : {}),

@@ -1,7 +1,7 @@
 // Connections C-5, C-7, C-13, C-16: connect/disconnect action handlers and tenant reads.
 import {
   CONNECTION_CONNECT_ACTION, CONNECTION_CONNECTED_EVENT, CONNECTION_DISCONNECT_ACTION, CONNECTION_DISCONNECT_REQUESTED_EVENT,
-  Conflict, NotFound, ORDER_REPLY_DRAFT_ACTION, TenantDenied, ValidationFailed, connectConnectionCommandSchema, connectionSchema,
+  Conflict, NotFound, ORDER_CODE_SEND_ACTION, ORDER_REPLY_DRAFT_ACTION, TenantDenied, ValidationFailed, connectConnectionCommandSchema, connectionSchema,
   disconnectConnectionCommandSchema, isAccountDomain, isOauthToolkit, type Connection, type ConnectionTier, type Target,
 } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
@@ -13,6 +13,7 @@ import { findMembership } from "../members/access.js";
 import { catalogToolkit } from "./catalog.js";
 import { oauthProvider } from "./oauth/index.js";
 import { buyerLinkHandlers } from "./buyer-links.js";
+import { sendOrderCodeHandler } from "./order-codes.js";
 import { draftOrderReplyHandler } from "./order-replies.js";
 import { requireNotConnected } from "./shared.js";
 import { connectIdempotencyKey } from "./tokens.js";
@@ -124,5 +125,5 @@ export const disconnectConnectionHandler: ActionHandler = {
 
 export const connectionHandlers: Readonly<Record<string, ActionHandler>> = Object.freeze({
   [CONNECTION_CONNECT_ACTION]: connectConnectionHandler, [CONNECTION_DISCONNECT_ACTION]: disconnectConnectionHandler,
-  [ORDER_REPLY_DRAFT_ACTION]: draftOrderReplyHandler, ...buyerLinkHandlers,
+  [ORDER_REPLY_DRAFT_ACTION]: draftOrderReplyHandler, [ORDER_CODE_SEND_ACTION]: sendOrderCodeHandler, ...buyerLinkHandlers,
 });

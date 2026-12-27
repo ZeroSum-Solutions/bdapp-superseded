@@ -29,7 +29,7 @@ const BY_PERM: Record<string, string[]> = {
   "inbox.drafts": ["inbox.reply.draft", "inbox.reply.discard", "inbox.reply.undo", "inbox.reply.send", ORDER_REPLY_DRAFT_ACTION, "agent.kill", "agent.kind.kill", "browser.kill",
     "agent.tenant.stop", "agent.send.discard", "home.briefing.open",
     "companion.agreement.give", "companion.agreement.revoke", "companion.answer.report"],
-  approve: ["inbox.reply.resume", "inbox.reply.rebind", "approval.approve", "approval.reject", "agent.send.release",
+  approve: ["inbox.reply.resume", "inbox.reply.rebind", "approval.approve", "approval.reject", "inbox.order-code.send", "agent.send.release",
     "alert.device.add", "alert.device.remove"],
   intake: ["intake.item.link", "intake.item.reject"],
   members: ["member.invite", "member.change-role", "member.remove"],
@@ -66,8 +66,8 @@ let env: TestEnv, hour = 9, shade = 1, pubSlot = 0, custSlot = 0, startSlot = 0,
 let t: { tenantId: string; resourceId: string; pipelineId: string; stages: [string, string]; ownerId: string;
   dealId: string; contactId: string; pageId: string; publicResourceId: string; siteId: string; releaseId: string };
 /** Every lookup answers `not_matched`: the matrix is about who may ask. */
-const connections = { orderReplies: true, connector: {} as ConnectorPort, stateSecrets: { current: "s".repeat(32) }, limiter: { take: async () => ({ ok: true as const }) },
-  shopify: { orderLookup: async () => ({ outcome: "not_matched" as const }) } as unknown as ShopifyPort };
+const connections = { orderReplies: true, orderReplyCodes: true, connector: {} as ConnectorPort, stateSecrets: { current: "s".repeat(32) }, limiter: { take: async () => ({ ok: true as const }) },
+  shopify: { orderLookup: async () => ({ outcome: "not_matched" as const }), orderCodeSend: async () => ({ outcome: "done" as const }) } as unknown as ShopifyPort };
 const push = createECDH("prime256v1").generateKeys().toString("base64url");
 const testerCodes = { limiter: { take: async () => ({ ok: true as const }) } };
 const extra = () => ({ alerts: { publicKey: push }, connections, bookingKeys, billing: { stripe, plans: stubPlans() }, calendar: cal, sites, images, testerCodes, companion: true,
@@ -208,6 +208,7 @@ function operations(s: Session, actorId: string = randomUUID()) {
         return s.getFollowUpRun(id); },
     }],
     ["approve", {
+      sendOrderCode: () => s.sendOrderCode({ contactId: t.contactId, orderNumber: "1001" }, k()),
       approveReply: async () => s.approveReply(await ownDraft(), {}, k()),
       releaseHeldSend: async () => s.releaseHeldSend(...await heldSend(), k()),
       approveApproval: async () => s.approveApproval(await ownProp(true), {}, k()),

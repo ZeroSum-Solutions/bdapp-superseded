@@ -1,6 +1,6 @@
-// Connections worker env (connections.md C-2, C-3, C-7, C-9, C-21..C-24, C-32, C-42, C-43). Never reads process.env.
+// Connections worker env (connections.md C-2, C-3, C-7, C-9, C-21..C-24, C-32, C-42, C-43, C-46). Never reads process.env.
 import { OAUTH_TOOLKITS, type OauthToolkit } from "@zs/contracts";
-import { parseSealKeys, type OauthClient, type ShopifySealKeys } from "@zs/core";
+import { parseResendEnv, parseSealKeys, type OauthClient, type ResendConfig, type ShopifySealKeys } from "@zs/core";
 import { z } from "zod";
 import { formatIssues, optPair, secureUrlVariable, signingSecretVariable } from "../calendar/google-env.js";
 import { assertPinnedTls, caCertSchema, nonEmpty, parseCronSecret, pickNonEmpty } from "../delivery/worker-kit.js";
@@ -20,8 +20,20 @@ const schema = z.object({
   CONNECTIONS_DATABASE_URL: z.string({ error: REQ }).min(1, REQ), DATABASE_CA_CERT: caCertSchema,
   CONNECTIONS_SHOPIFY_AUTH_CONFIG_ID: z.string({ error: REQ }).regex(/^[A-Za-z0-9_-]{1,128}$/, "must be a Composio auth config ID"),
   CONNECTIONS_CALLBACK_URL: secureUrlVariable("CONNECTIONS_CALLBACK_URL", REQ), ORDER_REPLIES: switchSchema,
-  ORDER_REPLY_LINKS: switchSchema,
+  ORDER_REPLY_LINKS: switchSchema, ORDER_REPLY_CODES: switchSchema,
 });
+const CREQ = "is required when ORDER_REPLIES and ORDER_REPLY_CODES are on";
+/** C-46. A new key ends the codes that are out, so it has no previous one. */
+const codesSchema = z.object({
+  ORDER_CODE_KEY: sealKey("ORDER_CODE_KEY", CREQ), RESEND_API_KEY: z.string({ error: CREQ }), RESEND_FROM: z.string({ error: CREQ }),
+});
+export interface OrderCodesRuntimeEnv { readonly key: Uint8Array; readonly resend: ResendConfig }
+function parseOrderCodesEnv(vars: Readonly<Record<string, string | undefined>>): OrderCodesRuntimeEnv {
+  const parsed = codesSchema.safeParse(pickNonEmpty(vars, Object.keys(codesSchema.shape)));
+  if (!parsed.success) throw new Error(formatIssues(parsed.error));
+  const { ORDER_CODE_KEY, ...resend } = parsed.data;
+  return { key: Buffer.from(ORDER_CODE_KEY, "base64"), resend: parseResendEnv(resend) };
+}
 const nativeSchema = z.object({
   SHOPIFY_CLIENT_ID: z.string({ error: SREQ }).regex(/^[a-f0-9]{32}$/, "must be the app's client ID (32 hex characters)"),
   SHOPIFY_CLIENT_SECRET: z.string({ error: SREQ }).min(16).max(256), SHOPIFY_CLIENT_SECRET_PREVIOUS: z.string().min(16).max(256).optional(),
@@ -71,6 +83,7 @@ export interface ConnectionsWorkerRuntimeEnv {
   readonly shopify: ShopifyNativeRuntimeEnv | null; readonly oauth: OauthRuntimeEnv | null;
   /** C-43: the switch of C-32, for the `oauth` tier. */ readonly orderReplies: boolean;
   /** C-44: the second one, for Faire. */ readonly orderReplyLinks: boolean;
+  /** C-46: null when codes are off. */ readonly orderCodes: OrderCodesRuntimeEnv | null;
 }
 interface ConnectionsEnv { readonly worker: ConnectionsWorkerRuntimeEnv | null; readonly cronSecret: string | null }
 
@@ -151,6 +164,7 @@ export function parseConnectionsEnv(env: Readonly<Record<string, string | undefi
       authConfigIds: { shopify: d.CONNECTIONS_SHOPIFY_AUTH_CONFIG_ID }, callbackUrl: d.CONNECTIONS_CALLBACK_URL,
       shopify: parseShopifyNativeEnv(env), oauth: parseOauthEnv(env), orderReplies: d.ORDER_REPLIES === "on",
       orderReplyLinks: d.ORDER_REPLY_LINKS === "on",
+      orderCodes: d.ORDER_REPLIES === "on" && d.ORDER_REPLY_CODES === "on" ? parseOrderCodesEnv(env) : null,
     },
   };
 }

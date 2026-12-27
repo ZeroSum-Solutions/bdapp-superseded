@@ -5,7 +5,7 @@ import { createHmac, randomInt } from "node:crypto";
 import { z } from "zod";
 import {
   Conflict, PLAN_CATALOG, SHOPIFY_RECENT_ORDERS_DAYS, SHOPIFY_RECENT_ORDERS_FETCHED, SHOPIFY_RECENT_ORDERS_SHOWN,
-  memberEmailSchema, normalizeAccountLabel, shopifyRecentOrderSchema, type HubPlan,
+  memberEmailSchema, normalizeAccountLabel, shopifyRecentOrderSchema, type HubPlan, type OrderCodeSendAnswer, type OrderLookupAnswer,
   type ShopifyCreateHubResponse, type ShopifyOrdersResponse, type ShopifyPlanState,
   type ShopifyRecentOrder, type ShopifyRedeemClaimResponse, type ShopifySignInResponse,
   type shopifyClaimConfirmResponseSchema, type shopifyClaimViewSchema,
@@ -22,6 +22,7 @@ import {
   listOrdersQuery, listOrdersSearch, orderToRest, recentOrdersQuery,
 } from "./orders.js";
 import { eraseOrderReplies, heldOrderReplies, webhookCustomer } from "./order-erasure.js";
+import type { OrderCodeRef, OrderCodes } from "../connections/order-codes-worker.js";
 import { createOrderLookup, type LookupConnection } from "./order-lookup.js";
 import { redactStoreIdentity } from "./redact.js";
 import { SealError, openToken, sealToken, type SealKeys } from "./seal.js";
@@ -63,6 +64,7 @@ export interface ShopifyNativeDeps {
   readonly client: ShopifyClient; readonly clock: { now(): Date }; readonly config: ShopifyNativeConfig;
   readonly hub: HubPort; readonly report?: (event: ShopifyNativeReport) => void;
   readonly newId: () => string; readonly randomCode?: () => string;
+  /** C-46. Absent: off. */ readonly orderCodes?: OrderCodes;
 }
 export interface NativeConnectionRow {
   readonly tenant_id: string; readonly id: string; readonly external_account_id: string; readonly account_domain: string;
@@ -397,14 +399,20 @@ export function createShopifyNativeWorker(deps: ShopifyNativeDeps) {
     };
   }
 
-  /** C-32: tenant-authenticated; the buyer email is compared inside `order-lookup.ts` and goes nowhere else. */
-  const orderLookup = createOrderLookup<InstallRow>({
+  /** C-32: tenant-authenticated; the buyer email is compared inside `order-lookup.ts` and goes nowhere else but to C-46's code. */
+  const { orderLookup, foundOrder } = createOrderLookup<InstallRow>({
     enabled: config.orderReplies === true, graphql: client.graphql, access: ensureAccess, needsReauth: markNeedsReauth, nowMs,
     connectionOf: (tenantId) => db.qRow<LookupConnection>(
       `SELECT id, status::text AS status, external_account_id, account_domain FROM connections
        WHERE tenant_id=$1 AND tier='native' AND toolkit='shopify' AND status IN ('active','reauthorize')`, [tenantId]),
     report: (e) => report({ kind: "order_lookup", ...e }),
   });
+  /** C-46. */
+  const codes = config.orderReplies === true ? deps.orderCodes : undefined;
+  const orderCodeSend = async (input: OrderCodeRef, signal?: AbortSignal): Promise<OrderCodeSendAnswer> =>
+    codes ? codes.send(input, foundOrder, signal) : { outcome: "off" };
+  const orderCodeCheck = async (input: OrderCodeRef & { readonly code: string }, signal?: AbortSignal): Promise<OrderLookupAnswer> =>
+    codes ? codes.check(input, foundOrder, signal) : { outcome: "off" };
 
   async function authVerifiedOwner(idToken: string, checkLock = false, requireUnlinked = true) {
     const auth = await authenticate(idToken, false);
@@ -794,7 +802,7 @@ export function createShopifyNativeWorker(deps: ShopifyNativeDeps) {
   }
 
   return {
-    open, orders, orderLookup, createHub, claimStart, claimStatus, claimCancel, redeemClaim,
+    open, orders, orderLookup, orderCodeSend, orderCodeCheck, createHub, claimStart, claimStatus, claimCancel, redeemClaim,
     claimConfirm, signIn, run, finishDisconnect, webhook, pass, probe,
   };
 }

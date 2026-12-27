@@ -111,7 +111,7 @@ export async function createServer(
     ...(conn === null || connPort === null ? {} : { connections: {
       connector: createHttpConnectorPort(connPort), shopify: createHttpShopifyPort(connPort),
       ...(env.publicIntake === null ? {} : { clientIp: env.publicIntake.clientIp }), stateSecrets: conn.stateSecrets,
-      returnUrl: conn.returnUrl, embeddedAddressSecret: conn.embeddedAddressSecret, orderReplies: conn.orderReplies, orderReplyLinks: conn.orderReplyLinks, oauthToolkits: conn.oauthToolkits,
+      returnUrl: conn.returnUrl, embeddedAddressSecret: conn.embeddedAddressSecret, orderReplies: conn.orderReplies, orderReplyLinks: conn.orderReplyLinks, orderReplyCodes: conn.orderReplyCodes, oauthToolkits: conn.oauthToolkits,
       reportQuota: (e) => { if (["failed", "capped", "commit_unknown"].includes(e.outcome)) warn("Connections connect refund", e); },
       report: (e) => {
         if (e.outcome.startsWith("error:") && !["error:browser_mismatch", "error:rate_limited"].includes(e.outcome))

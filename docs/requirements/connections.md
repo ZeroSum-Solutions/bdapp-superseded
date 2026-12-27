@@ -1,12 +1,16 @@
 # Connections: one place a business connects its outside accounts
 
-Status: revision 9 (2026-12-27). Built: the managed tier and the native Shopify tier (C-18 to
-C-30), and order replies of revisions 5, 7, 8 and 9 (C-31 to C-34, C-43 to C-45; matrix: `conformance.md`), which ship switched off;
+Status: revision 10 (2026-12-27). Built: the managed tier and the native Shopify tier (C-18 to
+C-30), and order replies of revisions 5 and 7 to 10 (C-31 to C-34, C-43 to C-46; matrix: `conformance.md`), which ship switched off;
 the Etsy, Klaviyo, Shippo and Faire connections of revision 6 (C-35 to C-42), each off until its keys are set. The App Store listing was submitted on 2026-11-08
 and was awaiting review on 2026-11-20. Code follows this file; a change to a
 numbered rule needs a new revision of this file first. Extends `hub-access.md` (H-1..H-12):
 connection reads are new `/mcp` tools behind a new scope, under the same token guard,
 limits and usage rules. Reuses the connect shapes of `google-calendar.md` (G-1, G-2, G-4).
+
+Revision 10 (2026-12-27, part of ZSB-85): a one-time code for a customer who writes from another address than the one they ordered with. Added: C-46, after C-45,
+behind its own switch, off by default. Changed: C-31 (a code that was sent to the order's own mailbox and came back counts as a match), C-33 (a draft can carry that code), C-34 (what the hub keeps for it, and erasing by
+address), C-42 (its settings) and C-45 (the offer can say that a code is possible). Faire has no address to send a code to, so it has none. With the switch off everything is as in revision 9.
 
 Revision 9 (2026-12-27, part of ZSB-85): screens for order replies and for the Faire link. Added: C-45, after C-44, with one read
 that tells a member's screen whether an order question can be answered for a customer. No other rule changed: what is asked, matched, drafted and sent is as in revision 8.
@@ -1179,7 +1183,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
     Hub mid-read, stale answer, orders after hub creation, proxy abort and signed address).
 
 - **C-31 Who may hear about an order (added 2026-12-24, `docs/vision.md` section 6, Q2).** Order details go
-  only to the address the order was placed from.
+  only to the address it was checked for.
   - **The match.** The *reply address* is the contact's current email, the one the reply will be sent
     to (`delivery.md` D-6), read from the CRM on the server. The *buyer email* is the order's own
     `email` at Shopify, or the receipt's own `buyer_email` at Etsy (C-43). Both pass `contactEmailInputSchema` (trim, ASCII, lower case; `crm.md` C-2: plus
@@ -1203,8 +1207,8 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   - **A failed read is not a failed match.** When the store cannot be read (C-32) nothing is drafted
     and nothing is said about the order. Telling a customer "we could not match you" would be untrue. A member
     sees that the read failed; the customer sees nothing.
-  - Not built: the one-time code to the buyer email, the other way that Q2 allows. A customer who writes
-    from another address is answered by a person.
+  - **The other way: a one-time code (C-46, revision 10).** An owner can have a code sent to the order's own email. A customer who gives that code back in the conversation has shown that they read
+    that mailbox, and the order may then be told to the address they write from. Where codes are off, or the store is Faire, a customer who writes from another address is answered by a person.
 - **C-32 The order lookup at Shopify.** Worker operation `order_lookup` (`POST /internal/shopify/order_lookup`),
   body `{tenantId, orderNumber, replyEmail}`, native tier only.
   - **Off by default.** `ORDER_REPLIES` (`on` or `off`, default `off`), in the worker project and in the API project. The worker, when
@@ -1252,6 +1256,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   answers 201 `{actionId, result: {replyId, approvalId, matched, connectionId, orderId}}` (the last two null when not matched). Which
   store is asked, and what several answers make together, is C-43. Members only: no
   automation token has a scope for it, and it can never be a proposal (`approvals.md` A-5).
+  - With `codeId` and `code` as well (revision 10), the stores check that code instead of the address: C-46 says what differs.
   - The API checks that it is switched on (404, C-32), reads the contact's address (409 `no_email` without one) and the plan (409 `plan_read_only`, PL-8), charges
     C-12's two buckets, asks the worker, and only then opens the action's transaction. No transaction is held while Shopify answers. A retry with the
     same key returns the first draft and asks nobody; the same key for another order is refused. Two calls with the same key at the
@@ -1318,6 +1323,8 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
     (C-33), for that store and every business it was ever connected to. An order ID may come as a number, as text or as
     Shopify's `gid://shopify/Order/…`. When the list is missing or has an entry of another kind, the rest is still erased and one
     warning (`order_list_unreadable`) gives the number of such entries.
+  - A code (C-46): its row keeps the quoted number and the customer's own address for 24 hours and until the next pass, and nothing from the order. The mail service has the buyer's address and the text, as for any mail. A reply drafted after
+    a code is erased by its order like any other. It is *not* found by the buyer's address, because the hub never learnt that the two belong together: a request that names only an address needs the order numbers too.
   - The erasure is one transaction with the event's record, whatever state a reply is in. In all of those places the text reads
     `[erased]`, a typed note too, and the number, the order ID and the connection ID are gone. A proposal gets its ordinary summary back,
     and one for another action than the send keeps only the reply's ID as its payload.
@@ -1456,6 +1463,8 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
     provider's approval of the app.
   - The worker of this tier reads `ORDER_REPLIES` too, the same variable as C-32 with the same default.
   - `ORDER_REPLY_LINKS` (`on` or `off`, default `off`), in this worker and in the API: C-44. It does nothing without `ORDER_REPLIES`.
+  - `ORDER_REPLY_CODES` (`on` or `off`, default `off`), in this worker and in the API: C-46. It does nothing without `ORDER_REPLIES`. Where both are on, the worker also needs `ORDER_CODE_KEY` (32 random bytes
+    in base64, used for nothing else), `RESEND_API_KEY` and `RESEND_FROM`, and does not start without them.
 - **C-43 Order replies from Etsy, and from more than one store (added 2026-12-27).** C-31, C-33 and C-34 hold as they stand.
   - **The operation.** `order_lookup` on the connections worker (`POST /internal/connections/order_lookup`), body
     `{tenantId, toolkit: "etsy", orderNumber, replyEmail}`, signed like the others. It gives the answers of C-32, with the same bounds. Off by default:
@@ -1521,7 +1530,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   - **Logs.** One `order_lookup` or `order_buyer` line as in C-43: never the number, the retailer or the address.
   - Deploy order: the migration, the workers, then the API. A worker from before this revision refuses both requests, which reads as a store that does not answer (503). To roll back, turn both switches off, then the API, then the workers: an API from before this revision knows no links, and only the newer delivery worker still checks them.
 - **C-45 The screens (added 2026-12-27, revision 9).** Until now a member could ask for an order reply through the API only.
-  - **The read.** `GET /v1/inbox/order-replies?contactId=<id>`, permission `inbox.drafts`, answers `{offered}`. It is `true` when order replies are on, the customer has an email address and at least one store
+  - **The read.** `GET /v1/inbox/order-replies?contactId=<id>`, permission `inbox.drafts`, answers `{offered}`, and `codes` too where C-46 is on. `offered` is `true` when order replies are on, the customer has an email address and at least one store
     would be asked for this customer (C-43, C-44: Faire only through a live link). It asks no store, is charged to no bucket, and never says which store or why not. Another business's customer is 403.
     It is a hint for the screen: the draft checks everything again.
   - **In a conversation** with a customer, in the dashboard and in the owner app, a member with `inbox.drafts` gets a place for the order number when `offered` is `true`, and nothing at all otherwise. When the offer ends after a lookup,
@@ -1531,6 +1540,37 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   - **On a customer's page** in the dashboard, an owner sees the Faire link of C-44 and can make or end it. It is shown when the routes of C-44 answer and there is a link or a connected Faire shop. Making it shows the retailer's
     name and the customer's address first, and confirms with exactly the ID and address that were shown. A refused confirmation goes back to the order number. Ending it says before the tap that waiting replies are withdrawn.
   - **Deploy order:** the API, then the dashboard and the app. In the other order the screens stay hidden.
+- **C-46 A one-time code to the order's own mailbox (added 2026-12-27, revision 10).** C-31's match fails for a buyer who writes from another address. The order's own email settles it: whoever reads that mailbox may
+  hear about the order. The code goes there, never to the address that asked.
+  - **Off by default.** `ORDER_REPLY_CODES` with `ORDER_REPLIES`, in the worker and in the API. Off: the route below is 404, a draft with a code is 404, and the worker answers `off`. Turning it on needs the owner's yes to two
+    changes: C-31's, and one exception to `docs/direction.md` fixed rule 1. An approval there names the recipient's address. Here the owner approves one fixed mail to *the address on that order*, which the owner is not shown.
+  - **Shopify and Etsy only.** Faire gives no address (C-44), so it is never asked for a code. ZSB-73 asks for a code path "for each connected provider"; for Faire that cannot be built.
+  - **Sending it.** `POST /v1/inbox/order-codes {contactId, orderNumber}` with an `Idempotency-Key`, permission `approve`, which only owners have. No automation token or agent has a way to it, and it can never be a proposal. It runs the
+    action `inbox.order-code.send`, which writes one `order_codes` row. Then every connected Shopify and Etsy store is asked to send. It answers 201 `{actionId, result: {codeId, expiresAt}}`.
+    - **The answer never tells whether there is such an order.** It is the same when the store has no such order, the order has no email, its email is already the customer's own, that address is suppressed, or the
+      mail service refuses it. The screen says "if that order exists, a code is on its way to the email on it".
+    - What is refused before anything is written: C-33's cases (no address, a read-only plan, no store that could answer, a full bucket). After it, a store that cannot be read refuses as in C-33, and a mail service that fails or
+      does not answer is 503. A 503 of the second kind can tell an owner, who owns the store, that the order exists.
+    - A retry with the same key makes no second code and asks the stores again. The mail service drops a repeat by its own key, which is the code's ID and the store's connection. A code older than 15 minutes is not sent any more.
+    - At most 3 codes in 24 hours for one customer, 3 for one order number and 20 for a business (409 `too_many_codes`). There is no limit per receiving address, because the API never learns it; every mail needs an owner's tap.
+  - **The row** (`order_codes`) holds the customer, the number they quoted, their address at that moment, who sent it, when it ends (24 hours), how many checks were made and when it was used. It never holds the code, the
+    buyer's address or whether an order was found. The API's role cannot read or write the number of checks. The worker's pass deletes rows that have ended.
+  - **The code** is 8 digits. The worker makes it from `ORDER_CODE_KEY`, the code's ID, the connection, the order and the buyer's address, and makes it again to check it. So it is stored nowhere, and a code for one order, store or address is
+    wrong for any other. A changed key ends the codes that are out.
+  - **The mail** is sent by the connections worker, so the buyer's address still never leaves it (C-32). Its words are fixed: the business's name, the code, when it ends, that someone asked about an order placed with this address, and that a
+    person who did not ask should ignore it and give the code to nobody. It has no order number, no order details and nothing that the customer wrote. The connection is read again before it goes (C-32). An address on the business's
+    suppression list gets nothing. It is no message of the business to a customer: it is in no conversation and does not count toward the plan's emails.
+  - **Using it.** The customer writes the code in the conversation, and a member types it in: `POST /v1/inbox/order-replies {contactId, orderNumber, codeId, code}`, permission `inbox.drafts`. Spaces and hyphens in the code are dropped.
+    - The code's row has to be this customer's, for this number and their present address, unused and not ended. The worker counts the check first, at most 10 for one code over all stores, then reads the order again, makes the code and compares it.
+    - Right: a matched draft (C-33), locked to the address that the customer writes from. In the draft's transaction the code is marked used, once: of two drafts at the same moment one is refused (409 `concurrent_update`).
+      The draft still waits for an owner's approval.
+    - Anything else, a wrong code, an ended or used one, too many checks, an order that is gone, is 409 `code_not_confirmed`, and nothing is written. There is no "not matched" draft here, and the member is not told which it was.
+      A store that cannot be read refuses as in C-33.
+    - The code is in no action, event, log or error.
+  - **The operations.** `order_code_send {tenantId, codeId}` and `order_code_check {tenantId, codeId, code}` on the Shopify worker, and the same with `toolkit: "etsy"` on the connections worker, signed like the others. The first
+    answers `done` or one of C-32's failures, the second as `order_lookup` does. The worker reads the number from the row, not from the caller. Logs: as C-32, and one warning when the mail service refused or failed, with no address.
+  - **The offer.** C-45's read has `codes: {open}` as well when codes are on and a store that can have one is connected. `open` is the customer's latest code that can still be used, `{codeId, orderNumber, expiresAt}`, or null.
+  - **Deploy order:** the migration, the workers, then the API. The switch goes on in the worker first and off in the API first.
 
 ## Acceptance
 
@@ -1548,6 +1588,13 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   hub, shows its status and a hub link; the stored token row shows a 90 day refresh token and
   an hour access token, a forced refresh rotates both; uninstall wipes the tokens and flips the
   connection; the three compliance webhooks and a bad HMAC behave as C-24; every C-27 case passes.
+
+## Known limits (revision 10)
+
+- **A code proves who reads the mailbox, not who bought.** Someone who shares or has taken over the buyer's mailbox can pass. A buyer can also be talked into handing a code over; the mail warns against it.
+- A code that could not be sent still counts toward the limits.
+- With both a Shopify and an Etsy store, one try uses two of the ten checks.
+- Not tested with a real store account or a real mailbox.
 
 ## Known limits (revision 9)
 
@@ -1680,10 +1727,10 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   `CONNECTIONS_SHOPIFY_AUTH_CONFIG_ID`, `CONNECTIONS_CALLBACK_URL`,
   `CONNECTIONS_CRON_SCHEDULE`.
   Revision 6 adds the names in C-42, each optional. Revision 7 adds `ORDER_REPLIES` (optional, C-43; a project that runs both workers sets it once), and revision 8
-  `ORDER_REPLY_LINKS` (optional, C-44).
+  `ORDER_REPLY_LINKS` (optional, C-44). Revision 10 adds `ORDER_REPLY_CODES` and `ORDER_CODE_KEY` (optional, C-46), and uses the project's `RESEND_API_KEY` and `RESEND_FROM`.
 - API project: `CONNECTIONS_WORKER_URL`, `CONNECTIONS_ENV`, `CONNECTIONS_INTERNAL_SECRET`,
   `CONNECTIONS_INTERNAL_PREVIOUS_SECRET` (optional), `CONNECTIONS_STATE_SECRET`,
   `CONNECTIONS_STATE_PREVIOUS_SECRET` (optional), `CONNECTIONS_RETURN_URL`, `ORDER_REPLIES` (optional, C-32),
-  `ORDER_REPLY_LINKS` (optional, C-44). The four secrets,
+  `ORDER_REPLY_LINKS` (optional, C-44), `ORDER_REPLY_CODES` (optional, C-46). The four secrets,
   previous ones included, must all differ; the API refuses to start otherwise.
 - Dashboard project: nothing new beyond its existing API address.

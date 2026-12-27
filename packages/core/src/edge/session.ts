@@ -87,6 +87,7 @@ export interface EdgeDependencies {
     /** connections.md C-32: `ORDER_REPLIES`, off when absent. The worker has the same switch. */
     readonly orderReplies?: boolean;
     /** C-44: `ORDER_REPLY_LINKS`, for Faire. Does nothing without `orderReplies`. */ readonly orderReplyLinks?: boolean;
+    /** C-46: `ORDER_REPLY_CODES`. Does nothing without `orderReplies`. */ readonly orderReplyCodes?: boolean;
   };
   readonly sites?: { readonly store: C.SiteObjectStore; readonly compiler: SiteCompiler; readonly syncTimeoutMs?: number };
   /** approvals.md A-18, A-21: what this server sends alerts to. `publicKey` is for browsers, `app` for the owner app. */
@@ -132,7 +133,7 @@ export const ACTION_PERMISSIONS: Readonly<Record<string, C.Permission>> = Object
       "crm.stage.rename", "crm.stage.reorder", "crm.stage.archive", "crm.stage.restore", "contact.enrichment.block"]],
     ["inbox.drafts", ["inbox.reply.draft", "inbox.reply.discard", C.UNDO_REPLY_ACTION, "inbox.reply.send", C.ORDER_REPLY_DRAFT_ACTION,
       C.BRIEFING_OPEN_ACTION, C.COMPANION_AGREE_ACTION, C.COMPANION_REVOKE_ACTION, C.COMPANION_REPORT_ACTION]],
-    ["approve", ["inbox.reply.resume", "inbox.reply.rebind", "approval.approve", "approval.reject"]],
+    ["approve", ["inbox.reply.resume", "inbox.reply.rebind", "approval.approve", "approval.reject", C.ORDER_CODE_SEND_ACTION]],
     ["intake", ["intake.item.link", "intake.item.reject"]],
     ["members", ["member.invite", "member.change-role", "member.remove"]],
     ["publish", ["site.create", "site.release.publish", "site.release.activate", "media.asset.upload", "media.variant.generate",
@@ -418,6 +419,7 @@ export function createSession(deps: EdgeDependencies, principal: Principal) {
     reportCompanion: (body: unknown, key: unknown) => reportCompanion(tenantId, body, key),
     draftOrderReply: conn.createOrderReplyDraft({ deps, tenantId, read, runWith }),
     orderRepliesOffer: conn.createOrderRepliesOffer({ deps, tenantId, read }),
+    sendOrderCode: conn.createOrderCodeSend({ deps, tenantId, read, runWith }),
     // IE-24/IE-33: email threads included only when caller asks.
     listThreads: inboxRead(C.listThreadsQuerySchema, "query",
       (tx, q, opts) => listThreads(tx, tenantId, q, opts)) as (q: unknown, opts?: InboxReadOptions) => ReturnType<typeof listThreads>,

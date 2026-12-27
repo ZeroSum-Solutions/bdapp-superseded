@@ -58,6 +58,7 @@ export const CORE_V1_ROUTES = [
     ["post", "/replies", async (c) => s(c).draftReply(await body(c), key(c)), 201],
     ["get", "/order-replies", (c) => s(c).orderRepliesOffer(c.req.query())],
     ["post", "/order-replies", async (c) => s(c).draftOrderReply(await body(c), key(c), c.var.signal), 201],
+    ["post", "/order-codes", async (c) => s(c).sendOrderCode(await body(c), key(c), c.var.signal), 201],
     ...([["approve", "approveReply"], ["discard", "discardReply"]] as const).map(([sub, op]): RouteDef =>
       ["post", `/replies/:id/${sub}`, async (c) => s(c)[op](pid(c), await body(c), key(c))]),
   ])],

@@ -8,6 +8,9 @@ const WORKER_ONLY = new Set(["connection_attempts", "connection_oauth_attempts",
   "shopify_claims", "outreach_mailboxes", "inbound_emails"]);
 const t = useTwoTenantDb();
 
+// Runtime reads these tables, but not this column.
+const HIDDEN_COLUMN: Record<string, string | undefined> = { order_codes: "attempts" };
+
 describe("tenant isolation under actual runtime and privileged roles", () => {
   it("checks every public tenant table from the catalog, including future migrations", async () => {
     await t.db.pool.query("CREATE TABLE public.test_catalog_discovery(tenant_id uuid NOT NULL REFERENCES tenants(tenant_id),"
@@ -25,10 +28,13 @@ describe("tenant isolation under actual runtime and privileged roles", () => {
       expect(tb, tb.name).toMatchObject({ rls: true, forced: true, policy: true, public_grants: false });
       const n = `public."${tb.name.replaceAll('"', '""')}"`;
       const ok = (await t.s.one<{ ok: boolean }>("select has_table_privilege('authenticated',$1,'SELECT') as ok", [n])).ok;
-      expect(ok, `${tb.name}: runtime SELECT`).toBe(!WORKER_ONLY.has(tb.name));
-      if (ok) {
-        expect(await t.a.count(`select * from ${n}`), tb.name).toBeGreaterThan(0);
-        expect(await t.b.count(`select * from ${n} where tenant_id=$1`, [t.a.id]), tb.name).toBe(0);
+      const hidden = HIDDEN_COLUMN[tb.name];
+      expect(ok, `${tb.name}: runtime SELECT`).toBe(!WORKER_ONLY.has(tb.name) && !hidden);
+      if (ok || hidden) {
+        const seen = hidden ? "tenant_id, id" : "*";
+        expect(await t.a.count(`select ${seen} from ${n}`), tb.name).toBeGreaterThan(0);
+        expect(await t.b.count(`select ${seen} from ${n} where tenant_id=$1`, [t.a.id]), tb.name).toBe(0);
+        if (hidden) await expectCode(t.a.exec(`select ${hidden} from ${n}`), "42501", undefined, tb.name);
       } else {
         await expectCode(t.a.exec(`select * from ${n}`), "42501", undefined, tb.name);
         await expectCode(t.b.exec(`select * from ${n} where tenant_id=$1`, [t.a.id]), "42501", undefined, tb.name);

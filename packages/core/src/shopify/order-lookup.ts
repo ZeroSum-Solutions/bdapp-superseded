@@ -1,5 +1,5 @@
 // Connections C-31, C-32: finds one order by the number a customer quoted and answers only when the reply address
-// is the order's buyer email. The buyer email never leaves this file: no answer, report or error carries it.
+// is the order's buyer email. The buyer email goes only to C-46's code: no answer, report or error carries it.
 import {
   ORDER_MAX_PARCELS, ORDER_MAX_SHIPMENTS, contactEmailInputSchema, orderNumberSchema, orderStatusSchema,
   trackingCarrierSchema, trackingNumberSchema, trackingUrlSchema,
@@ -7,7 +7,7 @@ import {
 } from "@zs/contracts";
 import { z } from "zod";
 import { asObj } from "../common.js";
-import { askStore } from "../connections/order-lookup.js";
+import { askStore, type FoundOrder, type NoAnswer } from "../connections/order-lookup.js";
 import type { ShopifyClient, ShopifyFailure } from "./client.js";
 import { FIND_ORDER_FIRST, findOrderQuery, findOrderSearch, orderStatusQuery } from "./orders.js";
 
@@ -79,11 +79,12 @@ export interface OrderLookupDeps<Row extends { readonly shop_id: string }> {
   readonly nowMs: () => number;
   readonly report: (event: { tenantId: string; connectionId: string | null; code: string; ms: number }) => void;
 }
-export interface OrderLookupInput { readonly tenantId: string; readonly orderNumber: string; readonly replyEmail: string }
+export interface OrderAsked { readonly tenantId: string; readonly orderNumber: string }
+export interface OrderLookupInput extends OrderAsked { readonly replyEmail: string }
 
 export function createOrderLookup<Row extends { readonly shop_id: string }>(deps: OrderLookupDeps<Row>) {
-  type Answer = ShopifyOrderLookupResponse;
-  async function look(input: OrderLookupInput, conn: LookupConnection, signal?: AbortSignal): Promise<Answer> {
+  type Answer = FoundOrder | NoAnswer;
+  async function find(input: OrderAsked, conn: LookupConnection, signal?: AbortSignal): Promise<Answer> {
     const access = await deps.access(conn.account_domain, signal);
     if (access.kind === "none") return { outcome: "not_connected" };
     if (access.kind === "reauth") return { outcome: "needs_reconnect" };
@@ -97,8 +98,8 @@ export function createOrderLookup<Row extends { readonly shop_id: string }>(deps
     const ask = (query: string, variables: Record<string, unknown>) =>
       deps.graphql(conn.account_domain, access.token, query, variables, signal);
 
-    const wanted = numberOf(input.orderNumber), replyEmail = fits(contactEmailInputSchema, input.replyEmail);
-    if (wanted === null || replyEmail === null) return { outcome: "not_matched" };
+    const wanted = numberOf(input.orderNumber);
+    if (wanted === null) return { outcome: "not_matched" };
     const found = await ask(findOrderQuery(), { first: FIND_ORDER_FIRST, query: findOrderSearch(wanted) });
     if (found.kind === "failed") return refused(found.reason);
     // "No match" is said only on a complete answer that shows it. Anything else is undecided: a customer is never told
@@ -115,13 +116,26 @@ export function createOrderLookup<Row extends { readonly shop_id: string }>(deps
     if (read.kind === "failed") return refused(read.reason);
     const node = asObj(read.data["order"]), email = node?.["email"], orderId = ORDER_GID.exec(id)![1]!;
     if (!node || node["id"] !== id || numberOf(node["name"]) !== wanted || (email !== null && typeof email !== "string")) return { outcome: "unavailable" };
-    if (fits(contactEmailInputSchema, email) !== replyEmail) return { outcome: "not_matched" };
-    const order = orderStatusOf(node);
-    return order ? { outcome: "matched", connectionId: conn.id, orderId, order } : { outcome: "unavailable" };
+    return { outcome: "found", connectionId: conn.id, orderId, placedBy: fits(contactEmailInputSchema, email), order: orderStatusOf(node) };
   }
+  async function look(input: OrderLookupInput, conn: LookupConnection, signal?: AbortSignal): Promise<ShopifyOrderLookupResponse> {
+    const replyEmail = fits(contactEmailInputSchema, input.replyEmail);
+    if (replyEmail === null) return { outcome: "not_matched" };
+    const out = await find(input, conn, signal);
+    if (out.outcome !== "found") return out;
+    if (out.placedBy !== replyEmail) return { outcome: "not_matched" };
+    return out.order ? { outcome: "matched", connectionId: out.connectionId, orderId: out.orderId, order: out.order } : { outcome: "unavailable" };
+  }
+  const around = <A extends { readonly outcome: string }>(input: OrderAsked, ask: (conn: LookupConnection) => Promise<A | NoAnswer>) =>
+    askStore<LookupConnection, A>({
+      enabled: deps.enabled, nowMs: deps.nowMs, connectionOf: () => deps.connectionOf(input.tenantId),
+      look: ask, report: (e) => deps.report({ tenantId: input.tenantId, ...e }),
+    });
 
-  return (input: OrderLookupInput, signal?: AbortSignal): Promise<Answer> => askStore({
-    enabled: deps.enabled, nowMs: deps.nowMs, connectionOf: () => deps.connectionOf(input.tenantId),
-    look: (conn) => look(input, conn, signal), report: (e) => deps.report({ tenantId: input.tenantId, ...e }),
-  });
+  return {
+    orderLookup: (input: OrderLookupInput, signal?: AbortSignal): Promise<ShopifyOrderLookupResponse> =>
+      around<ShopifyOrderLookupResponse>(input, (conn) => look(input, conn, signal)),
+    /** C-46: for the worker itself. */
+    foundOrder: (input: OrderAsked, signal?: AbortSignal): Promise<Answer> => around<FoundOrder>(input, (conn) => find(input, conn, signal)),
+  };
 }
