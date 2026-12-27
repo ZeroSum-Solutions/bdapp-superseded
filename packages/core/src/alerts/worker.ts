@@ -25,12 +25,13 @@ export const dueAlertTenants = async (tx: Transaction, now: Date, kinds: readonl
 interface Device { readonly id: string; readonly endpoint: string; readonly kind: Kind; readonly p256dh: string | null; readonly auth: string | null }
 interface Claim { readonly approval_id: string; readonly device_id: string; readonly expires_at: Date }
 /**
- * Committed before any call. The device lock and its `last_message_at` keep two workers apart. The approval's lock reads it as it
- * is now, and leaves one that is being decided to a later run.
+ * Committed before any call. The device lock and its `last_message_at` keep two workers apart: it waits, since the receipts of the
+ * same run lock the phone too, and then reads the row again. The approval's lock reads it as it is now, and leaves one that is
+ * being decided to a later run.
  */
 async function claim(tx: Transaction, tId: string, now: Date, kinds: readonly Kind[]) {
   const devices = await qAll<Device>(tx, `SELECT d.id,d.endpoint,d.kind,d.p256dh,d.auth FROM alert_devices d JOIN tenant_members m ON ${READY}
-    WHERE d.tenant_id=$4 ORDER BY d.id FOR UPDATE OF d SKIP LOCKED`, [now, APPROVERS, kinds, tId]);
+    WHERE d.tenant_id=$4 ORDER BY d.id FOR UPDATE OF d`, [now, APPROVERS, kinds, tId]);
   if (devices.length === 0) return [];
   const claims = await qAll<Claim>(tx, `WITH c AS (INSERT INTO approval_alerts AS x (tenant_id,approval_id,device_id,claimed_at)
       SELECT d.tenant_id,a.id,d.id,$1 FROM alert_devices d JOIN tenant_members m ON ${READY} JOIN approvals a ON ${WAITING}
@@ -63,9 +64,10 @@ const dueReceiptTenants = async (tx: Transaction, now: Date): Promise<string[]> 
   `SELECT tenant_id FROM alert_devices WHERE receipt_due_at<=$1 GROUP BY tenant_id ORDER BY min(receipt_due_at),tenant_id LIMIT ${TENANTS_PER_RUN}`, [now])).map((r) => r.tenant_id);
 interface Ticket { readonly id: string; readonly ticket: string; readonly ticket_at: Date }
 /** Committed before the call, so two workers never ask for the same receipt, and one that never comes is asked for again later. */
-const claimReceipts = (tx: Transaction, tId: string, now: Date) => qAll<Ticket>(tx, `UPDATE alert_devices SET receipt_due_at=$3
+const claimReceipts = async (tx: Transaction, tId: string, now: Date) => (await qAll<Ticket>(tx, `UPDATE alert_devices SET receipt_due_at=$3
   WHERE tenant_id=$1 AND id IN (SELECT id FROM alert_devices WHERE tenant_id=$1 AND receipt_due_at<=$2 ORDER BY receipt_due_at LIMIT ${RECEIPTS_PER_CALL} FOR UPDATE SKIP LOCKED)
-  RETURNING id,ticket,ticket_at`, [tId, now, new Date(now.getTime() + RECEIPT_WAIT_MS)]);
+  RETURNING id,ticket,ticket_at`, [tId, now, new Date(now.getTime() + RECEIPT_WAIT_MS)]))
+  .sort((a, b) => (a.id < b.id ? -1 : 1)); // The order in which a claim locks them.
 /** `ticket` in every statement: a phone that was turned on again meanwhile has none. */
 async function settleReceipts(tx: Transaction, tId: string, now: Date, tickets: readonly Ticket[], receipts: ReadonlyMap<string, Receipt> | null) {
   for (const { id, ticket, ticket_at } of tickets) {
