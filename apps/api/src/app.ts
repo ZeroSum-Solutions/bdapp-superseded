@@ -143,7 +143,7 @@ export function createApp(deps: AppDependencies) {
   };
   const requestEdge = (c: Context<AppEnv>) => {
     const timeLeft = () => c.var.deadline - deps.clock.now().getTime();
-    return { ...edge, db: withDeadline(edge.db, c.var.signal, timeLeft), timeLeft };
+    return { ...edge, db: withDeadline(edge.db, c.var.signal, timeLeft), settleDb: edge.db, timeLeft };
   };
 
   // Anonymous, webhook, OAuth, MCP, automation, and worker routes mount before /v1 member auth.

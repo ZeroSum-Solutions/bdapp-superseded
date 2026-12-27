@@ -13,17 +13,20 @@ const Terms = ({ offer }: { offer: CompanionDisclosure }) => (
     {offer.body.map((p) => <Txt key={p}>{p}</Txt>)}
   </View>
 );
+/** An owner's Agree does more than their own (CP-16). */
+const ForTeam = ({ show }: { show: boolean }) => show ? <Txt type="ui" tone="muted">Your team can then agree too, each for themselves.</Txt> : null;
 const row = { flexDirection: "row", flexWrap: "wrap", gap: SPACE[2] } as const;
 
 /** Under an answer that says "not understood". Agree asks the same sentence again, now with the model. */
 export function CompanionOffer() {
-  const { companion } = useApp(), { zone } = useZone(), { model, offer } = useCompanionModel(), change = useAgreement(), { asked, later, busy } = useCompanion();
+  const { companion } = useApp(), { zone } = useZone(), { model, owner, offer } = useCompanionModel(), change = useAgreement(), { asked, later, busy } = useCompanion();
   const sentence = asked && "say" in asked ? asked : null;
   // A refusal can end the offer, and its reason still has to show.
   if (later || (!change.isError && (!model || !offer || !sentence))) return null;
   return (
     <Card style={{ gap: SPACE[3] }} testID="companion-offer">
       {offer ? <Terms offer={offer} /> : null}
+      <ForTeam show={offer !== null && owner && model?.state === "off"} />
       {change.isError ? <ErrorNote error={change.error} /> : null}
       {model && offer && sentence ? (
         <View style={row}>
@@ -31,6 +34,10 @@ export function CompanionOffer() {
             onPress={() => void companion.after(() => change.mutateAsync({ provider: model.provider, wordingVersion: model.wordingVersion }), sentence, zone)} />
           <Btn variant="secondary" label="Not now" disabled={busy} onPress={companion.notNow} />
         </View>
+      ) : null}
+      {/* The answer to Agree was lost, and it did go through. */}
+      {change.isError && model?.agreed && model.state === "on" && sentence ? (
+        <Btn label="Ask again" disabled={busy} style={{ alignSelf: "flex-start" }} onPress={() => void companion.after(async () => change.reset(), sentence, zone)} />
       ) : null}
     </Card>
   );
@@ -60,16 +67,18 @@ export function ReportAnswer({ reportId }: { reportId: string }) {
 /** Account: how it stands for this member, with the way in and the way back. */
 export function CompanionModelCard() {
   const { model, owner, offer } = useCompanionModel(), change = useAgreement(), toast = useToast();
-  if (!model) return null;
+  // A refusal can end the card, and its reason still has to show.
+  if (!model) return change.isError ? <Tray title="AI companion"><Card><ErrorNote error={change.error} /></Card></Tray> : null;
   const stopped = owner ? "The AI model is stopped for your business. Your sentences are not sent to it." : "The AI model is stopped for your business. An owner has to resume it.";
   const says = model.state === "stopped" ? stopped
     : model.agreed ? model.state === "on" ? "The companion can ask an AI model when it does not recognise a sentence." : "You agreed to the AI model, but an owner has not turned it on."
-      : offer ? null : model.state === "off" ? "The companion uses no AI model. An owner has to turn it on first." : "Update the app to use the companion with an AI model.";
+      : offer ? null : model.state === "off" && !owner ? "The companion uses no AI model. An owner has to turn it on first." : "Update the app to use the companion with an AI model.";
   return (
     <Tray title="AI companion">
       <Card style={{ gap: SPACE[3] }} testID="companion-model">
         {says ? <Txt weight={700}>{says}</Txt> : null}
         {offer ? <Terms offer={offer} /> : null}
+        <ForTeam show={offer !== null && owner && model.state === "off"} />
         {change.isError ? <ErrorNote error={change.error} /> : null}
         {offer ? <Btn label={offer.agree} busyLabel="Turning on…" busy={change.isPending} style={{ alignSelf: "flex-start" }}
           onPress={() => change.mutate({ provider: model.provider, wordingVersion: model.wordingVersion }, { onSuccess: () => toast("The companion can now ask the AI model.") })} /> : null}

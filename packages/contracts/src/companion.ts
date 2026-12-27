@@ -92,7 +92,7 @@ export function companionDisclosure(provider: string, wordingVersion: number): C
       `When it does not recognise a sentence, it can ask an AI model run by ${name} what you meant.`,
       "It sends your sentence as you typed it, with today's date and whether a customer is open on your screen. "
         + "A name or a message you typed is part of that. Nothing is added from your customer list.",
-      "The model only picks what to show you. It can't send, approve or change anything. You can turn this off in Account.",
+      "The model only picks what to show you. It can't send, approve or change anything. You can turn this off for yourself in Account.",
     ],
     agree: "Agree",
   };

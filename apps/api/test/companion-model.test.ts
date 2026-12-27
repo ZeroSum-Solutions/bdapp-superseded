@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { COMPANION_WORDING_VERSION, companionAnswerSchema, companionStatusSchema } from "@zs/contracts";
-import { FAKE_MODEL_PRICES, createFakeCompanionModel } from "@zs/core";
+import { DEEPSEEK_DEFAULT_MODEL, FAKE_MODEL_ID, FAKE_MODEL_PRICES, createFakeCompanionModel } from "@zs/core";
 import { parseServerEnv } from "../src/config.js";
 import { BASE_ENV, checkBadEnv } from "./api-test-kit.js";
 import { appOnDatabase, call } from "./helpers.js";
@@ -68,7 +68,8 @@ describe("COMPANION_MODEL (CP-17)", () => {
     checkBadEnv(parseServerEnv, on, [
       [{}, "CEREBRAS_API_KEY"], [{ COMPANION_MODEL: "yes" }, "COMPANION_MODEL"], [{ COMPANION: "off" }, "COMPANION=on"],
       [{ AGENT_MODEL_PERSONAL_DATA: undefined }, "AGENT_MODEL_PERSONAL_DATA"], [{ AGENT_MODEL_PERSONAL_DATA: "deepseek" }, "AGENT_MODEL_PERSONAL_DATA"],
-      [{ CEREBRAS_API_KEY: key, CEREBRAS_MODEL: "some-model" }, "CEREBRAS_MODEL"], [{ CEREBRAS_API_KEY: key, REQUEST_TIMEOUT_MS: "5000" }, "REQUEST_TIMEOUT_MS"],
+      [{ CEREBRAS_API_KEY: key, CEREBRAS_MODEL: "some-model" }, "CEREBRAS_MODEL"],
+      [{ CEREBRAS_API_KEY: "  " }, "CEREBRAS_API_KEY"], ...[DEEPSEEK_DEFAULT_MODEL, FAKE_MODEL_ID].map((m) => [{ CEREBRAS_API_KEY: key, CEREBRAS_MODEL: m }, "CEREBRAS_MODEL"] as [Record<string, string>, string]), [{ CEREBRAS_API_KEY: key, REQUEST_TIMEOUT_MS: "5000" }, "REQUEST_TIMEOUT_MS"],
     ]);
   });
 });

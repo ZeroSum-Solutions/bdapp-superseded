@@ -17,7 +17,7 @@ import { qFirst } from "../common.js";
 import { derivedId } from "../edge/ids.js";
 import { COMPANION_KIND, companionModelState, hasAgreed } from "./agreement.js";
 
-export const COMPANION_MAX_OUTPUT_TOKENS = 300, COMPANION_MODEL_TIMEOUT_MS = 4_000;
+export const COMPANION_MAX_OUTPUT_TOKENS = 300, COMPANION_MODEL_TIMEOUT_MS = 4_000, COMPANION_SETTLE_TIMEOUT_MS = 3_000;
 /** What this server asks, and under which name a member agrees to it (CP-16). */
 export interface CompanionModelConfig {
   readonly provider: string; readonly model: TextModel<"personal_data">; readonly prices: ModelPrices;
@@ -26,6 +26,8 @@ export interface CompanionModelConfig {
 export interface CompanionModelHost extends CompanionModelConfig {
   /** A plain tenant transaction: a call must settle also when its member was removed meanwhile. */
   readonly tenant: <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>;
+  /** The same, off the deadline of the member's request: what a call cost is stored also when nobody waits for its answer (G-22). */
+  readonly settle: <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>;
   /** As the companion's own principal, for its cost warning only. */
   readonly dispatch: (command: ActionCommand) => Promise<ActionResult>;
 }
@@ -54,13 +56,14 @@ export interface CompanionQuestion { readonly sentence: string; readonly today: 
 export const companionModelRequest = (input: CompanionQuestion): TextModelRequest =>
   ({ system: SYSTEM, input, schema: flatSchema, maxOutputTokens: COMPANION_MAX_OUTPUT_TOKENS });
 
-const WORD = "[\\p{L}\\p{M}\\p{N}_]", STARTS = new RegExp(`^${WORD}`, "u"), ENDS = new RegExp(`${WORD}$`, "u");
+// An apostrophe joins: "can" is no word of "can't". Only an "s" after it is let go, so that "Uma's" still names Uma.
+const WORD = "[\\p{L}\\p{M}\\p{N}_]", BEFORE = `(?<!${WORD}|${WORD}['’])`, AFTER = `(?!${WORD}|['’](?!s(?!${WORD}))${WORD})`, STARTS = new RegExp(`^${WORD}`, "u"), ENDS = new RegExp(`${WORD}$`, "u");
 /** CP-14: the member's own spelling of `text`, when it stands in the sentence from the start of a word to the end of one. */
 export function ownWords(sentence: string, text: string): string | null {
   const t = text.trim();
-  if (t === "") return null;
+  if (!/[^\p{P}\s]/u.test(t)) return null;
   const literal = t.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
-  return new RegExp(`${STARTS.test(t) ? `(?<!${WORD})` : ""}${literal}${ENDS.test(t) ? `(?!${WORD})` : ""}`, "iu").exec(sentence)?.[0] ?? null;
+  return new RegExp(`${STARTS.test(t) ? BEFORE : ""}${literal}${ENDS.test(t) ? AFTER : ""}`, "iu").exec(sentence)?.[0] ?? null;
 }
 /** `null`: not usable, so the call counts as invalid. `intent: null`: the model found nothing, which is an answer. */
 export function readModelAnswer(output: unknown, q: CompanionQuestion): { readonly intent: CompanionIntent | null } | null {
@@ -92,10 +95,10 @@ export async function askCompanionModel(
   const warn = (when: Date) => warnCost(host.dispatch, tenantId, COMPANION_KIND, COST_WARN_ACTION,
     async () => (await tenant((tx) => loadControls(tx, tenantId, false, COMPANION_KIND))).settings.timeZone, when, report);
   const allowed = async (tx: Transaction, lock: boolean) => await companionModelState(tx, tenantId, lock) === "on"
-    && hasAgreed(tx, tenantId, ask.memberId, termsOf(host));
+    && hasAgreed(tx, tenantId, ask.memberId, termsOf(host), lock);
 
   const reserved = await tenant(async (tx) => {
-    // Lock order (PL-27, G-3, G-22, G-28): plan, company budget, global switch, tenant stop, settings row.
+    // Lock order (PL-27, G-3, G-22, G-28): plan, company budget, global switch, tenant stop, settings row, agreement.
     await lockCompanyBudget(tx, tenantId);
     // CP-17: a key asks once, whatever came of it.
     if (await qFirst(tx, "SELECT 1 FROM agent_model_calls WHERE tenant_id=$1 AND agent_kind=$2 AND run_id IS NULL AND subject_id=$3",
@@ -107,11 +110,14 @@ export async function askCompanionModel(
   if (reserved?.status === "cost_cap" && atWarningLine(reserved.spent, reserved.capMicros)) await warn(now());
   if (reserved?.status !== "reserved") return null;
   const timeoutMs = host.timeoutMs ?? COMPANION_MODEL_TIMEOUT_MS;
+  // Nothing is awaited between the reservation and the call, so that no stop or withdrawal fits in between: the warning comes after.
+  let due: Date | null = null;
   const call = await executeReservedCall({
-    read: tenant, tenantId, runId: null, prices, model: model.model, reserved, warn, now, timeoutMs, onOverrun: report,
+    read: host.settle, tenantId, runId: null, prices, model: model.model, reserved, warn: async (when) => { due = when; }, now, timeoutMs, onOverrun: report,
     timeoutError: () => new Error(`The companion's model gave no answer within ${timeoutMs} ms`),
     invoke: (signal) => model.complete(request, signal), validate: (output) => readModelAnswer(output, question),
   });
+  if (due !== null) await warn(due);
   // CP-13, CP-16: an answer that comes after a stop or after the agreement was taken back is thrown away.
   if (!call.ok || !(await tenant((tx) => allowed(tx, false)))) return null;
   return { reportId: subjectId, intent: call.value.intent };

@@ -13,9 +13,10 @@ import { parseOrFail } from "../crm/rows.js";
 import { requireMember } from "../members/access.js";
 
 export const COMPANION_KIND = "companion" as const;
-/** CP-16: bound to the tenant, the member, the provider and the version of the wording. */
-export const hasAgreed = (tx: Transaction, tid: string, memberId: string, terms: AgreeCompanionRequest) => qHit(tx,
-  "SELECT 1 FROM companion_agreements WHERE tenant_id=$1 AND member_id=$2 AND provider=$3 AND wording_version=$4",
+/** CP-16: bound to the tenant, the member, the provider and the version of the wording. `lock`: one that is being taken back
+ *  or goes with its member is waited for, and then does not count. */
+export const hasAgreed = (tx: Transaction, tid: string, memberId: string, terms: AgreeCompanionRequest, lock = false) => qHit(tx,
+  `SELECT 1 FROM companion_agreements WHERE tenant_id=$1 AND member_id=$2 AND provider=$3 AND wording_version=$4${lock ? " FOR SHARE" : ""}`,
   [tid, memberId, terms.provider, terms.wordingVersion]);
 export async function companionModelState(tx: Transaction, tid: string, lock: boolean): Promise<CompanionModelStatus["state"]> {
   const global = await readGlobalKilled(tx, lock), c = await loadControls(tx, tid, lock, COMPANION_KIND);
@@ -33,7 +34,7 @@ export const companionHandlers: Readonly<Record<string, ActionHandler>> = Object
         ON CONFLICT (tenant_id, agent_kind) DO NOTHING`,
       [tid, COMPANION_KIND, JSON.stringify(agentKindConfigSchemas.companion.parse({})), now]);
       const c = await loadControls(tx, tid, true, COMPANION_KIND);
-      if (c.killed) throw new Conflict("The companion's model is stopped; an owner has to resume it first", { reason: "tenant_killed" });
+      if (c.killed || c.stopped) throw new Conflict("The companion's model is stopped; an owner has to resume it first", { reason: "tenant_killed" });
       if (!c.settings.enabled) {
         if (role !== "owner") throw new Conflict("An owner has to agree first", { reason: "disabled" });
         await tx.query(`UPDATE agent_settings SET enabled=true, updated_by=$3, updated_at=$4, revision=revision+1
@@ -59,7 +60,7 @@ export const companionHandlers: Readonly<Record<string, ActionHandler>> = Object
     async handle({ tx, command, binding }) {
       const { payload } = parseOrFail(reportCompanionCommandSchema, command), tid = binding.tenantId;
       await requireMember(tx, tid, binding.actorId, "inbox.drafts");
-      if (!(await qHit(tx, "SELECT 1 FROM agent_model_calls WHERE tenant_id=$1 AND agent_kind=$2 AND subject_id=$3",
+      if (!(await qHit(tx, "SELECT 1 FROM agent_model_calls WHERE tenant_id=$1 AND agent_kind=$2 AND subject_id=$3 AND outcome='ok'",
         [tid, COMPANION_KIND, payload.reportId]))) throw new TenantDenied();
       return { result: { reported: true } };
     },

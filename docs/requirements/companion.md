@@ -180,7 +180,8 @@ list of intents without `undo_draft`. It gets no record: no names, notes, emails
 intent of CP-4 or none, as one flat object whose unused fields are null. The server parses it with the same schema. An ID in it
 is refused: the model may give `name` or `about: true`, and `about` only with a customer on the screen. A `name` and a `body` must
 stand word for word in the member's sentence, from the start of a word to the end of one; anything else is refused as not
-understood. Upper and lower case may differ, and then the member's own spelling is used.
+understood. Upper and lower case may differ, and then the member's own spelling is used. An apostrophe joins a word ("can" is not
+part of "can't"), except before a last "s", and marks alone are no words.
 
 **CP-15 A model never writes at once.** `stop_agents` and `draft_reply` from a model become a `choice` card, with the exact
 customer and body for a draft. CP-7 finds the customer first, and each button carries the `contactId`. The tap runs it. Reads run
@@ -188,11 +189,11 @@ at once.
 
 **CP-16 Agreement first.** Before the first call the app names the provider and says what is sent. The member taps Agree. The
 agreement is bound to the tenant, the member, the provider and the version of the wording. The server checks it in the
-transaction that reserves the call and again before the answer is used, and asks again when the provider or the wording changes. It
+transaction that reserves the call, under a lock, and again before the answer is used, and asks again when the provider or the wording changes. It
 can be taken back in Account. Without it no sentence leaves the hub.
 - Who turns it on: every kind is off by default (`agents.md` G-14). An owner's Agree also turns the kind on, in the same
   transaction. Staff can agree once it is on; before that they are refused (`disabled`). A stopped kind refuses everyone
-  (`tenant_killed`) until an owner resumes it. An owner who takes their own agreement back leaves the kind on for the team. Turning
+  (`tenant_killed`) until an owner resumes it, and so does the tenant's stop (G-28). An owner who takes their own agreement back leaves the kind on for the team. Turning
   it off for everyone is the kind's stop, `/v1/agents/companion/kill`. The settings route cannot turn the kind on
   (`kind_not_available`), because nobody has read the wording there.
 - `GET /v1/companion` answers `model` when `COMPANION_MODEL=on`: `provider`, `wordingVersion`, `agreed`, and `state`, which is `on`,
@@ -200,8 +201,9 @@ can be taken back in Account. Without it no sentence leaves the hub.
   member read; other values than the current ones are refused (`disclosure_changed`). `DELETE /v1/companion/agreement` works
   with the switch off too. The app asks only when it knows the wording of that version. It asks under an
   answer that says it did not understand, and in Account. Agree there asks the same sentence again; "Not now" holds until the app
-  starts anew.
-- Each answer that used a model carries `reportId`, the ID of its request in `agent_model_calls`. "Report this answer" sends that ID
+  starts anew or the member signs out.
+- Each answer that used a model carries `reportId`, the `subject_id` of its request in `agent_model_calls`. The ID comes from the turn's
+  random key, so only who saw the answer has it; the report names the member who sent it. "Report this answer" sends that ID
   and one reason of a closed list (`wrong_meaning`, `wrong_customer`, `harmful`, `other`) to `POST /v1/companion/reports`, and no
   text. The report is an action and is kept as actions are.
 - A read-only plan may take an agreement back and report.
@@ -211,7 +213,7 @@ can be taken back in Account. Without it no sentence leaves the hub.
 **CP-17 Cost and lane.** A new agent kind `companion` on the `personal_data` lane (`agents.md` G-14, G-18, revision 9), under the
 seat `chief_of_staff`. Its principal issues only its cost warning: every intent runs as the member.
 Each call is reserved and settled under G-15, G-22 and the plan gate PL-27, with 300 output tokens at most and a time limit of
-4 seconds. The reservation is bound to the tenant, the member and the turn's key and is used once: a retry never pays
+4 seconds. Nothing is awaited between the reservation and the call, and the settlement does not end with the member's request. The reservation is bound to the tenant, the member and the turn's key and is used once: a retry never pays
 twice and gets the answer of CP-3. The same goes for a cap, a budget or a provider that refuses.
 The member waits for this call, so the API makes it and not a worker. The API therefore holds `AGENT_MODEL_PERSONAL_DATA`,
 `CEREBRAS_API_KEY` and `CEREBRAS_MODEL`, and refuses to start with `COMPANION_MODEL=on` and an incomplete set. Every other model

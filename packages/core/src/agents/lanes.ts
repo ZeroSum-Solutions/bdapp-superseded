@@ -16,9 +16,11 @@ export const AGENT_KIND_LANES: Readonly<Record<AgentKind, AgentLane>> = Object.f
   inquiry_followup: "personal_data", appointment_reminder: "personal_data", review_request: "personal_data",
   document_intake: "personal_data", voice_receptionist: "personal_data", companion: "personal_data",
 });
-export const VENDOR_MODEL_PRICES: ModelPrices = Object.freeze({
-  ...FAKE_MODEL_PRICES,
+export const CEREBRAS_MODEL_PRICES: ModelPrices = Object.freeze({
   [CEREBRAS_DEFAULT_MODEL]: Object.freeze({ inputMicrosPerMillionTokens: 350_000, outputMicrosPerMillionTokens: 750_000 }),
+});
+export const VENDOR_MODEL_PRICES: ModelPrices = Object.freeze({
+  ...FAKE_MODEL_PRICES, ...CEREBRAS_MODEL_PRICES,
   [DEEPSEEK_DEFAULT_MODEL]: Object.freeze({ inputMicrosPerMillionTokens: 280_000, outputMicrosPerMillionTokens: 420_000 }),
 });
 

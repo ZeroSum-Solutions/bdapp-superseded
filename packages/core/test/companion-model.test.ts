@@ -20,6 +20,8 @@ describe("a model's answer (CP-14)", () => {
     expect(ownWords("it costs $5.00", "$5.00")).toBe("$5.00");
     for (const part of ["Uma", "man", "Uman x", "", "  ", "U.*"]) expect(ownWords("find Umansky", part), part).toBeNull();
     expect(ownWords("cafe\u0301 list", "cafe")).toBeNull(); // The accent belongs to the word.
+    for (const [s, part] of [["I can't come", "I can"], ["I can’t come", "can"], ["I can’t come", "’"], ["I can't come", "t come"], ["well... no", "..."]] as const) expect(ownWords(s, part), part).toBeNull();
+    expect([ownWords("is Uma's order in", "uma"), ownWords("I can't come", "I can't come"), ownWords("tell her 'yes'", "yes"), ownWords("tell her 👍", "👍")]).toEqual(["Uma", "I can't come", "yes", "👍"]);
   });
   it("turns the flat answer into one intent of the closed list, or into nothing", () => {
     const read = (answer: unknown, s = "let Uma know it is ready", on = false) => readModelAnswer(answer, q(s, on));
@@ -188,9 +190,32 @@ describe("a turn with a model (CP-13, CP-15, CP-17)", () => {
     unknown(await turn("anyone been in touch", { with: { model: { ...base, complete: async (r, s) => { await during(); return base.complete(r, s); } } } }));
     expect(await calls("ok")).toBe(1);
   });
+  it("waits for an agreement that is being taken back, and then sends nothing", async () => {
+    reply = () => flat("inbox"); let going: Promise<CompanionAnswer> | undefined;
+    await member("SELECT 1", []);
+    await w.database.db.tenant(w.a, async (tx) => {
+      await tx.query("DELETE FROM companion_agreements WHERE tenant_id=$1", [w.a]);
+      going = turn("anyone been in touch");
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    unknown(await going!); expect([asked, await calls()]).toEqual([[], 0]);
+  });
+  it("stores what a call cost also when nobody waits for the answer any more", async () => {
+    const gone = new AbortController(), { db } = w.database, base = createFakeTextModel("personal_data", () => flat("inbox"));
+    const model = { ...base, complete: async (r: TextModelRequest, s: AbortSignal) => { gone.abort(); return base.complete(r, s); } };
+    const bound = { ...db, tenant: <T,>(id: string, work: Parameters<typeof db.tenant<T>>[1], o?: Parameters<typeof db.tenant>[2]) => db.tenant<T>(id, work, { signal: gone.signal, ...o }) };
+    const s = createSession({ ...w.deps(), db: bound, settleDb: db, companion: true, companionModel: config({ model }) }, { tenantId: w.a, actorId: w.owner });
+    await expect(s.companionTurn({ zone: "UTC", say: "anyone been in touch" }, uid())).rejects.toMatchObject({ reason: "aborted" });
+    expect(await calls("ok")).toBe(1);
+  });
+  it("has no quiet hours", async () => {
+    await w.exec("UPDATE agent_settings SET quiet_start_minute=0, quiet_end_minute=1439 WHERE tenant_id=$1 AND agent_kind='companion'", [w.a]);
+    expect(await at(w.owner).getAgentKindStatus("companion")).toMatchObject({ canRun: true, blockedBy: null });
+  });
   it("is stopped by the company's stop, and by the switch over all companies", async () => {
     await at(w.owner).companionTurn({ zone: "UTC", intent: { kind: "stop_agents" } }, uid());
     expect((await status())?.state).toBe("stopped"); unknown(await turn("anyone been in touch"));
+    await expectErr(agree(), "Conflict", "tenant_killed");
     await at(w.owner).resumeAgents({ expectedRevision: (await w.o().getAgentStop()).revision }, uid()); expect((await status())?.state).toBe("on");
     const all = (killed: boolean) => w.service((tx) => setGlobalAgentSwitch(tx, { killed, now: new Date(w.clk.now) }));
     await all(true);
@@ -205,7 +230,10 @@ describe("a turn with a model (CP-13, CP-15, CP-17)", () => {
     const spent = Number((await w.one<{ s: string }>("SELECT sum(cost_micros) AS s FROM agent_model_calls WHERE tenant_id=$1 AND agent_kind='companion' AND created_at>$2", [w.a, new Date(w.clk.now - DAY / 2)])).s);
     await w.exec("INSERT INTO agent_model_calls (tenant_id,id,call_key,agent_kind,lane,model,cost_micros,outcome,created_at) VALUES ($1,$2,$3,'companion','personal_data','fake-follow-up',$4,'ok',$5)",
       [w.a, uid(), uid(), 850_000 - spent, w.clk.clock.now()]);
-    await turn("anyone been in touch"); await turn("anyone been in touch");
+    let early = -1; const base = createFakeTextModel("personal_data", () => flat("inbox"));
+    await turn("anyone been in touch", { with: { model: { ...base, complete: async (r, s) => { early = await warnings(); return base.complete(r, s); } } } });
+    expect(early).toBe(before); // The call goes first: nothing fits between it and its reservation.
+    await turn("anyone been in touch");
     expect([await warnings(), errors]).toEqual([before + 1, []]); // Once a day.
   });
 });

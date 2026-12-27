@@ -106,11 +106,12 @@ export function useCompanionModel() {
   return { model, owner, offer: modelOffer(model, owner) };
 }
 export function useAgreement() {
-  const { api, intents } = useApp(), client = useQueryClient();
+  const { api } = useApp(), client = useQueryClient();
   return useMutation({
     mutationFn: async (terms: Pick<CompanionModelStatus, "provider" | "wordingVersion"> | null) => {
-      const step = { kind: "companion_agreement", terms }, o = { idempotencyKey: intents.keyFor(step) };
-      try { await (terms ? api.agreeCompanion(terms, o) : api.revokeCompanion(o)); intents.settle(step); } catch (error) { intents.settle(step, error); throw error; }
+      // A new key for each tap: both say how it should stand, so twice does no harm, and an old key could repeat an old answer.
+      const o = { idempotencyKey: randomUUID() };
+      await (terms ? api.agreeCompanion(terms, o) : api.revokeCompanion(o));
     },
     onSettled: () => client.invalidateQueries({ queryKey: ["companion"] }),
   });

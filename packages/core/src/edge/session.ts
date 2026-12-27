@@ -23,7 +23,7 @@ import { businessHandlers, getBusinessProfile } from "../business/index.js";
 import * as cal from "../calendar/index.js";
 import { asObj, pgErrCode, qFirst } from "../common.js";
 import { companionHandlers } from "../companion/agreement.js";
-import { termsOf, type CompanionModelConfig } from "../companion/model.js";
+import { COMPANION_SETTLE_TIMEOUT_MS, termsOf, type CompanionModelConfig } from "../companion/model.js";
 import { createCompanionMethods } from "../companion/turn.js";
 import * as conn from "../connections/index.js";
 import { chargeLimiter } from "../connections/shared.js";
@@ -93,6 +93,8 @@ export interface EdgeDependencies {
   readonly companion?: boolean;
   /** companion.md CP-13, CP-17: `COMPANION_MODEL`, off when absent. */
   readonly companionModel?: CompanionModelConfig;
+  /** Without the deadline of the request, for what has to be stored after it (CP-17). `db` when absent. */
+  readonly settleDb?: ScopedDatabase;
   readonly images?: img.ImageDependencies; readonly timeLeft?: () => number; readonly outreach?: { readonly tenants: readonly string[] };
 }
 export interface StoredImage { readonly bytes: Uint8Array; readonly contentType: string }
@@ -399,6 +401,7 @@ export function createSession(deps: EdgeDependencies, principal: Principal) {
     ...createReplyMethods({ tenantId, actorId, clock: deps.clock, run, runApproved, read }),
     ...createCompanionMethods({ on: deps.companion === true, tenantId, actorId, nowDate, run, read, readSnap,
       ...(companionModel ? { model: { ...companionModel, tenant: (work) => deps.db.tenant(tenantId, work),
+        settle: (work) => (deps.settleDb ?? deps.db).tenant(tenantId, work, { signal: AbortSignal.timeout(COMPANION_SETTLE_TIMEOUT_MS) }),
         dispatch: directDispatch(deps, tenantId, agents.agentActorId(tenantId, "companion"), agentAuthorizeFor("companion")) } } : {}) }),
     agreeCompanion: async (body: unknown, key: unknown) => {
       if (!companionModel) throw new C.NotFound();
