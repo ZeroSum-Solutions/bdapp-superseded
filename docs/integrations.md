@@ -29,7 +29,10 @@ change to a decision needs a new revision of this file first.
   monthly emails (`delivery.md` D-5).
 - Workers that run on the pilot Mac pull jobs from the API over HTTPS with a scoped token. The
   Mac exposes no inbound port, except where a contract says otherwise.
-- No Shopify or Lightspeed connection until the owner of this repo approves it. The one
+- Etsy, Klaviyo, Shippo and Faire connect read-only, each through our own OAuth app, once an owner of
+  the business consents ([connections.md](requirements/connections.md) C-35 to C-42; `direction.md`, ZSB-81).
+  Each goes live only after its pilot run and any approval the provider requires.
+- No Lightspeed connection until the owner of this repo approves it. Shopify follows `connections.md`. The one
   business Gmail connection approved so far is the outreach sequencer's: the allowed tenant's
   own outreach mailboxes, connected one by one by the operator command, in
   [outreach-sequencer.md](requirements/outreach-sequencer.md) (owner's brief, 2026-11-08).

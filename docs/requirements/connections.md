@@ -1,11 +1,19 @@
 # Connections: one place a business connects its outside accounts
 
-Status: revision 5 (2026-12-24). Built: the managed tier and the native Shopify tier (C-18 to
-C-30), and order replies of revision 5 (C-31 to C-34; matrix: `conformance.md`), which ship switched off. The App Store listing was submitted on 2026-11-08
+Status: revision 6 (2026-12-27). Built: the managed tier and the native Shopify tier (C-18 to
+C-30), and order replies of revision 5 (C-31 to C-34; matrix: `conformance.md`), which ship switched off;
+the Etsy, Klaviyo, Shippo and Faire connections of revision 6 (C-35 to C-42), each off until its keys are set. The App Store listing was submitted on 2026-11-08
 and was awaiting review on 2026-11-20. Code follows this file; a change to a
 numbered rule needs a new revision of this file first. Extends `hub-access.md` (H-1..H-12):
 connection reads are new `/mcp` tools behind a new scope, under the same token guard,
 limits and usage rules. Reuses the connect shapes of `google-calendar.md` (G-1, G-2, G-4).
+
+Revision 6 (2026-12-27, ZSB-73 and ZSB-85): Etsy, Klaviyo, Shippo and Faire connect through our own
+OAuth apps, read-only. Added: C-35 to C-42, after C-34, with a third tier, `oauth`. Changed: C-1 (three
+tiers), C-2 (on the new tier we do hold a provider token, sealed), C-4 (no shop domain for these four),
+C-7 (`tier` also `oauth`), C-13 (each provider's own revoke, C-39), C-14 (the sealed tokens) and the scope
+text of `connections:read` (it now covers orders, campaigns and shipments). Unchanged: the Shopify tiers
+and order replies, which still answer for Shopify only.
 
 Revision 5 (2026-12-24, first slice of ZSB-73): order replies. A customer quotes an order number,
 the worker checks that the order was placed from the address the answer will go to, and the hub
@@ -44,13 +52,14 @@ Scope: an owner connects a Shopify store once, on the Connections screen. Agents
 automation token with `connections:read` then read that store's orders through `/mcp`.
 Revisions 2 and 3 cover connect, confirm, cancel, list, health, reconnect, disconnect and two curated
 **read** tools on the managed tier (Composio), on preview and on production for Zero Sum's own
-tenant. Other client tenants wait for the Shopify distribution choice (C-17).
+tenant. Other client tenants wait for the Shopify distribution choice (C-17). Revision 6 adds Etsy,
+Klaviyo, Shippo and Faire on the `oauth` tier, each with its own read tools (C-41).
 
-Out of scope for this revision: other toolkits (the catalog shape admits them; each needs a
+Out of scope for this revision: any toolkit beyond those five (each needs a
 revision that names its tools and passes the pilot checks), writes into outside accounts (the one
 exception is the app uninstalling itself on disconnect, C-13),
-Composio webhooks and triggers, Tool Router sessions, moving Google Calendar onto the port, our
-own OAuth apps for new providers, white-label consent, more than one live account per toolkit,
+Composio webhooks and triggers, Tool Router sessions, moving Google Calendar onto the port,
+order replies for Etsy and Faire (the next revision), white-label consent, more than one live account per toolkit,
 per-token toolkit limits, a usage table and screen for connection runs, a dedicated database
 role for workers (all workers share one pattern today; Known limits).
 
@@ -121,14 +130,15 @@ role for workers (all workers share one pattern today; Known limits).
 ## Numbered rules
 
 - **C-1 One port, two tiers.** A `ConnectorPort` in core with one method per worker operation
-  (C-3). Revision 2 has one adapter, `composio`. The `native` tier keeps its own contracts.
+  (C-3). Revision 2 has one adapter, `composio`. The `native` tier keeps its own contracts;
+  the `oauth` tier (C-35) answers the same port.
   Callers outside the adapter never see a Composio ID or slug they could pass back: they use
   our connection IDs and our tool names (C-6).
 - **C-2 Identity at Composio.** One Composio project per environment (`production`,
   `preview`). A tenant's Composio `user_id` is `zsb:<env>:<tenantId>`. Only the worker builds
   it, from its own `CONNECTIONS_ENV` and the tenant of a verified request (C-3); a request
-  whose `env` differs is refused. We store Composio account IDs; we never receive, store or
-  log a provider token. The key has the areas connected accounts (read and write), tool
+  whose `env` differs is refused. We store Composio account IDs; on this tier we never receive, store or
+  log a provider token (C-38 for the `oauth` tier). The key has the areas connected accounts (read and write), tool
   execution and Proxy Execute (added for the uninstall in C-13; it lets the holder send any request as
   the account, so only the worker holds the key and only the catalog's fixed request goes through it);
   no sessions, no auth-config write. The Shopify auth config is
@@ -1317,6 +1327,83 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
     with the tenant, Shopify's webhook and request IDs and the number of replies held for that customer, zero included, so that the merchant
     can be answered within Shopify's 30 days. An erasure logs `order_data_erased` for each business that held one. Neither logs text, an
     order ID or an address.
+- **C-35 A third tier, `oauth`.** Etsy, Klaviyo, Shippo and Faire connect through OAuth apps that we
+  register. Composio has no Etsy or Faire toolkit and no managed Klaviyo app; it does offer managed OAuth
+  for Shippo, which stays unused so that one tier holds all four and no third party logs their orders.
+  - The worker owns the tier: it builds the consent address, exchanges the code, seals the tokens,
+    refreshes them and makes the reads. The API and the dashboard never see a code's result or a token.
+  - A toolkit is offered only while its app's keys are set (C-42). An unset one answers `not_found`.
+  - The worker picks the tier by the row, never by what a caller says. An `oauth` row or attempt never
+    reaches Composio, and a Composio one never reaches this tier.
+- **C-36 Connect.** The same steps as C-4 and C-5: an owner starts, consents at the provider, comes back
+  to the one callback, sees the account's name and confirms.
+  - The request names no shop. The provider's own consent screen decides the account.
+  - Every attempt has its own random `state` (256 bits). Its SHA-256 is stored; the callback's `state` must match
+    it. Etsy and Klaviyo also get PKCE (`S256`), with the verifier sealed in the attempt. Shippo
+    and Faire document no PKCE, so there the browser binding (C-5) and `state` carry the check.
+  - The provider is read from the signed attempt cookie. A query value never chooses it.
+  - The callback accepts `code` (Faire: `authorizationCode`), `state` and `error`. An `error` ends in
+    `not_connected` and calls no provider.
+  - A code is presented once. The first presentation marks the attempt under a lease, exchanges the
+    code and seals the tokens into the attempt before anything else, then asks the provider which
+    account it is. A repeat never sends the code again: it answers from the attempt.
+  - The token cookie carries no Composio IDs for this tier; the signature covers that they are absent.
+- **C-37 The account's identity.** Read from the provider with the new token, never typed:
+
+  | Toolkit | External account ID | Name shown | Domain |
+  |---|---|---|---|
+  | `etsy` | shop ID | shop name | `<shop name>.etsy.com` |
+  | `klaviyo` | account ID | organization name | `klaviyo.com` |
+  | `shippo` | first 32 hex digits of the SHA-256 of the account owner, which can be an email address | "Shippo account" | `goshippo.com` |
+  | `faire` | brand ID | brand name | `faire.com` |
+
+  An Etsy member with no shop, or an answer without an ID, is refused and its tokens are revoked.
+- **C-38 Where tokens live.** `connection_credentials` holds one sealed row per live `oauth` connection;
+  `connection_oauth_attempts` holds a waiting attempt's sealed verifier and tokens. Both are tenant tables
+  with RLS and grant the runtime role nothing.
+  - Sealing is C-22's (AES-256-GCM, a key ID, a previous key for rotation). The sealed text is bound to the tenant,
+    the connection and the column, so it opens nowhere else.
+  - Confirming inserts the connection as the runtime role. A trigger owned by the dispatcher role
+    requires the matching verified attempt, moves the sealed tokens into `connection_credentials`,
+    blanks them in the attempt and marks it `confirmed`, all in that transaction.
+  - The database refuses an `oauth` connection with no verified attempt, whoever inserts it.
+- **C-39 Refresh, expiry and disconnect.**
+  - Etsy and Klaviyo access tokens last an hour. The worker refreshes one five minutes before it ends, under a
+    lock per connection, and stores the new pair only if the row's `generation` is the one it read.
+    Shippo and Faire tokens have no documented end.
+  - A refresh answered `invalid_grant`, or a read answered 401 with a token that was just refreshed or cannot be
+    refreshed, moves the connection to `reauthorize`. Any other failure leaves it `active`.
+  - The scheduled pass checks each active connection as in C-9, which also keeps Etsy's and Klaviyo's 90 day
+    refresh tokens in use.
+  - Disconnect and cancel revoke at the provider, then delete the sealed tokens. Etsy, Klaviyo
+    and Faire document a revoke call. Shippo documents none: the tokens are deleted, `revoke_outcome` is
+    `failed` and the screen tells the owner to remove the app in Shippo.
+  - A revoke that fails for a passing reason is tried again by the pass for 24 hours. Then the tokens are deleted
+    and the row ends `disconnected` with `revoke_outcome` `failed`.
+- **C-40 Read-only, by a fixed list.** Each provider has a list of `GET` paths in code. A path outside
+  the list cannot be built, and nothing but the token, revoke and those paths is ever called.
+  - Scopes asked: Etsy `shops_r transactions_r`; Klaviyo `accounts:read campaigns:read lists:read metrics:read`; Faire
+    `READ_BRAND READ_ORDERS READ_SHIPMENTS`. **Shippo has one scope, `*`, which also allows buying labels.** Our list is what keeps
+    that token read-only, so a test proves that no write can be built.
+  - Hosts are fixed. A redirect is not followed. Time and size are bounded as in C-11.
+- **C-41 Tools.** Names are ours, inputs are strict and answers are projected (C-6, C-10):
+
+  | Toolkit | Tools |
+  |---|---|
+  | `etsy` | `etsy_list_orders`, `etsy_get_order` |
+  | `klaviyo` | `klaviyo_list_campaigns`, `klaviyo_list_lists`, `klaviyo_list_metrics` |
+  | `shippo` | `shippo_list_shipments`, `shippo_track_shipment` |
+  | `faire` | `faire_list_orders`, `faire_get_order` |
+
+  - An order shows its number, state, dates, total, items and tracking. It never shows a buyer's name, email,
+    address, messages or gift note. Faire orders show the retailer's ID.
+  - Label files, QR codes and payout costs are never projected. A provider's raw answer is never
+    stored or logged.
+- **C-42 Configuration.** Worker only: `CONNECTIONS_TOKEN_KEY` and `CONNECTIONS_TOKEN_KEY_ID` (with an optional
+  `_PREVIOUS` pair), and one pair per provider: `ETSY_CLIENT_ID` and `ETSY_CLIENT_SECRET`, and the same for `KLAVIYO`,
+  `SHIPPO` and `FAIRE`. Half a pair, or a provider pair with no token key, stops the worker at start. The callback is the one
+  address of C-5, registered at each provider. A toolkit opens on production after its pilot run on a real
+  account and, for Etsy and Faire, the provider's approval of the app.
 
 
 ## Acceptance
@@ -1335,6 +1422,17 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   hub, shows its status and a hub link; the stored token row shows a 90 day refresh token and
   an hour access token, a forced refresh rotates both; uninstall wipes the tokens and flips the
   connection; the three compliance webhooks and a bad HMAC behave as C-24; every C-27 case passes.
+
+## Known limits (revision 6)
+
+- Never tried against a live account of any of the four. The shapes come from each provider's published documentation. A
+  surprise fails closed.
+- Two documentation conflicts are open, each held in one constant or function: Etsy names two hosts for its token
+  call, and Faire shows both snake case and camel case for its token request and does not say how several scopes are written.
+- Etsy hides `buyer_email` unless it grants the app access. No tool shows it.
+- A Shippo shipment shows no carrier name (its label record has none), so tracking asks for the carrier.
+- Klaviyo names come from the provider's screen, so two accounts of one organization look alike before confirming.
+- If the worker dies between the code exchange and sealing, that token is lost unrevoked. The owner starts again.
 
 ## Known limits (revision 5)
 
@@ -1428,6 +1526,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   `CONNECTIONS_INTERNAL_PREVIOUS_SECRET` (optional), `CONNECTIONS_DATABASE_URL`,
   `CONNECTIONS_SHOPIFY_AUTH_CONFIG_ID`, `CONNECTIONS_CALLBACK_URL`,
   `CONNECTIONS_CRON_SCHEDULE`.
+  Revision 6 adds the names in C-42, each optional.
 - API project: `CONNECTIONS_WORKER_URL`, `CONNECTIONS_ENV`, `CONNECTIONS_INTERNAL_SECRET`,
   `CONNECTIONS_INTERNAL_PREVIOUS_SECRET` (optional), `CONNECTIONS_STATE_SECRET`,
   `CONNECTIONS_STATE_PREVIOUS_SECRET` (optional), `CONNECTIONS_RETURN_URL`, `ORDER_REPLIES` (optional, C-32). The four secrets,
