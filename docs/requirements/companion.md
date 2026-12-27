@@ -1,7 +1,11 @@
 # The companion: talk home, typed first
 
-Status: contract, revision 5 (2026-12-27, ZSB-83). Code follows this file; a change to a numbered rule needs a new
+Status: contract, revision 6 (2026-12-27, ZSB-83). Code follows this file; a change to a numbered rule needs a new
 revision of this file first. It serves `docs/vision.md` V-32 to V-34, V-38, D-7 and D-8, and ADR 0002.
+
+Revision 6, after a review of slice 2's code: Agree is refused while the tenant is stopped and holds its lock against a
+withdrawal, a call whose request was cut off is still settled, and a name's apostrophe joins its word (CP-13, CP-14, CP-16,
+CP-17).
 
 Revision 5, before the code of slice 2: an owner's Agree also turns the kind on, the status answers one `model` object and a
 report is an action that names its call (CP-16), what may differ from the member's words is written out (CP-14), and the API
