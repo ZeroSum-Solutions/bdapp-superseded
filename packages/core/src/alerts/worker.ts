@@ -1,42 +1,44 @@
-// Sends one alert per waiting approval and phone (approvals.md A-19).
+// Sends one alert per waiting approval and phone (approvals.md A-19), and asks Expo what became of those to the owner app (A-21).
 import { ROLE_PERMISSIONS, roleCan, type AlertMessage, type MemberRole } from "@zs/contracts";
 import type { ScopedDatabase, Transaction } from "@zs/db";
 import { qAll, safeReport } from "../common.js";
+import type { AppPush, AppPushAnswer, Receipt } from "./expo-push.js";
 import type { PushAnswer, PushSender } from "./web-push.js";
 
-export const ALERT_GAP_MS = 5 * 60_000, ALERT_ATTEMPTS = 3;
-const DAY_SECONDS = 86_400, TENANTS_PER_RUN = 100;
+export const ALERT_GAP_MS = 5 * 60_000, ALERT_ATTEMPTS = 3, RECEIPT_WAIT_MS = 15 * 60_000;
+const DAY_SECONDS = 86_400, TENANTS_PER_RUN = 100, RECEIPTS_PER_CALL = 300;
 const APPROVERS = (Object.keys(ROLE_PERMISSIONS) as MemberRole[]).filter((role) => roleCan(role, "approve"));
 
-/** $1 now, $2 the roles that approve. */
-const READY = `m.tenant_id=d.tenant_id AND m.id=d.member_id AND m.role::text=ANY($2) AND (d.last_message_at IS NULL OR d.last_message_at<=$1::timestamptz-interval '${ALERT_GAP_MS} milliseconds')`;
+type Kind = "web" | "app";
+/** $1 now, $2 the roles that approve, $3 the kinds that this worker can send to. */
+const READY = `m.tenant_id=d.tenant_id AND m.id=d.member_id AND m.role::text=ANY($2) AND d.kind=ANY($3) AND (d.last_message_at IS NULL OR d.last_message_at<=$1::timestamptz-interval '${ALERT_GAP_MS} milliseconds')`;
 const WAITING = `a.tenant_id=d.tenant_id AND a.status='pending' AND a.expires_at>$1 AND a.requested_at>=d.enabled_at AND a.requested_by<>m.user_id
   AND NOT EXISTS (SELECT 1 FROM approval_alerts x WHERE x.tenant_id=a.tenant_id AND x.approval_id=a.id AND x.device_id=d.id
     AND (x.state<>'refused' OR x.attempts>=${ALERT_ATTEMPTS}))`;
 
 /** Service role: the tenants with something to send, the longest waiting first. */
-export const dueAlertTenants = async (tx: Transaction, now: Date): Promise<string[]> => (await qAll<{ tenant_id: string }>(tx,
+export const dueAlertTenants = async (tx: Transaction, now: Date, kinds: readonly Kind[]): Promise<string[]> => (await qAll<{ tenant_id: string }>(tx,
   `SELECT d.tenant_id FROM alert_devices d JOIN tenant_members m ON ${READY}
     WHERE EXISTS (SELECT 1 FROM approvals a WHERE ${WAITING})
-    GROUP BY d.tenant_id ORDER BY min(coalesce(d.last_message_at,d.enabled_at)),d.tenant_id LIMIT ${TENANTS_PER_RUN}`, [now, APPROVERS])).map((r) => r.tenant_id);
+    GROUP BY d.tenant_id ORDER BY min(coalesce(d.last_message_at,d.enabled_at)),d.tenant_id LIMIT ${TENANTS_PER_RUN}`, [now, APPROVERS, kinds])).map((r) => r.tenant_id);
 
-interface Device { readonly id: string; readonly endpoint: string; readonly p256dh: string; readonly auth: string }
+interface Device { readonly id: string; readonly endpoint: string; readonly kind: Kind; readonly p256dh: string | null; readonly auth: string | null }
 interface Claim { readonly approval_id: string; readonly device_id: string; readonly expires_at: Date }
 /**
  * Committed before any call. The device lock and its `last_message_at` keep two workers apart. The approval's lock reads it as it
  * is now, and leaves one that is being decided to a later run.
  */
-async function claim(tx: Transaction, tId: string, now: Date) {
-  const devices = await qAll<Device>(tx, `SELECT d.id,d.endpoint,d.p256dh,d.auth FROM alert_devices d JOIN tenant_members m ON ${READY}
-    WHERE d.tenant_id=$3 ORDER BY d.id FOR UPDATE OF d SKIP LOCKED`, [now, APPROVERS, tId]);
+async function claim(tx: Transaction, tId: string, now: Date, kinds: readonly Kind[]) {
+  const devices = await qAll<Device>(tx, `SELECT d.id,d.endpoint,d.kind,d.p256dh,d.auth FROM alert_devices d JOIN tenant_members m ON ${READY}
+    WHERE d.tenant_id=$4 ORDER BY d.id FOR UPDATE OF d SKIP LOCKED`, [now, APPROVERS, kinds, tId]);
   if (devices.length === 0) return [];
   const claims = await qAll<Claim>(tx, `WITH c AS (INSERT INTO approval_alerts AS x (tenant_id,approval_id,device_id,claimed_at)
       SELECT d.tenant_id,a.id,d.id,$1 FROM alert_devices d JOIN tenant_members m ON ${READY} JOIN approvals a ON ${WAITING}
-       WHERE d.tenant_id=$3 AND d.id=ANY($4) FOR SHARE OF a SKIP LOCKED
+       WHERE d.tenant_id=$4 AND d.id=ANY($5) FOR SHARE OF a SKIP LOCKED
       ON CONFLICT (tenant_id,approval_id,device_id) DO UPDATE SET state='sending',attempts=x.attempts+1,claimed_at=EXCLUDED.claimed_at
         WHERE x.state='refused' AND x.attempts<${ALERT_ATTEMPTS} RETURNING approval_id,device_id)
-    SELECT c.approval_id,c.device_id,a.expires_at FROM c JOIN approvals a ON a.tenant_id=$3 AND a.id=c.approval_id`,
-  [now, APPROVERS, tId, devices.map((d) => d.id)]);
+    SELECT c.approval_id,c.device_id,a.expires_at FROM c JOIN approvals a ON a.tenant_id=$4 AND a.id=c.approval_id`,
+  [now, APPROVERS, kinds, tId, devices.map((d) => d.id)]);
   await tx.query("UPDATE alert_devices SET last_message_at=$2 WHERE tenant_id=$1 AND id=ANY($3)", [tId, now, [...new Set(claims.map((c) => c.device_id))]]);
   return devices.flatMap((device) => {
     const own = claims.filter((c) => c.device_id === device.id);
@@ -44,44 +46,85 @@ async function claim(tx: Transaction, tId: string, now: Date) {
   });
 }
 type Message = Awaited<ReturnType<typeof claim>>[number];
-async function settle(tx: Transaction, tId: string, claimedAt: Date, done: readonly (Message & { answer: PushAnswer })[]) {
+async function settle(tx: Transaction, tId: string, claimedAt: Date, done: readonly (Message & { answer: AppPushAnswer })[]) {
   for (const { device, approvals, answer } of done) {
     // Only the row that was claimed: a phone turned off and on again meanwhile has a new one.
     if (answer.outcome === "gone") await tx.query("DELETE FROM alert_devices WHERE tenant_id=$1 AND id=$2 AND last_message_at=$3", [tId, device.id, claimedAt]);
     else if (answer.outcome !== "unknown") await tx.query(`UPDATE approval_alerts SET state=$4
       WHERE tenant_id=$1 AND device_id=$2 AND approval_id=ANY($3) AND state='sending'`, [tId, device.id, approvals, answer.outcome]);
+    // One open ticket per phone: a second message inside the wait does not push the first one's receipt away.
+    if (answer.ticket !== undefined) await tx.query(`UPDATE alert_devices SET ticket=$4,ticket_at=$3,receipt_due_at=$5
+      WHERE tenant_id=$1 AND id=$2 AND last_message_at=$3 AND ticket IS NULL`, [tId, device.id, claimedAt, answer.ticket, new Date(claimedAt.getTime() + RECEIPT_WAIT_MS)]);
+  }
+}
+
+/** Service role: the tenants with a receipt to ask for. */
+const dueReceiptTenants = async (tx: Transaction, now: Date): Promise<string[]> => (await qAll<{ tenant_id: string }>(tx,
+  `SELECT tenant_id FROM alert_devices WHERE receipt_due_at<=$1 GROUP BY tenant_id ORDER BY min(receipt_due_at),tenant_id LIMIT ${TENANTS_PER_RUN}`, [now])).map((r) => r.tenant_id);
+interface Ticket { readonly id: string; readonly ticket: string; readonly ticket_at: Date }
+/** Committed before the call, so two workers never ask for the same receipt, and one that never comes is asked for again later. */
+const claimReceipts = (tx: Transaction, tId: string, now: Date) => qAll<Ticket>(tx, `UPDATE alert_devices SET receipt_due_at=$3
+  WHERE tenant_id=$1 AND id IN (SELECT id FROM alert_devices WHERE tenant_id=$1 AND receipt_due_at<=$2 ORDER BY receipt_due_at LIMIT ${RECEIPTS_PER_CALL} FOR UPDATE SKIP LOCKED)
+  RETURNING id,ticket,ticket_at`, [tId, now, new Date(now.getTime() + RECEIPT_WAIT_MS)]);
+/** `ticket` in every statement: a phone that was turned on again meanwhile has none. */
+async function settleReceipts(tx: Transaction, tId: string, now: Date, tickets: readonly Ticket[], receipts: ReadonlyMap<string, Receipt>) {
+  for (const { id, ticket, ticket_at } of tickets) {
+    const receipt = receipts.get(ticket);
+    if (receipt === "DeviceNotRegistered") await tx.query("DELETE FROM alert_devices WHERE tenant_id=$1 AND id=$2 AND ticket=$3", [tId, id, ticket]);
+    else if (receipt !== undefined || now.getTime() - ticket_at.getTime() >= DAY_SECONDS * 1000)
+      await tx.query("UPDATE alert_devices SET ticket=NULL,ticket_at=NULL,receipt_due_at=NULL WHERE tenant_id=$1 AND id=$2 AND ticket=$3", [tId, id, ticket]);
   }
 }
 
 export interface AlertRunSummary {
   readonly tenants: number; readonly sent: number; readonly gone: number; readonly refused: number; readonly unknown: number;
-  readonly errors: number; readonly budgetSpent: boolean;
+  /** From Expo's receipts: Apple or Google took the message, or did not. */
+  readonly delivered: number; readonly undelivered: number; readonly errors: number; readonly budgetSpent: boolean;
 }
 /** IDs, outcomes and the push service's status only: never an address or a key. */
-export type AlertReport = { readonly tenantId: string } & ({ readonly deviceId: string; readonly answer: PushAnswer } | { readonly error: unknown });
+export type AlertReport = { readonly tenantId: string } & ({ readonly deviceId: string; readonly answer: PushAnswer } | { readonly deviceId: string; readonly receipt: Receipt } | { readonly error: unknown });
 export function createAlertWorker(cfg: {
   readonly service: <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>; readonly db: ScopedDatabase; readonly clock: { now(): Date };
-  readonly send: PushSender; readonly timeoutMs: number; readonly budgetMs: number; readonly report?: (event: AlertReport) => void;
+  readonly send: PushSender; /** Absent: phones with the owner app get nothing, and use up no attempt. */ readonly app?: AppPush; readonly timeoutMs: number; readonly budgetMs: number; readonly report?: (event: AlertReport) => void;
 }) {
-  const nowMs = () => cfg.clock.now().getTime();
+  const nowMs = () => cfg.clock.now().getTime(), kinds: readonly Kind[] = cfg.app ? ["web", "app"] : ["web"];
+  const sendTo = (d: Device, text: AlertMessage, ttl: number): Promise<AppPushAnswer> => d.kind === "app" ? cfg.app!.send(d.endpoint, text, ttl)
+    : cfg.send({ endpoint: d.endpoint, keys: { p256dh: d.p256dh!, auth: d.auth! } }, JSON.stringify(text), ttl);
   return {
     async run(): Promise<AlertRunSummary> {
-      const started = nowMs(), count = { tenants: 0, sent: 0, gone: 0, refused: 0, unknown: 0, errors: 0 };
-      for (const tenantId of await cfg.service((tx) => dueAlertTenants(tx, new Date(started)))) {
+      const started = nowMs(), count = { tenants: 0, sent: 0, gone: 0, refused: 0, unknown: 0, delivered: 0, undelivered: 0, errors: 0 };
+      const spent = () => nowMs() - started + cfg.timeoutMs > cfg.budgetMs;
+      for (const tenantId of await cfg.service((tx) => dueAlertTenants(tx, new Date(started), kinds))) {
         // A claim is spent when it commits, so none is made without the time to send it.
-        if (nowMs() - started + cfg.timeoutMs > cfg.budgetMs) return { ...count, budgetSpent: true };
+        if (spent()) return { ...count, budgetSpent: true };
         count.tenants += 1;
         try {
-          const now = cfg.clock.now(), messages = await cfg.db.tenant(tenantId, (tx) => claim(tx, tenantId, now));
+          const now = cfg.clock.now(), messages = await cfg.db.tenant(tenantId, (tx) => claim(tx, tenantId, now, kinds));
           const done = await Promise.all(messages.map(async (m) => {
-            const { id: deviceId, endpoint, p256dh, auth } = m.device, ttl = Math.ceil((m.expiresAt - now.getTime()) / 1000);
+            const deviceId = m.device.id, ttl = Math.ceil((m.expiresAt - now.getTime()) / 1000);
             const text: AlertMessage = { count: m.approvals.length, approvalId: m.approvals.length === 1 ? m.approvals[0]! : null };
-            const answer = await cfg.send({ endpoint, keys: { p256dh, auth } }, JSON.stringify(text), Math.min(ttl, DAY_SECONDS));
+            const answer = await sendTo(m.device, text, Math.min(ttl, DAY_SECONDS));
             count[answer.outcome] += 1;
             if (answer.outcome === "refused" || answer.outcome === "unknown") safeReport(cfg.report, { tenantId, deviceId, answer });
             return { ...m, answer };
           }));
           await cfg.db.tenant(tenantId, (tx) => settle(tx, tenantId, now, done));
+        } catch (error) { count.errors += 1; safeReport(cfg.report, { tenantId, error }); }
+      }
+      if (cfg.app) for (const tenantId of await cfg.service((tx) => dueReceiptTenants(tx, new Date(started)))) {
+        if (spent()) return { ...count, budgetSpent: true };
+        try {
+          const now = cfg.clock.now(), tickets = await cfg.db.tenant(tenantId, (tx) => claimReceipts(tx, tenantId, now));
+          if (tickets.length === 0) continue; // Another worker has them.
+          const receipts = await cfg.app.receipts(tickets.map((t) => t.ticket));
+          if (receipts === null) throw new Error("The push service gave no receipts");
+          await cfg.db.tenant(tenantId, (tx) => settleReceipts(tx, tenantId, now, tickets, receipts));
+          for (const { id: deviceId, ticket } of tickets) {
+            const receipt = receipts.get(ticket);
+            if (receipt === undefined) continue;
+            count[receipt === "ok" ? "delivered" : receipt === "DeviceNotRegistered" ? "gone" : "undelivered"] += 1;
+            if (receipt !== "ok" && receipt !== "DeviceNotRegistered") safeReport(cfg.report, { tenantId, deviceId, receipt });
+          }
         } catch (error) { count.errors += 1; safeReport(cfg.report, { tenantId, error }); }
       }
       return { ...count, budgetSpent: false };

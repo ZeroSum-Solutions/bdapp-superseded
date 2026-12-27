@@ -12,7 +12,7 @@ import {
   createOutreachSession, createShopifyClaimsSession, createTemplateSession, createTemplatedAgents, createTranscriptionSession, DatabaseUnavailable,
   mapError, SiteStoreUnavailable, type AutomationEdgeConfig, type DocumentIntakeConfig, type EnrichmentConfigInput,
   type FollowUpAgentConfig, type ImageDependencies, type OutreachAccessInput, type Session, type SessionCheck,
-  type SiteCompiler, type StripeClient, type StripePlansClient, type TemplatedAgentsConfig, type TranscriptionConfig,
+  type SiteCompiler, type StripeClient, type StripePlansClient, type TemplatedAgentsConfig, type TranscriptionConfig, type AlertsConfig,
 } from "@zs/core";
 import type { ScopedDatabase, Transaction, TransactionOptions } from "@zs/db";
 import { Unauthenticated, type TokenVerifier } from "./auth.js";
@@ -59,8 +59,8 @@ export interface AppDependencies {
   readonly activepieces?: AutomationEdgeConfig; readonly browser?: BrowserApiConfig;
   readonly enrichment?: EnrichmentConfigInput; readonly transcription?: TranscriptionConfig & TranscriptionApiConfig;
   readonly documentIntake?: DocumentIntakeConfig & DocumentIntakeApiConfig; readonly outreach?: OutreachAccessInput;
-  /** approvals.md A-18: the public half of the key pair that signs alerts. Absent, no phone can turn them on. */
-  readonly alerts?: { readonly publicKey: string };
+  /** approvals.md A-18, A-21: the public half of the key pair that signs alerts for browsers, and the switch for the owner app. */
+  readonly alerts?: AlertsConfig;
   readonly signUp?: SignUpApiConfig;
   readonly onError?: (error: unknown) => void; readonly ready?: () => Promise<boolean>;
 }

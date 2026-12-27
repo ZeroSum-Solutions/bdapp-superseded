@@ -1,7 +1,7 @@
 // approvals.md A-18 over HTTP as zs_runtime.
 import { createECDH, randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { alertDeviceOutputSchema, alertDeviceRemovedOutputSchema, alertStatusSchema } from "@zs/contracts";
+import { appAlertStatusSchema, alertDeviceOutputSchema, alertDeviceRemovedOutputSchema, alertStatusSchema } from "@zs/contracts";
 import { parseServerEnv } from "../src/config.js";
 import { api, BASE_ENV, checkBadEnv, expectErr } from "./api-test-kit.js";
 import { appOnDatabase, createApiHarness, signedInMember, type ApiHarness, type MemberSetup } from "./helpers.js";
@@ -39,4 +39,25 @@ it("offers nothing while the server has no key, and refuses a key that is not on
   expect([parseServerEnv(BASE_ENV).alerts, parseServerEnv({ ...BASE_ENV, WEB_PUSH_PUBLIC_KEY: publicKey }).alerts]).toEqual([null, { publicKey }]);
   checkBadEnv(parseServerEnv, BASE_ENV, [[{ WEB_PUSH_PUBLIC_KEY: "" }, "WEB_PUSH_PUBLIC_KEY"], [{ WEB_PUSH_PUBLIC_KEY: `${publicKey}=` }, "WEB_PUSH_PUBLIC_KEY"],
     [{ WEB_PUSH_PUBLIC_KEY: `B${"A".repeat(85)}B` }, "WEB_PUSH_PUBLIC_KEY"]]);
+});
+
+it("takes the owner app's token on its own switch, and lists it apart from the browsers", async () => {
+  const token = `ExponentPushToken[${"a".repeat(22)}]`, both = appOnDatabase(h.database.db, { alerts: { app: true } });
+  const [a, s, b] = [h.a, staff, h.b].map((m) => api(both, m.token, "/v1/alerts"));
+  expect((await a!.get("/app")).body).toEqual({ offered: true, devices: [] });
+  const on = await a!.post("/devices", { token }), { id } = alertDeviceOutputSchema.parse(on.body).result, listed = await a!.get("/app");
+  expect([on.status, appAlertStatusSchema.parse(listed.body).devices.map((d) => d.id)]).toEqual([201, [id]]);
+  expect(JSON.stringify([on.body, listed.body])).not.toContain(token);
+  expect((await a!.get("")).body).toEqual({ publicKey: null, devices: [] });
+  expectErr(await a!.post("/devices", phone()), 404, "NotFound");
+  for (const bad of [{ token: "x" }, { token, ...phone() }]) expectErr(await a!.post("/devices", bad), 400, "ValidationFailed");
+  expectErr(await s!.get("/app"), 403, "Forbidden"); expectErr(await s!.post("/devices", { token }), 403, "Forbidden");
+  expect((await b!.get("/app")).body).toEqual({ offered: true, devices: [] });
+  // `h.app` has the key only.
+  expect((await api(h.app, h.a.token, "/v1/alerts").get("/app")).body).toMatchObject({ offered: false, devices: [{ id }] });
+  expectErr(await api(h.app, h.a.token, "/v1/alerts").post("/devices", { token }), 404, "NotFound");
+  expect((await a!.del(`/devices/${id}`, { key: randomUUID() })).body).toMatchObject({ result: { removed: true } });
+  expect([parseServerEnv({ ...BASE_ENV, APP_ALERTS: "on" }).alerts, parseServerEnv({ ...BASE_ENV, APP_ALERTS: "on", WEB_PUSH_PUBLIC_KEY: publicKey }).alerts])
+    .toEqual([{ app: true }, { publicKey, app: true }]);
+  checkBadEnv(parseServerEnv, BASE_ENV, [[{ APP_ALERTS: "yes" }, "APP_ALERTS"]]);
 });

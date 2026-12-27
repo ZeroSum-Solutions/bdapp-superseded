@@ -199,7 +199,7 @@ function operations(s: Session, actorId: string = randomUUID()) {
       approveApproval: async () => s.approveApproval(await ownProp(true), {}, k()),
       rejectApproval: async () => s.rejectApproval(await ownProp(), {}, k()),
       revokeApproval: async () => s.revokeApproval(await ownProp(), {}, k()),
-      getAlerts: () => s.getAlerts(), removeAlertDevice: () => s.removeAlertDevice(k(), k()),
+      getAlerts: () => s.getAlerts(), getAppAlerts: () => s.getAppAlerts(), removeAlertDevice: () => s.removeAlertDevice(k(), k()),
       addAlertDevice: () => s.addAlertDevice({ endpoint: `https://web.push.apple.com/${k()}`, keys: { p256dh: push, auth: "a".repeat(22) } }, k()),
     }],
     ["intake", { listIntakeItems: () => s.listIntakeItems({}),
