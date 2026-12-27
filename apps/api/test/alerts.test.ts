@@ -57,6 +57,13 @@ it("takes the owner app's token on its own switch, and lists it apart from the b
   expect((await api(h.app, h.a.token, "/v1/alerts").get("/app")).body).toMatchObject({ offered: false, devices: [{ id }] });
   expectErr(await api(h.app, h.a.token, "/v1/alerts").post("/devices", { token }), 404, "NotFound");
   expect((await a!.del(`/devices/${id}`, { key: randomUUID() })).body).toMatchObject({ result: { removed: true } });
+  // A phone that is signed up can always be turned off, whatever the server still offers.
+  for (const app of [h.app, appOnDatabase(h.database.db)]) {
+    const left = alertDeviceOutputSchema.parse((await a!.post("/devices", { token })).body).result, off = api(app, h.a.token, "/v1/alerts");
+    expect((await off.get("/app")).body).toMatchObject({ offered: false, devices: [{ id: left.id }] });
+    expect((await off.del(`/devices/${left.id}`, { key: randomUUID() })).body).toMatchObject({ result: { removed: true } });
+    expect((await off.get("/app")).body).toEqual({ offered: false, devices: [] });
+  }
   expect([parseServerEnv({ ...BASE_ENV, APP_ALERTS: "on" }).alerts, parseServerEnv({ ...BASE_ENV, APP_ALERTS: "on", WEB_PUSH_PUBLIC_KEY: publicKey }).alerts])
     .toEqual([{ app: true }, { publicKey, app: true }]);
   checkBadEnv(parseServerEnv, BASE_ENV, [[{ APP_ALERTS: "yes" }, "APP_ALERTS"]]);

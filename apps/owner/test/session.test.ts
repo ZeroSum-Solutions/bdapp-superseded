@@ -96,7 +96,11 @@ describe("OA-7, OA-8 on the phone", () => {
     await expect(first.accessToken()).rejects.toMatchObject({ kind: "unauthorized" });
     await first.signOut();
     expect([t.session.state().status, vi.mocked(t.auth.signOut).mock.calls.length]).toEqual(["signed_in", 1]);
-    expect(await t.session.bound().accessToken()).toBe("access-1");
+    const second = t.session.bound();
+    expect(await second.accessToken()).toBe("access-1");
+    await second.signOut();
+    expect([t.session.state(), t.secret(), vi.mocked(t.auth.signOut).mock.calls.length])
+      .toEqual([{ status: "signed_out", ended: false, unsaved: false }, null, 2]);
   });
   it("sign-out waits for a refresh and ends the session with the newest token", async () => {
     let answer = (_: ReturnType<typeof grant>) => {};

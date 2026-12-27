@@ -88,16 +88,17 @@ describe("GET /cron/approval-alerts", () => {
     const started = await startApprovalAlerts(env.runner!, { clock, fetch: expo.fetch });
     try {
       now += 60_000;
-      const owner = api(h.app, h.b.token), bookingId = randomUUID();
+      const owner = api(h.app, h.b.token);
       const staff = api(h.app, (await signedInMember(h.database, h.fixture, h.b.tenantId, "staff")).token);
+      const ask = async (bookingId: string, startsAt: string) => approvalOutputSchema.parse((await staff.post("/v1/approvals", { summary: "Book Ada",
+        action: { actionType: "booking.create", target: { type: "booking", id: bookingId }, payload: { bookingId, resourceId: h.b.resourceId, startsAt } } })).body).result.id;
       expect((await owner.post("/v1/alerts/devices", { token })).status).toBe(201);
-      const asked = await staff.post("/v1/approvals", { summary: "Book Ada", action: { actionType: "booking.create", target: { type: "booking", id: bookingId },
-        payload: { bookingId, resourceId: h.b.resourceId, startsAt: "2026-10-19T09:00:00.000Z" } } });
-      const approvalId = approvalOutputSchema.parse(asked.body).result.id;
+      const approvalId = await ask(randomUUID(), "2026-10-19T09:00:00.000Z");
       expect(await started.runner.run()).toMatchObject({ sent: 1, errors: 0 });
       expect(expo.received.map((r) => [r.to, r.data])).toEqual([[token, { count: 1, approvalId }]]);
       expo.failReceipt("InvalidCredentials"); now += 15 * 60_000;
-      expect(await started.runner.run()).toMatchObject({ undelivered: 1, delivered: 0, errors: 0 });
+      await ask(randomUUID(), "2026-10-19T11:00:00.000Z"); // Sends and receipts share the runner's connections.
+      expect(await started.runner.run()).toMatchObject({ sent: 1, undelivered: 1, delivered: 0, errors: 0 });
       expect(JSON.stringify(log.mock.calls)).toContain("InvalidCredentials");
       expect(JSON.stringify(log.mock.calls)).not.toContain(token.slice(18, -1));
     } finally { log.mockRestore(); await started.close(); }
