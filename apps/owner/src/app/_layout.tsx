@@ -5,6 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { AppState, View } from "react-native";
 import { configured } from "../config";
+import { listenForTaps } from "../data/alerts";
 import { session, useSession } from "../data/session";
 import { Btn, Txt, useTheme } from "../ui/kit";
 import { SPACE } from "../ui/theme";
@@ -16,6 +17,7 @@ export default function RootLayout() {
   const [fonts, fontError] = useFonts({ Manrope_400Regular, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold });
   const ready = (fonts || fontError !== null) && status !== "loading";
   useEffect(() => { void session.restore(); }, []);
+  useEffect(listenForTaps, []);
   useEffect(() => { if (ready) SplashScreen.hide(); }, [ready]);
   useEffect(() => {
     if (status !== "unreadable") return;

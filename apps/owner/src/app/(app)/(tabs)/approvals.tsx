@@ -1,14 +1,18 @@
 import {
-  canApproveHere, canRetry, cardTitle, channelLabel, customerName, elsewhereText, failureText, goneText, lookLink, payloadRows, queueRows, requesterLabel, retryLabel,
+  canApproveHere, canRetry, cardTitle, channelLabel, customerName, elsewhereText, failureText, goneText, isApiError, linkedNote, lookLink, payloadRows, queueRows, requesterLabel, retryLabel,
   type Decision, type QueueRow,
 } from "@zs/client";
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { useFocusEffect } from "expo-router";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Linking, View } from "react-native";
 import { DASHBOARD_URL } from "../../../config";
-import { useApp, useApprovals, useCan, useDesk, useMe, usePages, useZone } from "../../../data/app";
+import { useApp, useApprovals, useArrival, useArrived, useCan, useDesk, useMe, usePages, useZone } from "../../../data/app";
+import { taps } from "../../../data/alerts";
+import { session } from "../../../data/session";
+import { arrivedFirst } from "../../../lib/alerts";
 import type { WaitingApproval } from "../../../lib/api";
 import { isBusy, mayApprove, UPDATE_TEXT } from "../../../lib/desk";
-import { Btn, Card, Divider, Empty, ErrorNote, Loading, Screen, Title, Tray, Txt, useTheme, when } from "../../../ui/kit";
+import { Btn, Card, Divider, Empty, ErrorNote, Loading, Notice, Screen, Title, Tray, Txt, useTheme, when } from "../../../ui/kit";
 import { RADIUS, SPACE } from "../../../ui/theme";
 
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
@@ -76,23 +80,34 @@ function ApprovalCard({ row, waiting, zone, canDecide, still }: { row: QueueRow;
 
 export default function Approvals() {
   const list = useApprovals(), me = useMe(), canDecide = useCan("approve"), { failures, busy } = useDesk(), { zone } = useZone();
-  const items = usePages(list.data?.pages), known = new Map(items.map((w) => [w.approval.id, w]));
-  const rows = queueRows(items.map((w) => w.approval), failures, list.hasNextPage);
+  const loaded = usePages(list.data?.pages), arrival = useArrival(), arrived = useArrived(arrival), id = arrival?.approvalId ?? null;
+  const lost = isApiError(arrived.error, "not_found"), standing = lost ? "missing" : arrived.data?.approval.standing;
+  // In front, because the last item says how far back the list was loaded.
+  const extra = arrived.data && standing === "pending" && !loaded.some((w) => w.approval.id === id) ? [arrived.data] : [];
+  const items = [...extra, ...loaded], known = new Map(items.map((w) => [w.approval.id, w]));
+  const rows = arrivedFirst(queueRows(items.map((w) => w.approval), failures, list.hasNextPage), id);
+  const here = rows.some((r) => r.approval.id === id), over = !here && standing !== undefined ? linkedNote(standing) : null;
+  // It leads until the owner goes to another screen. A session that ends takes this screen away too: what was not seen yet leads again after the sign-in.
+  const seen = useRef<typeof arrival>(null), shown = id === null ? list.isSuccess : here || over !== null;
+  useEffect(() => { if (shown) seen.current = arrival; }, [arrival, shown]);
+  useFocusEffect(useCallback(() => () => { if (session.state().status === "signed_in") taps.clear(); else if (seen.current) taps.clear(seen.current); }, []));
   // A card that left the list keeps its retry: an approval that failed was tried from a card that showed everything.
   const waitingFor = ({ approval, failure }: QueueRow) => known.get(approval.id) ?? { approval, whole: failure?.decision === "approve" };
   const still = useStill(rows.map((r) => `${r.approval.id}:${r.failure ? r.failure.decision : ""}`).join());
   const failed = list.isError && !list.isFetchNextPageError;
   return (
-    <Screen testID="approvals" refresh={() => list.refetch()}>
+    <Screen testID="approvals" top={arrival} refresh={() => Promise.all([list.refetch(), ...(id === null ? [] : [arrived.refetch()])])}>
       <View style={{ gap: SPACE[2] }}>
         <Title>Approvals</Title>
         {me.data ? <Txt tone="muted">{canDecide ? "Nothing here is sent or changed until you approve it." : "What you asked for. An owner approves or rejects each one."}</Txt> : null}
       </View>
       <Tray>
+        {over ? <Notice tone="info">{over}</Notice> : null}
+        {arrived.isError && !lost && !failed ? <ErrorNote error={arrived.error} retry={() => void arrived.refetch()} /> : null}
         {failed ? <ErrorNote error={list.error} retry={() => void list.refetch()} /> : null}
-        {list.isPending || me.isPending ? <Card><Loading label="Loading approvals" rows={4} /></Card>
+        {list.isPending || me.isPending || (rows.length === 0 && arrival && (list.isRefetching || (id !== null && arrived.isPending))) ? <Card><Loading label="Loading approvals" rows={4} /></Card>
           : rows.length > 0 ? rows.map((row) => <ApprovalCard key={row.approval.id} row={row} waiting={waitingFor(row)} zone={zone} canDecide={canDecide} still={still} />)
-          : failed ? null : (
+          : failed || (arrived.isError && !lost) ? null : (
             <Empty title="Nothing is waiting">{canDecide ? "Replies and other changes show here when they need your approval." : "Your requests show here until an owner decides."}</Empty>
           )}
         {list.isFetchNextPageError ? <ErrorNote error={list.error} retry={() => void list.fetchNextPage()} /> : null}

@@ -6,6 +6,7 @@ import { createDispatcher, type DispatchConfig, type DispatchContext } from "../
 import { getActionReceipt, listActionLog } from "../actions/log.js";
 import * as agents from "../agents/index.js";
 import * as alerts from "../alerts/devices.js";
+import type { AlertsConfig } from "../alerts/devices.js";
 import * as approvals from "../approvals/index.js";
 import * as rAppr from "../approvals/reads.js";
 import { automationHandlers } from "../automation/handlers.js";
@@ -82,8 +83,8 @@ export interface EdgeDependencies {
     readonly orderReplies?: boolean;
   };
   readonly sites?: { readonly store: C.SiteObjectStore; readonly compiler: SiteCompiler; readonly syncTimeoutMs?: number };
-  /** approvals.md A-18: absent when this server sends no alerts. */
-  readonly alerts?: { readonly publicKey: string };
+  /** approvals.md A-18, A-21: what this server sends alerts to. `publicKey` is for browsers, `app` for the owner app. */
+  readonly alerts?: AlertsConfig;
   readonly images?: img.ImageDependencies; readonly timeLeft?: () => number; readonly outreach?: { readonly tenants: readonly string[] };
 }
 export interface StoredImage { readonly bytes: Uint8Array; readonly contentType: string }
@@ -639,10 +640,15 @@ export function createSession(deps: EdgeDependencies, principal: Principal) {
       const id = parseId(approvalId, "approval ID");
       return readAt(null, async (tx, now, a) => mustFind(await rAppr.getApproval(tx, tenantId, id, now, ownRequests(a)), "Not found"));
     },
-    getAlerts: () => read("approve", (tx, a) => alerts.alertStatus(tx, tenantId, a.memberId, deps.alerts?.publicKey ?? null)),
+    getAlerts: () => read("approve", async (tx, a): Promise<C.AlertStatus> => ({
+      publicKey: deps.alerts?.publicKey ?? null, devices: await alerts.alertDevices(tx, tenantId, a.memberId, "web") })),
+    getAppAlerts: () => read("approve", async (tx, a): Promise<C.AppAlertStatus> => ({
+      offered: deps.alerts?.app === true, devices: await alerts.alertDevices(tx, tenantId, a.memberId, "app") })),
     async addAlertDevice(body: unknown, key: unknown) {
       mustFind(deps.alerts);
-      const alertSubscription = parseInput(C.alertSubscriptionSchema, body), payload = alerts.addAlertDevicePayload(tenantId, alertSubscription);
+      const alertSubscription = parseInput(alerts.alertRegistrationSchema(body), body);
+      mustFind("token" in alertSubscription ? deps.alerts?.app || null : deps.alerts?.publicKey);
+      const payload = alerts.addAlertDevicePayload(tenantId, alertSubscription);
       const { id: _id, ...rest } = env(key, "alert_device", payload.deviceId);
       return exec({ actionType: C.ALERT_DEVICE_ADD_ACTION, ...rest, payload }, C.alertDeviceOutputSchema, runWith({ alertSubscription }));
     },

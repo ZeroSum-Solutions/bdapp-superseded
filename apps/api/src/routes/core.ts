@@ -87,6 +87,7 @@ export const CORE_V1_ROUTES = [
   ])],
   ["/v1/alerts", routes([
     ["get", "/", (c) => s(c).getAlerts()],
+    ["get", "/app", (c) => s(c).getAppAlerts()],
     ["post", "/devices", async (c) => s(c).addAlertDevice(await body(c), key(c)), 201],
     ["delete", "/devices/:id", (c) => s(c).removeAlertDevice(pid(c), key(c))],
   ])],

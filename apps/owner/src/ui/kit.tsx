@@ -1,5 +1,5 @@
 import { avatarHue, formatDay, formatTime, initials, messageOf } from "@zs/client";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import {
   AccessibilityInfo, ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, TextInput, useColorScheme, View,
   type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle,
@@ -139,11 +139,14 @@ export function Field({ label, help, error, style, ...props }: TextInputProps & 
 
 /** The dock floats over the end of a tab's page, so the page leaves room for it. */
 export const DOCK_ROOM = 104;
-export function Screen({ children, dock = true, refresh, testID }: { children: ReactNode; dock?: boolean; refresh?: () => Promise<unknown>; testID?: string }) {
+/** `top`: something new to see at the top, so each new one scrolls there. */
+export function Screen({ children, dock = true, refresh, testID, top = null }: { children: ReactNode; dock?: boolean; refresh?: () => Promise<unknown>; testID?: string; top?: object | null }) {
   const { c } = useTheme(), edge = useSafeAreaInsets(), [pulling, setPulling] = useState(false);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  useEffect(() => { if (top) scroll.current?.scrollTo({ y: 0, animated: false }); }, [top]);
   const pull = refresh && (() => { setPulling(true); void refresh().finally(() => setPulling(false)); });
   return (
-    <ScrollView testID={testID} style={{ flex: 1, backgroundColor: c.bg }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
+    <ScrollView ref={scroll} testID={testID} style={{ flex: 1, backgroundColor: c.bg }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
       contentContainerStyle={{ paddingTop: (dock ? edge.top : 0) + SPACE[4], paddingHorizontal: SPACE[4], paddingBottom: edge.bottom + (dock ? DOCK_ROOM : SPACE[6]), gap: SPACE[6] }}
       {...(pull ? { refreshControl: <RefreshControl refreshing={pulling} onRefresh={pull} tintColor={c.muted} /> } : {})}>
       {children}

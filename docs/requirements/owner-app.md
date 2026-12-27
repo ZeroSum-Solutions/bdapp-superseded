@@ -1,8 +1,8 @@
 # Owner app: sign-in and the first screens on iOS and Android
 
-Status: contract, revision 2 (2026-12-27, ZSB-84). Revision 2 adds OA-11 and OA-12. Code follows this file; a change to a numbered rule needs a
+Status: contract, revision 3 (2026-12-27, ZSB-84). Revision 2 adds OA-11 and OA-12, revision 3 OA-13. Code follows this file; a change to a numbered rule needs a
 new revision of this file first. ADR 0001 decides one Expo app for the owner; this file says how the
-first part of it works. Push alerts (`approvals.md` A-18 to A-20), the companion (ADR 0002) and store
+first part of it works. The companion (ADR 0002) and store
 releases come in later revisions.
 
 Scope: `apps/owner`, the `/api/app/*` routes of the dashboard's server, and the answers they share in
@@ -78,12 +78,18 @@ else acted on a reply first, the app says so and shows the thread as it now is. 
 **OA-12 No tap lands on the wrong card.** When the list of approvals changes, its decision buttons do nothing for 800 ms,
 so a second tap cannot decide the card that moved up.
 
+**OA-13 Alerts.** `approvals.md` A-21 holds the rules. A tap on an alert opens Approvals with that approval first, also after
+a start of the app or a sign-in. One that no longer waits, or that this member cannot see, says so. The app takes an alert only
+in the exact form of A-19, and each one once: after a sign-in it leads again only if the owner had not seen where it led. Account turns alerts on and off, and Home says when they are off.
+
 ## Release steps
 
 1. The Supabase "Magic Link" email template must also show the code (`{{ .Token }}`). Until it does, an owner
    gets the email and finds no code in it. The link in it keeps working for the web.
 2. The dashboard's server must be deployed before an app build that uses these routes.
 3. `EXPO_PUBLIC_DASHBOARD_URL` and `EXPO_PUBLIC_API_URL` are set at build time. Both are public addresses.
+4. Alerts: apply the migration, deploy the workers with `APP_ALERTS=on`, then the API with `APP_ALERTS=on`, then ship the app. The store
+   build needs its Apple push key and Google (FCM) key in the Expo project. `apps/api/README.md` ("Approval alerts") has the steps.
 
 ## Test map
 
@@ -94,6 +100,7 @@ so a second tap cannot decide the card that moved up.
 | OA-9 | `apps/owner/test/approvals.test.ts` |
 | OA-10 | `apps/owner/test/theme.test.ts` |
 | OA-11 | `apps/owner/test/api.test.ts`, `apps/owner/test/thread.test.ts`; the screens were checked by hand in the iOS simulator |
+| OA-13 | `apps/owner/test/alerts.test.ts` |
 | OA-12 | None yet: it is in the screen, checked by hand |
 
 ## Known limits
@@ -102,3 +109,5 @@ so a second tap cannot decide the card that moved up.
   signed in notice nothing.
 - `refresh` and `sign-out` are not counted. Their tokens cannot be guessed, but a flood of false ones uses the
   dashboard server's own allowance at Supabase, as a flood of false cookies already does.
+- When a session ended (nobody signed out) and the owner of another business signs in and turns alerts on, the phone can get
+  both businesses' alerts. They never say what they are about, and turning alerts off on the phone stops both.

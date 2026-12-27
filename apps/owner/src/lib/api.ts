@@ -19,6 +19,7 @@ export interface OwnerApi {
   results(zone: string, o?: Read): Promise<C.HomeResults>;
   approvals(cursor: string | null, o?: Read): Promise<Paged<WaitingApproval>>;
   approvalCount(o?: Read): Promise<number>;
+  approval(id: string, o?: Read): Promise<WaitingApproval>;
   approve(id: string, o: Write): Promise<void>;
   reject(id: string, o: Write): Promise<void>;
   threads(cursor: string | null, o?: Read): Promise<Paged<C.ThreadSummary>>;
@@ -26,13 +27,16 @@ export interface OwnerApi {
   draftReply(reply: { contactId: string; subject: string | null; body: string }, o: Write): Promise<void>;
   approveReply(id: string, destination: string, o: Write): Promise<void>;
   discardReply(id: string, o: Write): Promise<void>;
+  alerts(o?: Read): Promise<C.AppAlertStatus>;
+  addAlertDevice(token: string, o: Write): Promise<C.AlertDevice>;
+  removeAlertDevice(id: string, o: Write): Promise<void>;
 }
 const APPROVAL_PAGE = 20, THREAD_PAGE = 30;
 const rawPage = z.object({ items: z.array(z.unknown()), nextCursor: z.string().nullable() });
 const enc = encodeURIComponent;
 
 export function createApi({ baseUrl, fetch, session }: { baseUrl: string; fetch: Fetch; session: Pick<Session, "accessToken"> }): OwnerApi {
-  async function call(method: "GET" | "POST", path: string, o: { body?: unknown; key?: string; signal?: AbortSignal | undefined } = {}): Promise<unknown> {
+  async function call(method: "GET" | "POST" | "DELETE", path: string, o: { body?: unknown; key?: string; signal?: AbortSignal | undefined } = {}): Promise<unknown> {
     const send = async (token: string) => {
       const answer = await request(fetch, `${baseUrl}${path}`, {
         method, headers: {
@@ -54,6 +58,10 @@ export function createApi({ baseUrl, fetch, session }: { baseUrl: string; fetch:
   const get = async <S extends z.ZodType>(path: string, schema: S, o?: Read) => readKnown(schema, await call("GET", path, { signal: o?.signal })).data;
   const act = async (path: string, body: unknown, { idempotencyKey }: Write) => void await call("POST", path, { body, key: idempotencyKey });
   const page = (path: string, limit: number, cursor: string | null) => `${path}${path.includes("?") ? "&" : "?"}limit=${limit}${cursor ? `&cursor=${enc(cursor)}` : ""}`;
+  const waiting = (item: unknown): WaitingApproval => {
+    const read = readKnown(C.approvalViewSchema, item);
+    return { approval: read.data, whole: read.unknown.length === 0 };
+  };
   return {
     me: (o) => get("/v1/me?include=profile", C.meReadSchema, o),
     zone: async (o) => (await get("/v1/booking/resources", z.object({ items: z.array(C.resourceSummarySchema) }), o)).items[0]?.timeZone ?? null,
@@ -62,12 +70,10 @@ export function createApi({ baseUrl, fetch, session }: { baseUrl: string; fetch:
     results: (zone, o) => get(`/v1/home/results?zone=${enc(zone)}&weekStart=monday`, C.homeResultsSchema, o),
     async approvals(cursor, o) {
       const { data } = readKnown(rawPage, await call("GET", page("/v1/approvals?status=pending", APPROVAL_PAGE, cursor), { signal: o?.signal }));
-      return { nextCursor: data.nextCursor, items: data.items.map((item) => {
-        const read = readKnown(C.approvalViewSchema, item);
-        return { approval: read.data, whole: read.unknown.length === 0 };
-      }) };
+      return { nextCursor: data.nextCursor, items: data.items.map(waiting) };
     },
     approvalCount: async (o) => (await get("/v1/approvals/summary", C.approvalSummarySchema, o)).pending,
+    approval: async (id, o) => waiting(await call("GET", `/v1/approvals/${enc(id)}`, { signal: o?.signal })),
     approve: (id, o) => act(`/v1/approvals/${enc(id)}/approve`, {}, o),
     reject: (id, o) => act(`/v1/approvals/${enc(id)}/reject`, {}, o),
     threads: (cursor, o) => get(page("/v1/inbox/threads", THREAD_PAGE, cursor), C.threadPageSchema, o),
@@ -78,5 +84,9 @@ export function createApi({ baseUrl, fetch, session }: { baseUrl: string; fetch:
     draftReply: (reply, o) => act("/v1/inbox/replies", reply, o),
     approveReply: (id, destination, o) => act(`/v1/inbox/replies/${enc(id)}/approve`, { destination }, o),
     discardReply: (id, o) => act(`/v1/inbox/replies/${enc(id)}/discard`, {}, o),
+    alerts: (o) => get("/v1/alerts/app", C.appAlertStatusSchema, o),
+    addAlertDevice: async (token, { idempotencyKey }) =>
+      readKnown(C.alertDeviceOutputSchema, await call("POST", "/v1/alerts/devices", { body: { token }, key: idempotencyKey })).data.result,
+    removeAlertDevice: async (id, { idempotencyKey }) => void await call("DELETE", `/v1/alerts/devices/${enc(id)}`, { key: idempotencyKey }),
   };
 }
