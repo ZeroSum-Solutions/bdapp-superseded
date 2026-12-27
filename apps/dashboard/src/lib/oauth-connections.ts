@@ -55,7 +55,7 @@ export function oauthWords(toolkit: OauthToolkit) {
     : `We deleted our key. ${removeIt}`;
   return {
     ...back, name, account, reads, revokeFailed,
-    description: `Let your agents read ${reads} from your ${name} ${account}. They can read only; nothing in it is changed.`,
+    description: `Let your agents read ${reads} from your ${name} ${account}. Nothing in it is changed.`,
     before: connectionRetentionLine(toolkit),
     disconnect: [
       canRevoke ? `Disconnecting deletes our key and asks ${name} to end our access.` : "Disconnecting deletes our key.",

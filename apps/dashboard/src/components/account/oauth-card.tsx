@@ -78,7 +78,7 @@ function ConfirmAccount({ toolkit, words, pending, onDone }: {
       errorNotice={words.confirmError} isGrantChanged={isGrantChanged} onDone={onDone}>
       <FactList rows={rows} testId={`${toolkit}-confirm-facts`} rowCls="contents" dtCls="text-meta"
         ddCls="min-w-0 break-words text-fg-2" className="mt-3 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)]" />
-      <p className="mt-3 text-sm text-fg-2" data-testid={`${toolkit}-confirm-disclosure`}>{READ_SCOPE_DISCLOSURES["connections:read"]}</p>
+      <p className="mt-3 text-sm text-fg-2" data-testid={`${toolkit}-confirm-disclosure`}>A token with connections access can read: {READ_SCOPE_DISCLOSURES["connections:read"]}</p>
       <p className="mt-2 text-sm text-fg-2" data-testid={`${toolkit}-confirm-retention`}>{words.before}</p>
     </ConfirmGrantPanel>
   );
@@ -94,7 +94,7 @@ function Connect({ toolkit, words, spaced, onAction }: { toolkit: OauthToolkit; 
   return (
     <div className={spaced ? "mt-4 space-y-3" : "space-y-3"}>
       <p id={`${toolkit}-before`} className="text-sm text-fg-2" data-testid={`${toolkit}-before`}>{words.before}</p>
-      <ActionButton busy={busy} label={`Connect ${words.name}`} busyLabel={`Opening ${words.name}…`} icon={<Plug aria-hidden />}
+      <ActionButton busy={busy} label={`Connect ${words.name}`} busyLabel={`Opening ${words.name}…`} icon={<Plug aria-hidden />} variant="secondary"
         aria-describedby={`${toolkit}-before`} className="w-full sm:w-auto" data-testid={`${toolkit}-connect`}
         onClick={() => { onAction(); connect.mutate(); }} />
       {connect.isError ? (
