@@ -12,14 +12,15 @@ import { retryAfterOf, type SignUp } from "./sign-up";
 import { authFor, expiredCookies, hasSessionCookie, lookupSession, refuseOtherTab } from "./supabase";
 
 const SignInBody = z.object({ email: contactEmailInputSchema, next: z.string().max(512).optional() });
-const MAX_BODY_BYTES = 2048, BODY_DEADLINE_MS = 10_000, LINK_TYPES = new Set(["email", "magiclink"]);
-const BODY_ERROR = { too_large: [413, "too_large"], timeout: [408, "timeout"], failed: [400, "bad_request"] } as const;
+export const MAX_BODY_BYTES = 2048, BODY_DEADLINE_MS = 10_000;
+const LINK_TYPES = new Set(["email", "magiclink"]);
+export const BODY_ERROR = { too_large: [413, "too_large"], timeout: [408, "timeout"], failed: [400, "bad_request"] } as const;
 
 const nextPath = (next: string | null | undefined): string => {
   const url = new URL(safeNextUrl(next, "http://dashboard.invalid"));
   return `${url.pathname}${url.search}${url.hash}`;
 };
-const refusal = (a: Admission): Response | null => a.ok ? null
+export const refusal = (a: Admission): Response | null => a.ok ? null
   : "unavailable" in a ? unavailable()
   : jsonAnswer(429, { error: "rate_limited" }, { "Retry-After": String(a.retryAfterSeconds) });
 
@@ -42,7 +43,7 @@ const unavailable = () => jsonAnswer(502, { error: "unavailable" });
 /** Supabase spaces out two links to one user and then names the wait; its hourly limit comes without one. */
 const linkJustSent = (error: AuthError) => error.status === 429 && /after \d+ seconds?/.test(error.message);
 const HOURLY_LIMIT_WAIT_SECONDS = "900";
-async function sendLink(
+export async function sendLink(
   req: Request, config: LiveConfig, { email, next }: z.infer<typeof SignInBody>, flow: "sign-in" | "sign-up",
 ): Promise<Response> {
   const auth = authFor(req, config);

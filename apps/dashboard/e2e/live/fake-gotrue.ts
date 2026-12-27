@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { jwtVerify, SignJWT } from "jose";
 
@@ -32,6 +32,8 @@ export interface FakeGoTrue {
   handle(request: Request): Promise<Response>;
   fetch: typeof fetch;
   lastLink(email: string): string | null;
+  /** The code in the same email as `lastLink`: using either one ends both. */
+  lastCode(email: string): string | null;
   calls: { method: string; path: string }[];
   signIn(user: FakeUser): Promise<{ accessToken: string; refreshToken: string; sessionId: string }>;
 }
@@ -44,6 +46,7 @@ export function createFakeGoTrue(options: FakeGoTrueOptions): FakeGoTrue {
   const key = new TextEncoder().encode(options.jwtSecret);
   const links = new Map<string, { userId: string; expiresAt: number }>();
   const lastLinks = new Map<string, string>();
+  const codes = new Map<string, { code: string; hash: string }>();
   const refreshTokens = new Map<string, { sessionId: string; userId: string }>();
   const calls: FakeGoTrue["calls"] = [];
   const userJson = (u: FakeUser) => ({
@@ -81,6 +84,10 @@ export function createFakeGoTrue(options: FakeGoTrueOptions): FakeGoTrue {
       const link = lastLinks.get((url.searchParams.get("email") ?? "").toLowerCase());
       return link ? json(200, { link }) : json(404, { error: "no_link" });
     }
+    if (path === "/__test/last-code" && method === "GET") {
+      const sent = codes.get((url.searchParams.get("email") ?? "").toLowerCase());
+      return sent ? json(200, { code: sent.code }) : json(404, { error: "no_code" });
+    }
     if (req.headers.get("apikey") !== options.anonKey) return err(401, "no_api_key", "Invalid API key");
     const body = method === "POST" ? ((await req.json().catch(() => ({}))) as Record<string, unknown>) : {};
     if (path === "/auth/v1/otp" && method === "POST") {
@@ -96,10 +103,12 @@ export function createFakeGoTrue(options: FakeGoTrueOptions): FakeGoTrue {
       link.searchParams.set("token_hash", tokenHash);
       link.searchParams.set("type", "email");
       lastLinks.set(email, link.href);
+      codes.set(email, { code: String(randomInt(1_000_000)).padStart(6, "0"), hash: tokenHash });
       return json(200, {});
     }
     if (path === "/auth/v1/verify" && method === "POST") {
-      const hash = String(body.token_hash ?? "");
+      const sent = codes.get(String(body.email ?? "").toLowerCase());
+      const hash = body.token === undefined ? String(body.token_hash ?? "") : sent?.code === body.token ? sent!.hash : "";
       const link = links.get(hash);
       links.delete(hash);
       const user = link && link.expiresAt > now() ? await options.store.userById(link.userId) : null;
@@ -134,6 +143,7 @@ export function createFakeGoTrue(options: FakeGoTrueOptions): FakeGoTrue {
   }
   return {
     handle, calls, fetch: (input, init) => handle(new Request(input, init)),
+    lastCode: (email) => codes.get(email.toLowerCase())?.code ?? null,
     lastLink: (email) => lastLinks.get(email.toLowerCase()) ?? null,
     async signIn(user) {
       const sessionId = await options.store.startSession(user.id);
