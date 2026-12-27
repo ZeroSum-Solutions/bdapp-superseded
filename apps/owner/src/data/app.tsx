@@ -53,8 +53,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   });
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => focusManager.setFocused(state === "active"));
-    // However the session ended, its notice goes with it (CP-11).
-    return () => { sub.remove(); client.clear(); if (session.state().status === "signed_out") void notice.forget(); };
+    return () => { sub.remove(); client.clear(); };
   }, [client]);
   return <QueryClientProvider client={client}><AppContext value={app}>{children}</AppContext></QueryClientProvider>;
 }
@@ -83,7 +82,9 @@ export function useOpened(briefing: HomeBriefing | undefined, shown: boolean, on
   const focused = useIsFocused(), state = useSyncExternalStore(onAppState, () => AppState.currentState), seen = shown && focused && state === "active";
   const told = useRef<string | null>(null); // An answer of the companion keeps its briefing as it came, so it is remembered here.
   useEffect(() => {
-    if (due !== null && seen && told.current !== due) api.openBriefing(due, { idempotencyKey: randomUUID() }).then(() => { told.current = due; tell(due); }, () => undefined);
+    if (due === null || !seen || told.current === due) return;
+    told.current = due; // From the start, so a look away and back while it runs sends no second one.
+    api.openBriefing(due, { idempotencyKey: randomUUID() }).then(() => tell(due), () => { if (told.current === due) told.current = null; });
   }, [api, due, seen]);
 }
 /** `shown`: an answer of the companion can take its place, and a briefing that nobody saw stays unopened. */
@@ -119,7 +120,7 @@ export function useResumeAgents() {
       const step = { kind: "resume_agents", revision };
       try { await api.resumeAgents(revision, { idempotencyKey: intents.keyFor(step) }); intents.settle(step); } catch (error) { intents.settle(step, error); throw error; }
     },
-    onSettled: () => client.invalidateQueries(),
+    onSettled: () => void client.invalidateQueries(), // Not awaited: the companion waits for the resume, not for every screen's reads.
   });
 }
 export function useResults(allowed: boolean) {

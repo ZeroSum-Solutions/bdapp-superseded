@@ -46,7 +46,7 @@ export function CompanionBox() {
 }
 
 export function CompanionAnswer({ answer }: { answer: Answer }) {
-  const { companion, busy } = useTurn();
+  const { companion, busy, at } = useTurn();
   useEffect(() => AccessibilityInfo.announceForAccessibility(answer.text), [answer]);
   return (
     <Tray testID="companion-answer">
@@ -54,7 +54,7 @@ export function CompanionAnswer({ answer }: { answer: Answer }) {
         <Txt weight={700}>{answer.text}</Txt>
         <Btn variant="secondary" label="Back to your briefing" disabled={busy} onPress={companion.back} style={{ alignSelf: "flex-start" }} />
       </Card>
-      {answer.cards.map((card, i) => <AnyCard key={`${card.kind}-${i}`} card={card} />)}
+      {answer.cards.map((card, i) => <AnyCard key={`${at}-${i}`} card={card} />)}
     </Tray>
   );
 }
@@ -80,9 +80,11 @@ function Briefing({ card: { briefing } }: Of<"briefing">) {
 
 /** The same cards and the same desk as the Approvals screen: only a tap on what is shown decides (CP-5, OA-9, OA-12). */
 function Approvals({ card }: Of<"approvals">) {
-  // One that this member may not see any more leaves, also when it was loaded before.
-  const all = useNamedApprovals(card.ids), hidden = (r: (typeof all)[number]) => isApiError(r.error, "not_found") || isApiError(r.error, "forbidden");
-  const reads = all.filter((r) => !hidden(r)), ids = card.ids.filter((_, i) => !hidden(all[i]!)), canDecide = useCan("approve"), { failures } = useDesk(), { zone } = useZone();
+  // One that this member may not see any more leaves for good: a later error of another kind does not bring back what was loaded before.
+  const all = useNamedApprovals(card.ids), [gone, setGone] = useState<readonly string[]>([]);
+  const denied = card.ids.filter((id, i) => !gone.includes(id) && (isApiError(all[i]!.error, "not_found") || isApiError(all[i]!.error, "forbidden")));
+  if (denied.length > 0) setGone([...gone, ...denied]);
+  const ids = card.ids.filter((id) => !gone.includes(id) && !denied.includes(id)), reads = all.filter((_, i) => ids.includes(card.ids[i]!)), canDecide = useCan("approve"), { failures } = useDesk(), { zone } = useZone();
   const known = new Map(reads.flatMap((r) => r.data ? [[r.data.approval.id, r.data] as const] : []));
   const rows = queueRows([...known.values()].map((w) => w.approval).filter((a) => a.standing === "pending"), new Map([...failures].filter(([id]) => ids.includes(id))));
   // The wait starts when the cards show, not while they load.
