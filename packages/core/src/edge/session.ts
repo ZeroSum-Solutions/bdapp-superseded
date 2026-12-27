@@ -21,6 +21,7 @@ import { BROWSER_MEMBER_PERMISSIONS, browserHandlers } from "../browser/handlers
 import { businessHandlers, getBusinessProfile } from "../business/index.js";
 import * as cal from "../calendar/index.js";
 import { asObj, pgErrCode, qFirst } from "../common.js";
+import { createCompanionMethods } from "../companion/turn.js";
 import * as conn from "../connections/index.js";
 import { chargeLimiter } from "../connections/shared.js";
 import * as crm from "../crm/index.js";
@@ -85,6 +86,8 @@ export interface EdgeDependencies {
   readonly sites?: { readonly store: C.SiteObjectStore; readonly compiler: SiteCompiler; readonly syncTimeoutMs?: number };
   /** approvals.md A-18, A-21: what this server sends alerts to. `publicKey` is for browsers, `app` for the owner app. */
   readonly alerts?: AlertsConfig;
+  /** companion.md CP-2: `COMPANION`, off when absent. */
+  readonly companion?: boolean;
   readonly images?: img.ImageDependencies; readonly timeLeft?: () => number; readonly outreach?: { readonly tenants: readonly string[] };
 }
 export interface StoredImage { readonly bytes: Uint8Array; readonly contentType: string }
@@ -118,7 +121,7 @@ export const ACTION_PERMISSIONS: Readonly<Record<string, C.Permission>> = Object
     ["calendar", ["booking.create", "booking.cancel", "booking.outcome.set", "booking.contact.link", "booking.contact.unlink"]],
     ["customers", ["crm.contact.create-or-find", "crm.deal.create", "crm.deal.move-stage", "crm.deal.set-details", "crm.stage.create",
       "crm.stage.rename", "crm.stage.reorder", "crm.stage.archive", "crm.stage.restore", "contact.enrichment.block"]],
-    ["inbox.drafts", ["inbox.reply.draft", "inbox.reply.discard", "inbox.reply.send", C.ORDER_REPLY_DRAFT_ACTION,
+    ["inbox.drafts", ["inbox.reply.draft", "inbox.reply.discard", C.UNDO_REPLY_ACTION, "inbox.reply.send", C.ORDER_REPLY_DRAFT_ACTION,
       C.BRIEFING_OPEN_ACTION]],
     ["approve", ["inbox.reply.resume", "inbox.reply.rebind", "approval.approve", "approval.reject"]],
     ["intake", ["intake.item.link", "intake.item.reject"]],
@@ -383,6 +386,7 @@ export function createSession(deps: EdgeDependencies, principal: Principal) {
     rejectIntakeItem: wt("intake.item.reject", "intake_item", "intakeItemId", "intake item ID",
       C.rejectIntakeItemRequestSchema, intake.rejectIntakeItem),
     ...createReplyMethods({ tenantId, actorId, clock: deps.clock, run, runApproved, read }),
+    ...createCompanionMethods({ on: deps.companion === true, tenantId, actorId, nowDate, run, read, readSnap }),
     draftOrderReply: conn.createOrderReplyDraft({ deps, tenantId, read, runWith }),
     // IE-24/IE-33: email threads included only when caller asks.
     listThreads: inboxRead(C.listThreadsQuerySchema, "query",

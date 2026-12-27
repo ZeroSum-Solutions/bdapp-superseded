@@ -16,9 +16,11 @@ export const FAMILY: Readonly<Record<Weight, string>> = {
   400: "Manrope_400Regular", 600: "Manrope_600SemiBold", 700: "Manrope_700Bold", 800: "Manrope_800ExtraBold",
 };
 
+/** Titles and button labels grow less: past this a word no longer fits the screen. Text to read grows without a limit. */
+const MOST: Partial<Record<TypeName, number>> = { "page-title": 1.5, "kpi-value": 1.5, "card-title": 1.8, ui: 2.2 };
 export function Txt({ type = "body", tone = "fg", weight, style, ...props }: TextProps & { type?: TypeName; tone?: ColorName; weight?: Weight }) {
   const { c } = useTheme(), t = TYPE[type];
-  return <Text {...props} style={[{ color: c[tone], fontFamily: FAMILY[weight ?? t.weight], fontSize: t.size, lineHeight: t.line, letterSpacing: t.tracking }, style]} />;
+  return <Text maxFontSizeMultiplier={MOST[type]} {...props} style={[{ color: c[tone], fontFamily: FAMILY[weight ?? t.weight], fontSize: t.size, lineHeight: t.line, letterSpacing: t.tracking }, style]} />;
 }
 export const Title = ({ children }: { children: ReactNode }) => <Txt type="page-title" accessibilityRole="header">{children}</Txt>;
 
@@ -121,13 +123,14 @@ export const Empty = ({ title, children }: { title: string; children: string }) 
   </Card>
 );
 
-export function Field({ label, help, error, style, ...props }: TextInputProps & { label: string; help?: string; error?: string | null }) {
+/** `quiet`: a heading right above the field already shows its label, so only a screen reader gets it. */
+export function Field({ label, quiet = false, help, error, style, ...props }: TextInputProps & { label: string; quiet?: boolean; help?: string; error?: string | null }) {
   const { c, scheme } = useTheme(), [focused, setFocused] = useState(false);
   const edge = error ? c.danger : focused ? c.accent : c["border-strong"];
   const text: TextStyle = { fontFamily: FAMILY[400], fontSize: TYPE.field.size, color: c.fg };
   return (
     <View style={{ gap: 6 }}>
-      <Txt type="ui" weight={700} accessible={false} accessibilityElementsHidden importantForAccessibility="no">{label}</Txt>
+      {quiet ? null : <Txt type="ui" weight={700} accessible={false} accessibilityElementsHidden importantForAccessibility="no">{label}</Txt>}
       <TextInput accessibilityLabel={label} accessibilityHint={error ?? help} placeholderTextColor={c.meta} keyboardAppearance={scheme} selectionColor={c.accent}
         {...props} onFocus={(e) => { setFocused(true); props.onFocus?.(e); }} onBlur={(e) => { setFocused(false); props.onBlur?.(e); }}
         style={[text, { minHeight: 48, paddingHorizontal: SPACE[4], paddingVertical: SPACE[3], borderRadius: RADIUS.md, backgroundColor: c.surface,
@@ -146,7 +149,7 @@ export function Screen({ children, dock = true, refresh, testID, top = null }: {
   useEffect(() => { if (top) scroll.current?.scrollTo({ y: 0, animated: false }); }, [top]);
   const pull = refresh && (() => { setPulling(true); void refresh().finally(() => setPulling(false)); });
   return (
-    <ScrollView ref={scroll} testID={testID} style={{ flex: 1, backgroundColor: c.bg }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
+    <ScrollView ref={scroll} testID={testID} style={{ flex: 1, backgroundColor: c.bg }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets={dock}
       contentContainerStyle={{ paddingTop: (dock ? edge.top : 0) + SPACE[4], paddingHorizontal: SPACE[4], paddingBottom: edge.bottom + (dock ? DOCK_ROOM : SPACE[6]), gap: SPACE[6] }}
       {...(pull ? { refreshControl: <RefreshControl refreshing={pulling} onRefresh={pull} tintColor={c.muted} /> } : {})}>
       {children}

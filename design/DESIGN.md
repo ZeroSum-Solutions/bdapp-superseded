@@ -182,6 +182,9 @@ indicator.
 - **Briefing** (Home): one card directly under the page title, above the fold on a phone even with all
   seven lines. Each line is one bold sentence and one link; no icons and no colour, so it reads as text.
   Read aloud sits in the tray header and shows only where the browser has a voice.
+- **AI companion** (owner app, Home): where it is on, one compact tray between the page title and the briefing: a
+  growing text field and Send on one row. Its answer takes the briefing's place as one bold sentence, a Back button and
+  the cards of the screens they come from. No chat bubbles, no avatar and no sparkle icon.
 - **Needs you** (Home): three linked cards under the briefing on every screen: waiting conversations, the
   next appointment, and connections that need action.
 - **Card** (Cult UI Minimal Card, MIT): hairline card with a small lift on hover (`card-live`).

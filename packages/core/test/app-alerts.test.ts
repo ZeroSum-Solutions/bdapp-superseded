@@ -171,6 +171,14 @@ it("asks for receipts also when the sends use up all the time", async () => {
   expect(await worker({ app: slow }).run()).toMatchObject({ sent: 1, delivered: 1 });
 });
 
+it("sends to a phone and asks for its receipt in one run, however long each transaction holds the phone", async () => {
+  await on(); await ask(); await run(); env.clk.add(WAIT); await ask();
+  const { db } = env.database, slow = { ...db, tenant: (async (t, work, o) => db.tenant(t, async (tx) => {
+    const done = await work(tx); await new Promise((r) => { setTimeout(r, 100); }); return done;
+  }, o)) as typeof db.tenant };
+  expect(await worker({ db: slow }).run()).toMatchObject({ sent: 1, delivered: 1, errors: 0 });
+});
+
 it("lets workers at once ask for one receipt between them", async () => {
   await on(); await on(); await ask(); await run(); env.clk.add(WAIT);
   const all = await Promise.all([run(), run(), run()]);

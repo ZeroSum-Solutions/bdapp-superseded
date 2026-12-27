@@ -94,6 +94,13 @@ export function createAlertWorker(cfg: {
     async run(): Promise<AlertRunSummary> {
       const started = nowMs(), count = { tenants: 0, sent: 0, gone: 0, refused: 0, unknown: 0, delivered: 0, undelivered: 0, errors: 0 };
       const spent = () => nowMs() - started + cfg.timeoutMs > cfg.budgetMs;
+      /** This run's transactions one at a time: a claim skips a phone that is locked, and must not find it locked by the run's own other half. */
+      let last: Promise<unknown> = Promise.resolve();
+      const inTenant = <T>(tenantId: string, work: (tx: Transaction) => Promise<T>): Promise<T> => {
+        const next = last.then(() => cfg.db.tenant(tenantId, work));
+        last = next.catch(() => undefined);
+        return next;
+      };
       /** One company after another. False: the time ran out, and a later run does the rest. */
       const each = async (tenants: readonly string[], work: (tenantId: string) => Promise<void>): Promise<boolean> => {
         for (const tenantId of tenants) {
@@ -105,7 +112,7 @@ export function createAlertWorker(cfg: {
       };
       const sends = async () => each(await cfg.service((tx) => dueAlertTenants(tx, new Date(started), kinds)), async (tenantId) => {
         count.tenants += 1;
-        const now = cfg.clock.now(), messages = await cfg.db.tenant(tenantId, (tx) => claim(tx, tenantId, now, kinds));
+        const now = cfg.clock.now(), messages = await inTenant(tenantId, (tx) => claim(tx, tenantId, now, kinds));
         const done = await Promise.all(messages.map(async (m) => {
           const deviceId = m.device.id, ttl = Math.ceil((m.expiresAt - now.getTime()) / 1000);
           const text: AlertMessage = { count: m.approvals.length, approvalId: m.approvals.length === 1 ? m.approvals[0]! : null };
@@ -114,13 +121,13 @@ export function createAlertWorker(cfg: {
           if (answer.outcome === "refused" || answer.outcome === "unknown") safeReport(cfg.report, { tenantId, deviceId, answer });
           return { ...m, answer };
         }));
-        await cfg.db.tenant(tenantId, (tx) => settle(tx, tenantId, now, done));
+        await inTenant(tenantId, (tx) => settle(tx, tenantId, now, done));
       });
       const ask = async (app: AppPush) => each(await cfg.service((tx) => dueReceiptTenants(tx, new Date(started))), async (tenantId) => {
-        const now = cfg.clock.now(), tickets = await cfg.db.tenant(tenantId, (tx) => claimReceipts(tx, tenantId, now));
+        const now = cfg.clock.now(), tickets = await inTenant(tenantId, (tx) => claimReceipts(tx, tenantId, now));
         if (tickets.length === 0) return; // Another worker has them.
         const receipts = await app.receipts(tickets.map((t) => t.ticket));
-        await cfg.db.tenant(tenantId, (tx) => settleReceipts(tx, tenantId, now, tickets, receipts)); // Without an answer it still drops the ones a day old.
+        await inTenant(tenantId, (tx) => settleReceipts(tx, tenantId, now, tickets, receipts)); // Without an answer it still drops the ones a day old.
         if (receipts === null) throw new Error("The push service gave no receipts");
         for (const { id: deviceId, ticket } of tickets) {
           const receipt = receipts.get(ticket);
@@ -129,7 +136,7 @@ export function createAlertWorker(cfg: {
           if (receipt !== "ok" && receipt !== "DeviceNotRegistered") safeReport(cfg.report, { tenantId, deviceId, receipt });
         }
       });
-      // Side by side, so that neither uses up the other's time. Both end before the caller closes the pools.
+      // The calls side by side, so that neither uses up the other's time. Both end before the caller closes the pools.
       const all = await Promise.allSettled([sends(), cfg.app ? ask(cfg.app) : true]);
       const failed = all.find((r) => r.status === "rejected");
       if (failed) throw failed.reason;

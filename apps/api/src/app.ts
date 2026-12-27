@@ -61,6 +61,8 @@ export interface AppDependencies {
   readonly documentIntake?: DocumentIntakeConfig & DocumentIntakeApiConfig; readonly outreach?: OutreachAccessInput;
   /** approvals.md A-18, A-21: the public half of the key pair that signs alerts for browsers, and the switch for the owner app. */
   readonly alerts?: AlertsConfig;
+  /** companion.md CP-2: `COMPANION`. */
+  readonly companion?: boolean;
   readonly signUp?: SignUpApiConfig;
   readonly onError?: (error: unknown) => void; readonly ready?: () => Promise<boolean>;
 }
@@ -134,7 +136,7 @@ export function createApp(deps: AppDependencies) {
       orderReplies: conn.orderReplies,
     } } : {}),
     ...(sites ? { sites } : {}), ...(images ? { images } : {}), ...(outreach ? { outreach } : {}),
-    ...(deps.alerts ? { alerts: deps.alerts } : {}),
+    ...(deps.alerts ? { alerts: deps.alerts } : {}), ...(deps.companion === true ? { companion: true } : {}),
   };
   const requestEdge = (c: Context<AppEnv>) => {
     const timeLeft = () => c.var.deadline - deps.clock.now().getTime();

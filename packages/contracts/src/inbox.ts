@@ -37,6 +37,9 @@ export const rebindReplyCommandSchema = replyCmd("inbox.reply.rebind", rebindRep
 export const sendReplyInputSchema = obj({ replyId: idSchema, destination: z.lazy(() => sendDestinationSchema).nullable().optional() });
 export const sendReplyCommandSchema = replyCmd("inbox.reply.send", sendReplyInputSchema);
 export const discardReplyCommandSchema = replyCmd("inbox.reply.discard", replyRefInputSchema);
+/** I-7: the member who drafted it takes the draft and its open proposal back in one step. */
+export const UNDO_REPLY_ACTION = "inbox.reply.undo";
+export const undoReplyCommandSchema = replyCmd(UNDO_REPLY_ACTION, replyRefInputSchema);
 
 export const replyActorSchema = obj({ userId: idSchema, email: z.string().nullable() });
 export const replyRecordSchema = obj({

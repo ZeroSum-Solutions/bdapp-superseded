@@ -6,6 +6,7 @@ import { useEffect } from "react";
 import { AppState, View } from "react-native";
 import { configured } from "../config";
 import { listenForTaps } from "../data/alerts";
+import { notice } from "../data/companion";
 import { session, useSession } from "../data/session";
 import { Btn, Txt, useTheme } from "../ui/kit";
 import { SPACE } from "../ui/theme";
@@ -19,6 +20,8 @@ export default function RootLayout() {
   useEffect(() => { void session.restore(); }, []);
   useEffect(listenForTaps, []);
   useEffect(() => { if (ready) SplashScreen.hide(); }, [ready]);
+  // However the session ended, also before this start of the app, its notice goes with it (companion.md CP-11).
+  useEffect(() => { if (status === "signed_out") void notice.forget(); }, [status]);
   useEffect(() => {
     if (status !== "unreadable") return;
     const sub = AppState.addEventListener("change", (s) => { if (s === "active") void session.restore(); });

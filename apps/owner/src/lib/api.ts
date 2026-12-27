@@ -11,6 +11,9 @@ export interface WaitingApproval { approval: C.ApprovalView; whole: boolean }
 export interface OpenThread { thread: C.ThreadDetail; whole: boolean }
 export interface Paged<T> { items: T[]; nextCursor: string | null }
 export type Me = z.output<typeof C.meReadSchema>;
+export type TurnRequest = C.CompanionTurnRequest;
+/** `intent` is text, because an installed app outlives the server's list of them. */
+export interface Answer { intent: string | null; text: string; cards: C.CompanionCard[] }
 export interface OwnerApi {
   me(o?: Read): Promise<Me>;
   zone(o?: Read): Promise<string | null>;
@@ -30,10 +33,22 @@ export interface OwnerApi {
   alerts(o?: Read): Promise<C.AppAlertStatus>;
   addAlertDevice(token: string, o: Write): Promise<C.AlertDevice>;
   removeAlertDevice(id: string, o: Write): Promise<void>;
+  companionOn(o?: Read): Promise<boolean>;
+  companionTurn(turn: TurnRequest, o: Write): Promise<Answer>;
+  resumeAgents(expectedRevision: number, o: Write): Promise<void>;
 }
 const APPROVAL_PAGE = 20, THREAD_PAGE = 30;
 const rawPage = z.object({ items: z.array(z.unknown()), nextCursor: z.string().nullable() });
+const rawAnswer = z.object({ intent: z.string().nullable(), text: z.string().min(1), cards: z.array(z.unknown()) });
 const enc = encodeURIComponent;
+
+/** CP-9: each card alone. One that this app does not know is left out, and so is a button whose intent it would send only in part. */
+function readCard(card: unknown): C.CompanionCard[] {
+  try {
+    const { data, unknown } = readKnown(C.companionCardSchema, card);
+    return data.kind === "choice" && unknown.length > 0 ? [] : [data];
+  } catch { return []; }
+}
 
 export function createApi({ baseUrl, fetch, session }: { baseUrl: string; fetch: Fetch; session: Pick<Session, "accessToken"> }): OwnerApi {
   async function call(method: "GET" | "POST" | "DELETE", path: string, o: { body?: unknown; key?: string; signal?: AbortSignal | undefined } = {}): Promise<unknown> {
@@ -88,5 +103,11 @@ export function createApi({ baseUrl, fetch, session }: { baseUrl: string; fetch:
     addAlertDevice: async (token, { idempotencyKey }) =>
       readKnown(C.alertDeviceOutputSchema, await call("POST", "/v1/alerts/devices", { body: { token }, key: idempotencyKey })).data.result,
     removeAlertDevice: async (id, { idempotencyKey }) => void await call("DELETE", `/v1/alerts/devices/${enc(id)}`, { key: idempotencyKey }),
+    companionOn: async (o) => (await get("/v1/companion", C.companionStatusSchema, o)).on,
+    async companionTurn(turn, { idempotencyKey }) {
+      const { data } = readKnown(rawAnswer, await call("POST", "/v1/companion/turns", { body: turn, key: idempotencyKey }));
+      return { ...data, cards: data.cards.flatMap(readCard) };
+    },
+    resumeAgents: (expectedRevision, o) => act("/v1/agents/stop/resume", { expectedRevision }, o),
   };
 }
