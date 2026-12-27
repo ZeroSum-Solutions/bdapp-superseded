@@ -56,8 +56,8 @@ export function CompanionAnswer({ answer }: { answer: Answer }) {
         <Btn variant="secondary" label="Back to your briefing" disabled={busy} onPress={companion.back} style={{ alignSelf: "flex-start" }} />
         {answer.reportId ? <ReportAnswer reportId={answer.reportId} /> : null}
       </Card>
-      {answer.intent === null ? <CompanionOffer /> : null}
       {answer.cards.map((card, i) => <AnyCard key={`${at}-${i}`} card={card} />)}
+      {answer.intent === null ? <CompanionOffer /> : null}
     </Tray>
   );
 }
