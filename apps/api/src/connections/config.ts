@@ -1,5 +1,6 @@
-// Connections worker env (connections.md C-2, C-3, C-7, C-9, C-21..C-24, C-32). Never reads process.env.
-import { parseSealKeys, type ShopifySealKeys } from "@zs/core";
+// Connections worker env (connections.md C-2, C-3, C-7, C-9, C-21..C-24, C-32, C-42). Never reads process.env.
+import { OAUTH_TOOLKITS, type OauthToolkit } from "@zs/contracts";
+import { parseSealKeys, type OauthClient, type ShopifySealKeys } from "@zs/core";
 import { z } from "zod";
 import { formatIssues, optPair, secureUrlVariable, signingSecretVariable } from "../calendar/google-env.js";
 import { assertPinnedTls, caCertSchema, nonEmpty, parseCronSecret, pickNonEmpty } from "../delivery/worker-kit.js";
@@ -7,7 +8,8 @@ import { switchSchema } from "../env-schema.js";
 import { assertServiceKey } from "../supabase-auth-admin.js";
 
 const REQ = "is required when any CONNECTIONS_ variable is set", SREQ = "is required when any SHOPIFY_ variable is set";
-const sealKey = (n: string) => z.string({ error: SREQ }).regex(/^[A-Za-z0-9+/]{43}=$/, `${n} must be 32 bytes of base64`);
+const OREQ = "is required when an Etsy, Klaviyo, Shippo or Faire app is set";
+const sealKey = (n: string, error = SREQ) => z.string({ error }).regex(/^[A-Za-z0-9+/]{43}=$/, `${n} must be 32 bytes of base64`);
 const keyId = (error?: string) =>
   z.string(error ? { error } : undefined).regex(/^[A-Za-z0-9_-]{1,32}$/, "must be 1 to 32 letters, digits, - or _");
 
@@ -32,6 +34,15 @@ const nativeSchema = z.object({
   ZS_TARGET_REF: z.string({ error: SREQ }).regex(/^[a-z]{20}$/, "must be the Supabase project ref"),
   SUPABASE_SERVICE_ROLE_KEY: z.string({ error: SREQ }).min(1), HUB_SIGN_IN_URL: secureUrlVariable("HUB_SIGN_IN_URL", SREQ),
 });
+const clientPart = z.string().regex(/^[\x21-\x7e]{8,256}$/, "must be 8 to 256 characters with no spaces").optional();
+/** C-42: one token key for the tier and one client pair per provider. */
+const oauthSchema = z.object({
+  CONNECTIONS_TOKEN_KEY: sealKey("CONNECTIONS_TOKEN_KEY", OREQ), CONNECTIONS_TOKEN_KEY_ID: keyId(OREQ),
+  CONNECTIONS_TOKEN_KEY_PREVIOUS: sealKey("CONNECTIONS_TOKEN_KEY_PREVIOUS").optional(), CONNECTIONS_TOKEN_KEY_PREVIOUS_ID: keyId().optional(),
+  ETSY_CLIENT_ID: clientPart, ETSY_CLIENT_SECRET: clientPart, KLAVIYO_CLIENT_ID: clientPart, KLAVIYO_CLIENT_SECRET: clientPart,
+  SHIPPO_CLIENT_ID: clientPart, SHIPPO_CLIENT_SECRET: clientPart, FAIRE_CLIENT_ID: clientPart, FAIRE_CLIENT_SECRET: clientPart,
+});
+export const OAUTH_WORKER_VARIABLES: readonly string[] = Object.freeze(Object.keys(oauthSchema.shape));
 const NATIVE_SWITCHES = [
   "SHOPIFY_CLIENT_ID", "SHOPIFY_CLIENT_SECRET", "SHOPIFY_CLIENT_SECRET_PREVIOUS", "SHOPIFY_TOKEN_SEAL_KEY",
   "SHOPIFY_TOKEN_SEAL_KEY_ID", "SHOPIFY_TOKEN_SEAL_KEY_PREVIOUS", "SHOPIFY_TOKEN_SEAL_KEY_PREVIOUS_ID",
@@ -48,12 +59,15 @@ interface ShopifyNativeRuntimeEnv {
   readonly orderReplies: boolean;
   readonly projectRef: string; readonly serviceKey: string; readonly signInUrl: string;
 }
+export interface OauthRuntimeEnv {
+  readonly clients: Partial<Readonly<Record<OauthToolkit, OauthClient>>>; readonly sealKeys: ShopifySealKeys;
+}
 export interface ConnectionsWorkerRuntimeEnv {
   readonly env: "production" | "preview"; readonly composioApiKey: string;
   readonly internalSecrets: { readonly current: string; readonly previous?: string };
   readonly serviceDatabaseUrl: string; readonly databaseCaCert: string | undefined;
   readonly authConfigIds: Readonly<Record<string, string>>; readonly callbackUrl: string;
-  readonly shopify: ShopifyNativeRuntimeEnv | null;
+  readonly shopify: ShopifyNativeRuntimeEnv | null; readonly oauth: OauthRuntimeEnv | null;
 }
 interface ConnectionsEnv { readonly worker: ConnectionsWorkerRuntimeEnv | null; readonly cronSecret: string | null }
 
@@ -84,10 +98,37 @@ export function parseShopifyNativeEnv(vars: Readonly<Record<string, string | und
   };
 }
 
+type OauthVariable = keyof z.infer<typeof oauthSchema>;
+/** C-42. A token key alone is allowed: connections that are left can still be opened and ended with it. */
+export function parseOauthEnv(vars: Readonly<Record<string, string | undefined>>): OauthRuntimeEnv | null {
+  if (!OAUTH_WORKER_VARIABLES.some((n) => nonEmpty(vars, n))) return null;
+  const parsed = oauthSchema.safeParse(pickNonEmpty(vars, OAUTH_WORKER_VARIABLES));
+  if (!parsed.success) throw new Error(formatIssues(parsed.error));
+  const d = parsed.data, clients: Partial<Record<OauthToolkit, OauthClient>> = {};
+  for (const toolkit of OAUTH_TOOLKITS) {
+    const name = toolkit.toUpperCase(), id = d[`${name}_CLIENT_ID` as OauthVariable], secret = d[`${name}_CLIENT_SECRET` as OauthVariable];
+    if ((id === undefined) !== (secret === undefined))
+      throw new Error(`Invalid environment: ${name}_CLIENT_ID and ${name}_CLIENT_SECRET are set together`);
+    if (id !== undefined && secret !== undefined) clients[toolkit] = { id, secret };
+  }
+  if ((d.CONNECTIONS_TOKEN_KEY_PREVIOUS === undefined) !== (d.CONNECTIONS_TOKEN_KEY_PREVIOUS_ID === undefined))
+    throw new Error("Invalid environment: CONNECTIONS_TOKEN_KEY_PREVIOUS and CONNECTIONS_TOKEN_KEY_PREVIOUS_ID are set together");
+  try {
+    return { clients, sealKeys: parseSealKeys({
+      current: d.CONNECTIONS_TOKEN_KEY, currentId: d.CONNECTIONS_TOKEN_KEY_ID,
+      ...(d.CONNECTIONS_TOKEN_KEY_PREVIOUS === undefined ? {} : {
+        previous: d.CONNECTIONS_TOKEN_KEY_PREVIOUS, previousId: d.CONNECTIONS_TOKEN_KEY_PREVIOUS_ID!,
+      }),
+    }) };
+  } catch (e) { throw new Error(`Invalid environment: ${e instanceof Error ? e.message : "the token keys are invalid"}`); }
+}
+
 export function parseConnectionsEnv(env: Readonly<Record<string, string | undefined>>): ConnectionsEnv {
   if (!SWITCHES.some((n) => nonEmpty(env, n))) {
     if (NATIVE_SWITCHES.some((n) => nonEmpty(env, n)))
       throw new Error("Invalid environment: the SHOPIFY_ variables need the CONNECTIONS_ variables too");
+    if (OAUTH_WORKER_VARIABLES.some((n) => nonEmpty(env, n)))
+      throw new Error("Invalid environment: the Etsy, Klaviyo, Shippo and Faire apps need the CONNECTIONS_ variables too");
     return { worker: null, cronSecret: null };
   }
   const cronSecret = parseCronSecret(env.CRON_SECRET);
@@ -105,7 +146,7 @@ export function parseConnectionsEnv(env: Readonly<Record<string, string | undefi
       internalSecrets: optPair(d.CONNECTIONS_INTERNAL_SECRET, d.CONNECTIONS_INTERNAL_PREVIOUS_SECRET),
       serviceDatabaseUrl: d.CONNECTIONS_DATABASE_URL, databaseCaCert: d.DATABASE_CA_CERT,
       authConfigIds: { shopify: d.CONNECTIONS_SHOPIFY_AUTH_CONFIG_ID }, callbackUrl: d.CONNECTIONS_CALLBACK_URL,
-      shopify: parseShopifyNativeEnv(env),
+      shopify: parseShopifyNativeEnv(env), oauth: parseOauthEnv(env),
     },
   };
 }

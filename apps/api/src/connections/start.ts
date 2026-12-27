@@ -1,7 +1,7 @@
 // Builds the connections worker (and optional native Shopify worker) with its service pool (C-3, C-7, C-14, C-24).
 import { randomUUID } from "node:crypto";
 import {
-  createComposioClient, createConnectionsWorker, createShopifyClient, createShopifyNativeWorker,
+  createComposioClient, createConnectionsWorker, createOauthWorker, createShopifyClient, createShopifyNativeWorker,
   type ConnectionsWorker, type ConnectionsWorkerReport, type ShopifyNativeReport, type ShopifyNativeWorker,
 } from "@zs/core";
 import type { Pool } from "pg";
@@ -12,7 +12,7 @@ import { createShopifyHub } from "./shopify-hub.js";
 
 const NOTEWORTHY = new Set<ConnectionsWorkerReport["kind"]>([
   "reauthorize", "disconnect_retry", "sweep_failed", "health_failed", "pass_stopped",
-  "cooldown", "account_mismatch", "link_orphan", "key_refused", "link_refused", "database_error",
+  "oauth_call_failed", "oauth_unsealable", "oauth_not_configured", "cooldown", "account_mismatch", "link_orphan", "key_refused", "link_refused", "database_error",
 ]);
 const NATIVE_NOTEWORTHY = new Set<ShopifyNativeReport["kind"]>(["needs_reauth", "non_expiring_refused", "hub_failed", "claim_locked", "order_data_request", "order_list_unreadable"]);
 type Logger = { info(m: string, e: unknown): void; warn(m: string, e: unknown): void };
@@ -47,6 +47,11 @@ export const startConnectionsWorker = (
       }),
       report: shopifyNativeReporter(console),
     });
+    const report = connectionsWorkerReporter(console);
+    const oauth = env.oauth === null ? null : createOauthWorker({
+      service, clock: deps.clock, ...fetchOpt, report,
+      config: { clients: env.oauth.clients, sealKeys: env.oauth.sealKeys, callbackUrl: env.callbackUrl },
+    });
     const worker = createConnectionsWorker({
       service, clock: deps.clock,
       composio: createComposioClient({ apiKey: env.composioApiKey, ...fetchOpt }),
@@ -54,7 +59,8 @@ export const startConnectionsWorker = (
       ...(native === null ? {} : {
         native: { run: native.run, finishDisconnect: native.finishDisconnect, pass: native.pass },
       }),
-      report: connectionsWorkerReporter(console),
+      ...(oauth === null ? {} : { oauth }),
+      report,
     });
     return { worker, native };
   }, 4);

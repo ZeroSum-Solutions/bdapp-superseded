@@ -46,7 +46,7 @@ export const readTokens = (data: unknown): OauthTokens | undefined => {
   const p = tokenAnswer.safeParse(data);
   return p.success ? { access: p.data.access_token, refresh: p.data.refresh_token ?? null, expiresInSeconds: p.data.expires_in ?? null } : undefined;
 };
-/** Providers whose access tokens end must also give the token that renews them. */
+/** For providers whose access tokens end: an answer that does not say when is not usable. */
 export const readRenewableTokens = (data: unknown): OauthTokens | undefined => {
   const t = readTokens(data);
   return t && t.expiresInSeconds !== null ? t : undefined;

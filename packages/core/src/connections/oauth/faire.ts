@@ -15,7 +15,7 @@ const item = z.object({ product_name: text, variant_name: text, sku: text, quant
 const parcel = z.object({ carrier: text, tracking_code: text }).transform((v) => ({ carrier: v.carrier, trackingNumber: v.tracking_code }));
 const order = z.object({
   id: idText, display_id: text, state: lower, created_at: text, updated_at: text, ship_after: text, expected_ship_date: text, retailer_id: text,
-  items: z.unknown(), shipments: z.unknown(),
+  items: z.unknown().optional(), shipments: z.unknown().optional(),
 }).transform((v) => ({
   id: v.id, number: v.display_id, status: v.state, createdAt: v.created_at, updatedAt: v.updated_at, shipAfter: v.ship_after,
   expectedShipDate: v.expected_ship_date, retailerId: v.retailer_id, items: each(item, v.items, 250), shipments: each(parcel, v.shipments, 50),

@@ -51,7 +51,9 @@ describe("connections contracts (C-1, C-4..C-6, C-10, C-12, C-14, C-16, C-18)", 
   });
   it("validates catalog names, tool errors, label normalization (4000 seeded runs), refusals, and additive tier", () => {
     const names = C.CONNECTION_TOOLKITS.flatMap((t) => t.tools.map((x) => x.name));
-    expect(names).toEqual(["shopify_list_orders", "shopify_get_order"]);
+    expect(names).toEqual(["shopify_list_orders", "shopify_get_order", "etsy_list_orders", "etsy_get_order",
+      "klaviyo_list_campaigns", "klaviyo_list_lists", "klaviyo_list_metrics", "shippo_list_shipments", "shippo_track_shipment",
+      "faire_list_orders", "faire_get_order"]);
     for (const n of names) expect(n.length).toBeLessThanOrEqual(40);
     chk(C.connectionToolErrorSchema, [
       { error: { code: "provider_rate_limited", retryAfterSeconds: 30 } }, { error: { code: "provider_permission_denied" } },

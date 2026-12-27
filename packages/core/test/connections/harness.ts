@@ -50,11 +50,12 @@ export const attemptOf = (fixture: TwoTenantFixture, tenantId: string, id: strin
   fixture.service(async (tx) => (await tx.query<{ status: string }>(
     "SELECT status FROM connection_attempts WHERE tenant_id=$1 AND id=$2", [tenantId, id])).rows[0]);
 export function makeWorker(db: TestDatabase, fake: FakeComposio, clock: TestClock, extra: Partial<ConnectionsWorkerConfig> = {},
-  reports: ConnectionsWorkerReport[] = [], native?: ConnectionsWorkerDeps["native"]) { return createConnectionsWorker({
+  reports: ConnectionsWorkerReport[] = [], native?: ConnectionsWorkerDeps["native"],
+  oauth?: ConnectionsWorkerDeps["oauth"]) { return createConnectionsWorker({
     service: (work) => asService(db.servicePool, work),
     composio: createComposioClient({ apiKey: "test-key", baseUrl: "https://composio.test/api/v3.1", fetch: fake.fetch, timeoutMs: 1500 }),
     clock, config: { env: ENV, callbackUrl: CALLBACK_URL, authConfigIds: { shopify: AUTH_CONFIG }, ...extra },
-    report: (e) => reports.push(e), ...(native ? { native } : {}), });
+    report: (e) => reports.push(e), ...(native ? { native } : {}), ...(oauth ? { oauth } : {}), });
 }
 export async function startAttempt(w: ReturnType<typeof makeWorker>,
   i: { tenantId: string; createdBy: string; shop?: string; browserHash?: string }) {

@@ -55,7 +55,11 @@ const start = async (app: App, tok: string, body: unknown = { shopDomain: SHOP, 
   const response = await api(app, tok).post(`${CP}/shopify/connect`, body, { key: null });
   return { response, attempt: response.headers.get(ATT) ?? "" };
 };
-const claimsOf = (a: string) => verifyConnectAttempt({ current: STATE }, a, clock.now())!;
+const claimsOf = (a: string) => {
+  const c = verifyConnectAttempt({ current: STATE }, a, clock.now())!;
+  if (!c.composioAccountId) throw new Error("a Composio attempt has an account");
+  return { ...c, composioAccountId: c.composioAccountId };
+};
 const cbPath = (acc?: string, uri?: string) => {
   const q = new URLSearchParams();
   if (acc !== undefined) q.set("connected_account_id", acc);

@@ -17,7 +17,7 @@ const label = z.object({
 }));
 const step = z.object({ status: lower, status_date: text, status_details: text })
   .transform((v) => ({ status: v.status, at: v.status_date, details: v.status_details }));
-const track = z.object({ carrier: text, tracking_number: z.string().min(1).max(100), eta: text, tracking_status: z.unknown(), tracking_history: z.unknown() })
+const track = z.object({ carrier: text, tracking_number: z.string().min(1).max(100), eta: text, tracking_status: z.unknown().optional(), tracking_history: z.unknown().optional() })
   .transform((v) => ({
     carrier: v.carrier, trackingNumber: v.tracking_number, eta: v.eta, current: each(step, [v.tracking_status], 1)[0] ?? null,
     history: each(step, v.tracking_history, 100),

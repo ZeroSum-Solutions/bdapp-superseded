@@ -1,4 +1,5 @@
 // API connections variables (connections.md C-3..C-5, C-30), all or none. API-safe leaf; never reads process.env.
+import { OAUTH_TOOLKITS, type OauthToolkit } from "@zs/contracts";
 import { z } from "zod";
 import { formatIssues, optPair, secureUrlVariable, signingSecretVariable } from "../calendar/google-env.js";
 import { switchSchema } from "../env-schema.js";
@@ -24,6 +25,13 @@ const apiSchema = z.object({
 });
 /** C-32: a switch, not one of the all-or-none variables. The worker reads the same one. */
 const switches = z.object({ ORDER_REPLIES: switchSchema });
+/** C-42: which oauth toolkits an owner can connect here. Existing connections work whatever it says. */
+const parseOffered = (value: string | undefined): readonly OauthToolkit[] => {
+  const names = (value ?? "").split(",").map((n) => n.trim()).filter((n) => n !== "");
+  if (names.some((n) => !(OAUTH_TOOLKITS as readonly string[]).includes(n)))
+    throw new Error(`Invalid environment: CONNECTIONS_OAUTH_TOOLKITS is a comma list of ${OAUTH_TOOLKITS.join(", ")}`);
+  return OAUTH_TOOLKITS.filter((t) => names.includes(t));
+};
 const SECRET_VARS = [
   "CONNECTIONS_INTERNAL_SECRET", "CONNECTIONS_INTERNAL_PREVIOUS_SECRET",
   "CONNECTIONS_STATE_SECRET", "CONNECTIONS_STATE_PREVIOUS_SECRET", "CONNECTIONS_EMBEDDED_ADDRESS_SECRET",
@@ -34,6 +42,7 @@ export interface ConnectionsApiEnv {
   readonly workerUrl: string; readonly env: "production" | "preview"; readonly internalSecret: string;
   readonly stateSecrets: { readonly current: string; readonly previous?: string };
   readonly returnUrl: string; readonly embeddedAddressSecret: string | null; readonly orderReplies: boolean;
+  readonly oauthToolkits: readonly OauthToolkit[];
 }
 
 export function parseConnectionsApiEnv(env: Readonly<Record<string, string | undefined>>): ConnectionsApiEnv | null {
@@ -52,6 +61,6 @@ export function parseConnectionsApiEnv(env: Readonly<Record<string, string | und
     workerUrl: d.CONNECTIONS_WORKER_URL, env: d.CONNECTIONS_ENV, internalSecret: d.CONNECTIONS_INTERNAL_SECRET,
     stateSecrets: optPair(d.CONNECTIONS_STATE_SECRET, d.CONNECTIONS_STATE_PREVIOUS_SECRET),
     returnUrl: d.CONNECTIONS_RETURN_URL, embeddedAddressSecret: d.CONNECTIONS_EMBEDDED_ADDRESS_SECRET ?? null,
-    orderReplies: on.data.ORDER_REPLIES === "on",
+    orderReplies: on.data.ORDER_REPLIES === "on", oauthToolkits: parseOffered(env["CONNECTIONS_OAUTH_TOOLKITS"]),
   };
 }

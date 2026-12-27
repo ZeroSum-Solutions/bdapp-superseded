@@ -1,5 +1,5 @@
 // Anonymous connections callback and status routes (connections.md C-5).
-import { CONNECT_ATTEMPT_HEADER, CONNECT_BROWSER_KEY_HEADER, CONNECT_GRANT_HEADER } from "@zs/contracts";
+import { CONNECT_ATTEMPT_HEADER, CONNECT_BROWSER_KEY_HEADER, CONNECT_GRANT_HEADER, type OauthToolkit } from "@zs/contracts";
 import { Hono, type Context } from "hono";
 import {
   apiErrorBody, createConnectionsCallback, type ConnectionLimiter, type ConnectionsQuotaReport,
@@ -12,7 +12,7 @@ import { CALLBACK_HEADERS, callbackRedirect } from "./http.js";
 export interface ConnectionsApiConfig {
   readonly connector: ConnectorPort; readonly stateSecrets: ConnectionStateSecrets; readonly returnUrl: string;
   readonly limiter?: ConnectionLimiter; readonly reportQuota?: (event: ConnectionsQuotaReport) => void;
-  readonly shopify?: ShopifyPort; readonly orderReplies: boolean; readonly clientIp?: ClientIpConfig; readonly embeddedAddressSecret?: string | null;
+  readonly shopify?: ShopifyPort; readonly orderReplies: boolean; readonly oauthToolkits?: readonly OauthToolkit[]; readonly clientIp?: ClientIpConfig; readonly embeddedAddressSecret?: string | null;
   readonly report?: (event: {
     readonly route: "callback" | "status"; readonly outcome: string; readonly tenantId?: string; readonly connectionId?: string;
   }) => void;
@@ -29,6 +29,8 @@ export function connectionsCallbackRoutes(config: ConnectionsApiConfig, requestE
     const input = {
       attempt: c.req.header(CONNECT_ATTEMPT_HEADER), browserKey: c.req.header(CONNECT_BROWSER_KEY_HEADER),
       accountId: query("connected_account_id"), sessionUri: query("session_uri"),
+      // C-36: Faire names the code `authorizationCode`.
+      code: query("code") ?? query("authorizationCode"), state: query("state"), error: query("error"),
     };
     const outcome = await (route === "callback" ? callback.callback(input, c.var.signal) : callback.status(input, c.var.signal));
     config.report?.({

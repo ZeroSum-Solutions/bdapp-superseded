@@ -21,7 +21,7 @@ const parcel = z.object({ carrier_name: text, tracking_code: text, shipment_noti
   .transform((v) => ({ carrier: v.carrier_name, trackingNumber: v.tracking_code, shippedAt: v.shipment_notification_timestamp }));
 const receipt = z.object({
   receipt_id: idText, status: lower, is_paid: flag, is_shipped: flag, created_timestamp: epoch, updated_timestamp: epoch,
-  grandtotal: money.catch(null), transactions: z.unknown(), shipments: z.unknown(),
+  grandtotal: money.catch(null), transactions: z.unknown().optional(), shipments: z.unknown().optional(),
 }).transform((v) => ({
   id: v.receipt_id, status: v.status, paid: v.is_paid, shipped: v.is_shipped, createdAt: v.created_timestamp, updatedAt: v.updated_timestamp,
   total: v.grandtotal, items: each(item, v.transactions, 250), shipments: each(parcel, v.shipments, 50),

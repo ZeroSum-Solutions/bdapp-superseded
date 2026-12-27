@@ -79,6 +79,7 @@ export function agentKindRoutes(templates?: TemplateRouteFactories) {
 // C-4/C-5/C-13: deferredJsonBody ensures callers without `integrations` receive 403 before 400.
 export const connectionsRoutes = (session: (c: AppContext) => ReturnType<typeof createConnectionsSession>) => routes([
   ["get", "/", (c) => session(c).list()],
+  ["get", "/offered", (c) => session(c).offered()],
   ["get", "/pending", (c) => session(c).pending(c.req.header(CONNECT_GRANT_HEADER))],
   ["post", "/confirm", async (c) => session(c).confirm(c.req.header(CONNECT_GRANT_HEADER), await deferredJsonBody(c))],
   ["delete", "/pending", (c) => session(c).cancel(
