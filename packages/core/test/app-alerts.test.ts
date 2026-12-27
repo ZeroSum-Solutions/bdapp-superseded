@@ -1,6 +1,6 @@
 // approvals.md A-21: alerts in the owner app, through a fake of Expo's service, under zs_runtime.
 import { createECDH, generateKeyPairSync } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { createAlertWorker, createExpoPush, createPushSender, createSession, type AlertReport } from "../src/index.js";
 import { HOUR, expectErr, openTwoTenant, uid } from "./edge-helpers.js";
 import { createFakeExpo, type FakeExpo } from "./fake-expo.js";
@@ -167,7 +167,11 @@ it("sends to the app alone when the server has no keys for browsers", async () =
 
 it("asks for receipts also when the sends use up all the time", async () => {
   await on(); await ask(); await run(); env.clk.add(WAIT); await ask();
-  const real = push(), slow = { ...real, send: async (...a: Parameters<typeof real.send>) => { const answer = await real.send(...a); env.clk.add(20_000); return answer; } };
+  // The send lasts until the receipts are asked for. A worker that asks only after its sends waits here in vain, and has no time left.
+  const real = push(), slow = { ...real, send: async (...a: Parameters<typeof real.send>) => {
+    const answer = await real.send(...a); await vi.waitUntil(() => expo.asked.length > 0, { timeout: 2000, interval: 5 }).catch(() => undefined);
+    env.clk.add(20_000); return answer;
+  } };
   expect(await worker({ app: slow }).run()).toMatchObject({ sent: 1, delivered: 1 });
 });
 
