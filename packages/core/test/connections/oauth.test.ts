@@ -30,7 +30,7 @@ let a: Who & { staff: { userId: string; memberId: string } }, b: Who;
 
 const build = (o: { clients?: Partial<Record<OauthToolkit, OauthClient>>; keys?: ReturnType<typeof parseSealKeys> } = {}) => {
   const oauth = createOauthWorker({
-    service: (work) => asService(db.servicePool, work), clock, fetch: fake.fetch, report: (e) => reports.push(e),
+    service: (work) => asService(db.servicePool, work), newId: randomUUID, clock, fetch: fake.fetch, report: (e) => reports.push(e),
     config: { clients: o.clients ?? OAUTH_CLIENTS, sealKeys: o.keys ?? parseSealKeys({ current: K1, currentId: "k1" }), callbackUrl: CALLBACK_URL },
   });
   return makeWorker(db, composio, clock, {}, reports, NATIVE_TIER_STUB, oauth);

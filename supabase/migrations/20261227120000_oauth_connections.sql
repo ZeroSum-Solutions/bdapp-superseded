@@ -51,6 +51,7 @@ CREATE TABLE public.connection_oauth_attempts (
   CONSTRAINT connection_oauth_attempts_blank CHECK (status NOT IN ('confirmed', 'cancelled', 'swept') OR (
     verifier_sealed IS NULL AND access_sealed IS NULL AND refresh_sealed IS NULL))
 );
+CREATE INDEX connection_oauth_attempts_tenant_id_created_by_idx ON public.connection_oauth_attempts (tenant_id, created_by);
 CREATE INDEX connection_oauth_attempts_sweep ON public.connection_oauth_attempts (expires_at)
   WHERE status IN ('started', 'verified', 'cancelling');
 
@@ -82,8 +83,8 @@ BEGIN
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY', t);
     EXECUTE format($p$CREATE POLICY tenant_scope ON public.%I TO authenticated, zs_dispatcher
-      USING (tenant_id = nullif(current_setting('app.tenant_id',true),'')::uuid)
-      WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id',true),'')::uuid)$p$, t);
+      USING (tenant_id = nullif((SELECT current_setting('app.tenant_id',true)),'')::uuid)
+      WITH CHECK (tenant_id = nullif((SELECT current_setting('app.tenant_id',true)),'')::uuid)$p$, t);
     EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC, authenticated, service_role', t);
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
       EXECUTE format('REVOKE ALL ON public.%I FROM anon', t);

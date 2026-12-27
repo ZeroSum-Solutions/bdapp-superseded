@@ -25,7 +25,7 @@ let h: ApiHarness, staff: MemberSetup, composio: FakeComposio, fake: FakeOauth;
 const build = (oauthToolkits?: readonly OauthToolkit[], on = true): App => {
   const time = makeClock(Date.parse(NOW));
   const oauth = createOauthWorker({
-    service: (work) => asService(h.database.servicePool, work), clock: time, fetch: fake.fetch,
+    service: (work) => asService(h.database.servicePool, work), newId: randomUUID, clock: time, fetch: fake.fetch,
     config: { clients: OAUTH_CLIENTS, sealKeys: parseSealKeys({ current: TOKEN_KEY, currentId: "k1" }), callbackUrl: CALLBACK_URL },
   });
   return createApp({

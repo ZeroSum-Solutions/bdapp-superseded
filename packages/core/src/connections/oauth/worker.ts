@@ -1,6 +1,6 @@
 // Connections C-35..C-40: the worker side of the `oauth` tier. It alone opens tokens and calls the four
 // providers. No transaction is held across a provider call. Reports carry IDs, codes and statuses only.
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { normalizeAccountLabel, type ConnectorCompleteResponse, type OauthToolkit } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
 import { asObj, qFirst, safeReport } from "../../common.js";
@@ -46,7 +46,7 @@ export type OauthWorkerReport =
   | { readonly kind: "oauth_not_configured"; readonly toolkit: string };
 export interface OauthWorkerDeps {
   readonly service: <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>;
-  readonly clock: { now(): Date };
+  readonly clock: { now(): Date }; readonly newId: () => string;
   readonly config: {
     readonly clients: Partial<Readonly<Record<OauthToolkit, OauthClient>>>;
     readonly sealKeys: SealKeys;
@@ -294,7 +294,7 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
 
   /** C-39: one holder per connection, for a refresh or a disconnect. */
   async function withLock<T>(r: Ref, work: (c: CredentialRow) => Promise<T>): Promise<T | "busy" | "none"> {
-    const holder = randomUUID();
+    const holder = deps.newId();
     const c = await db.qRow<CredentialRow>(
       `UPDATE connection_credentials SET held_until=$3, holder=$4 WHERE tenant_id=$1 AND connection_id=$2
          AND (held_until IS NULL OR held_until <= $5) RETURNING ${CREDENTIAL_COLUMNS}`, [r.tenant_id, r.id, later(LOCK_MS), holder, now()]);

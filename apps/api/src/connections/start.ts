@@ -49,7 +49,7 @@ export const startConnectionsWorker = (
     });
     const report = connectionsWorkerReporter(console);
     const oauth = env.oauth === null ? null : createOauthWorker({
-      service, clock: deps.clock, ...fetchOpt, report,
+      service, newId: randomUUID, clock: deps.clock, ...fetchOpt, report,
       config: { clients: env.oauth.clients, sealKeys: env.oauth.sealKeys, callbackUrl: env.callbackUrl },
     });
     const worker = createConnectionsWorker({

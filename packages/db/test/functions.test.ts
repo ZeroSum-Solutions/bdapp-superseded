@@ -25,7 +25,7 @@ const OUR_FNS = [
   "business_hours_valid(jsonb)", "business_policies_valid(jsonb)", "business_profiles_create()", "business_profiles_fact_marks_guard()",
   "business_profiles_sync_name()", "business_profiles_tenant_name()", "business_profiles_time_zone_known()",
   "calendar_connections_runtime_guard()", "catalog_attributes_valid(jsonb)", "catalog_revision_step()", "connections_guard()",
-  "connections_native_guard()", "connections_org_budget(timestamp with time zone,text,text)", "connections_take_attempt()",
+  "connections_native_guard()", "connections_org_budget(timestamp with time zone,text,text)", "connections_take_attempt()", "connections_take_oauth_attempt()",
   "crm_contacts_clear_region_attest()", "crm_deals_stage_live()", "crm_deals_won_at()", "crm_stages_archive_empty()",
   "document_intake_bbox_valid(jsonb)", "document_intake_jobs_transition()", "document_intake_rows_guard()", "image_variants_guard()",
   "inbound_email_addresses_create()", "inbound_email_new_handle()", "inbound_email_route(text)", "inbound_emails_guard()",
@@ -60,6 +60,7 @@ it("pins search_path, resolves missing roles, owns functions safely, and catches
     await c.query("CREATE ROLE zs_probe_login LOGIN; GRANT authenticated, zs_dispatcher TO zs_probe_login");
     expect(await assumable()).toEqual([
       expect.stringMatching(/^business_profiles_sync_name\(/), expect.stringMatching(/^connections_take_attempt\(/),
+      expect.stringMatching(/^connections_take_oauth_attempt\(/),
       expect.stringMatching(/^inbound_email_route\(/), expect.stringMatching(/^prune_automation_token_usage\(/),
       expect.stringMatching(/^record_action_and_event\(/), expect.stringMatching(/^redeem_tester_code\(/),
     ]);
