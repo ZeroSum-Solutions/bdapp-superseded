@@ -6,7 +6,7 @@ export interface EarEvents { opened(): void; heard(words: string, final: boolean
 /** `stop` still gives the last words and then `ended`; `abort` gives nothing that counts. */
 export interface Session { stop(): void; abort(): void }
 export interface Ear { allow(): Promise<"yes" | "no" | "settings">; listen(names: readonly string[], events: EarEvents): Session }
-export interface Mouth { say(text: string, done: () => void): void; stop(): void; /** A screen reader reads the answer itself. */ readerOn(): Promise<boolean> }
+export interface Mouth { say(text: string, done: () => void): void; stop(): void; /** Waits for the phone's voice. False with a screen reader, which reads the answer itself. */ ready(): Promise<boolean> }
 
 export type VoiceNotice = Exclude<EarProblem, "cut"> | "refused" | "blocked";
 export interface VoiceState {
@@ -95,9 +95,10 @@ export function createVoice({ ear, mouth, after, aloud, onHeard }: {
     const now = said();
     set({ words: now });
     // A mark or a capital that is added later is no new word.
-    if (state.phase !== "listening" || bare(now) === before || bare(now) === "") return;
+    if (state.phase !== "listening" || bare(now) === before) return;
     endPause();
-    endPause = after(pauseFor(now), done);
+    // A noise that was taken for a word and then taken back is still silence.
+    endPause = after(bare(now) === "" ? SILENCE_MS : pauseFor(now), done);
   }
   function opened() {
     if (state.phase !== "asking") return;
@@ -143,8 +144,8 @@ export function createVoice({ ear, mouth, after, aloud, onHeard }: {
       hush();
       const mine = reading;
       await setting;
-      const reader = await mouth.readerOn().catch(() => true);
-      if (mine !== reading || reader || !state.aloud || !atHome || !inFront || state.phase !== "idle") return;
+      const ready = await mouth.ready().catch(() => false);
+      if (mine !== reading || !ready || !state.aloud || !atHome || !inFront || state.phase !== "idle") return;
       set({ speaking: true });
       mouth.say(text, () => { if (mine === reading) set({ speaking: false }); });
     },

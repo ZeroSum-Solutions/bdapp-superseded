@@ -188,6 +188,15 @@ describe("CP-19: a spoken sentence", () => {
     await c.send("UTC");
     expect([c.state().askedAloud, onSpoken.mock.calls.length]).toEqual([false, 2]);
   });
+  it("the same words said again are a new sentence, also when the first answer was lost", async () => {
+    const keys: string[] = [];
+    let n = 0;
+    const c = createCompanion({ newId: () => `key-${++n}`, now: () => 1, onWrote: () => {}, api: { companionTurn: async (_: TurnRequest, o: { idempotencyKey: string }) => {
+      keys.push(o.idempotencyKey); throw new ApiError("network", "offline");
+    } } });
+    await c.say("tell Uma that it is ready", "UTC"); await c.again("UTC"); await c.say("tell Uma that it is ready", "UTC"); await c.again("UTC");
+    expect(keys).toEqual(["key-1", "key-1", "key-2", "key-2"]);
+  });
   it("Edit puts the words in the box and loses nothing there", () => {
     const { c } = companion();
     c.edit("show Uma"); expect(c.state().text).toBe("show Uma");

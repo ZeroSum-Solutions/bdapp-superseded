@@ -3,6 +3,9 @@
 Status: contract, revision 7 (2026-12-27, ZSB-83 and ZSB-75). Code follows this file; a change to a numbered rule needs a new
 revision of this file first. It serves `docs/vision.md` V-32 to V-34, V-38, D-7 and D-8, and ADR 0002.
 
+Revision 8, after a review of slice 3's code: a written colon wins over "that" and "saying" (CP-3), and the same words said again
+are a new sentence (CP-19).
+
 Revision 7, before the code of slice 3: the owner can speak to the companion and hear the answer (CP-18 to CP-22), and a
 reply can be said without a colon (CP-3).
 
@@ -68,8 +71,8 @@ so, and shows a `choice` card with what can be asked. It never guesses.
 First, a sentence that starts with a reply verb and has a colon is split at the first colon: the customer before it, the body
 after it. A reply can also be said: the same verbs, then NAME, "that" or "saying", and BODY, split at the
 first of the two words that has a word on both sides. The first letter of such a body is made a
-capital, because speech has none. This form comes first when its word stands before the first colon, so "reply to Uma saying come at
-10:30" keeps its time. "tell me …" is never a reply. The body is taken as typed; only the checks of `inbox-home.md` I-5 apply to it (outer space trimmed, 1 to 5,000
+capital, because speech has none. A colon anywhere in the sentence wins over this form, so "email All That Jazz: ready" goes to nobody else.
+One between two digits is part of a time and does not count: "reply to Uma saying come at 10:30". "tell me …" is never a reply. The body is taken as typed; only the checks of `inbox-home.md` I-5 apply to it (outer space trimmed, 1 to 5,000
 characters). A body that fails them is refused with the reason. Everything else is folded for the match: NFC, lower case,
 straight quotes, single spaces, without "please" at either end and without end punctuation. The fixed phrases come before the
 customer patterns, so a customer named "Results" is reached with "customer results".
@@ -252,7 +255,7 @@ the box says so and shows the words as they are heard, with Done and Cancel.
 
 **CP-19 The sentence.** The app itself decides that the speaker is done: 700 ms after the last new word, or 1,600 ms when the words begin like a
 reply, because people stop to think while they dictate. The words are then sent once, as a typed sentence is, with their own key;
-"Try again" repeats them with that key. What stood in the box stays there. The answer shows "You said: …", and Edit puts those words in the box.
+"Try again" repeats them with that key; the same words said again are a new sentence. What stood in the box stays there. The answer shows "You said: …", and Edit puts those words in the box.
 A name that was heard wrong finds nobody or gets a choice, as a typed one does (CP-7): the companion never picks the nearest name.
 A draft is saved at once under the rule of CP-6 also when it was spoken: it is private, the exact words are on the card, and Undo is there.
 
@@ -294,6 +297,8 @@ Real Postgres under `zs_runtime` where a rule touches data.
 - English phrases only, and voice in English only.
 - Recognition cannot run in the iOS simulator, which has no speech model. It counts as working only after a run on a real iPhone and a
   real Android phone.
+- Android, found in the source of the speech module 58.2.0 and to be tried on a phone: when the microphone cannot be opened at all, giving up can
+  close the app; when it is lost in the middle of a sentence, the words heard until then are sent.
 - Speech gives no address, code or unusual name reliably. Typing stays the way to write those.
 - A sentence with two requests is not understood by the phrases, and a model gives one of them at most.
 - When the answer of a model is lost on the way, the retry gets the answer of CP-3; the member asks again.

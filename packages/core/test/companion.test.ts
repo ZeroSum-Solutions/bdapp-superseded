@@ -43,6 +43,12 @@ describe("the phrase match (CP-3)", () => {
     expect(intentOf("tell Uma: I heard that it broke")).toEqual(reply("Uma", "I heard that it broke"));
     expect(intentOf("tell me about Uma Hart")).toEqual({ kind: "customer", name: "Uma Hart" });
     for (const say of ["tell me that it works", "tell Uma that", "tell that ring is ready", "don't tell Uma that it broke"]) expect(intentOf(say), say).toBeNull();
+    // A written colon wins, so no name is cut at its own "that".
+    expect(intentOf("Tell All That Jazz: your ring is ready")).toEqual(reply("All That Jazz", "your ring is ready"));
+    expect(intentOf("Email Art, That Sells: come at 10:30")).toEqual(reply("Art, That Sells", "come at 10:30"));
+    expect(intentOf("Reply  to Uma saying come at 10:30")).toEqual(reply("Uma", "Come at 10:30"));
+    expect(intentOf("tell  me about That Shop")).toEqual({ kind: "customer", name: "That Shop" });
+    for (const say of ["Tell me, that the shop is open", "Tell me: the shop is open", "tell , that hi"]) expect(intentOf(say), say).toBeNull();
     const long = `tell${" ".repeat(5000)}Uma`, start = performance.now();
     expect(intentOf(long)).toBeNull();
     expect(performance.now() - start).toBeLessThan(200);

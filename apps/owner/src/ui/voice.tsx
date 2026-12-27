@@ -1,12 +1,12 @@
 import { MicrophoneIcon } from "phosphor-react-native";
-import { useEffect } from "react";
-import { Linking, View } from "react-native";
+import { useEffect, useRef } from "react";
+import { AccessibilityInfo, Linking, ScrollView, useWindowDimensions, View, type ScrollViewInstance } from "react-native";
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 import { useApp, useCompanion, useCompanionHere, useVoice } from "../data/app";
 import { namesIn } from "../lib/companion";
 import type { VoiceNotice } from "../lib/voice";
 import { Btn, Card, Notice, Tray, Txt, useTheme } from "./kit";
-import { RADIUS, SPACE } from "./theme";
+import { RADIUS, SPACE, TOUCH } from "./theme";
 import { useToast } from "./toast";
 
 const TYPE_INSTEAD = "You can type instead.";
@@ -46,14 +46,17 @@ function Mark({ live }: { live: boolean }) {
 
 /** CP-18: takes the place of the box while the phone listens. */
 export function Listening() {
-  const { voice } = useApp(), { phase, words } = useVoice(), live = phase === "listening";
+  const { voice } = useApp(), { phase, words } = useVoice(), live = phase === "listening", large = useWindowDimensions().fontScale > 1.5, scroll = useRef<ScrollViewInstance>(null);
   return (
     <View testID="listening" style={{ gap: SPACE[4] }}>
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: SPACE[3] }}>
+      <View style={{ flexDirection: large ? "column" : "row", alignItems: large ? "stretch" : "flex-start", gap: SPACE[3] }}>
         <Mark live={live} />
-        <View style={{ flex: 1, minHeight: 48, justifyContent: "center", gap: 2 }}>
+        <View style={{ ...(large ? {} : { flex: 1 }), minHeight: 48, justifyContent: "center", gap: 2 }}>
           <Txt type="ui" tone="muted">{live ? "Listening" : phase === "asking" ? "Waiting for the microphone" : "Finishing"}</Txt>
-          {words ? <Txt weight={600}>{words}</Txt> : live ? <Txt>Say what you need.</Txt> : null}
+          {/* The newest words stay in view, and so do the buttons below. */}
+          {words ? <ScrollView ref={scroll} nestedScrollEnabled style={{ maxHeight: large ? 280 : 160, flexGrow: 0 }} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
+            <Txt weight={600}>{words}</Txt>
+          </ScrollView> : live ? <Txt>Say what you need.</Txt> : null}
         </View>
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[2] }}>
@@ -66,6 +69,7 @@ export function Listening() {
 
 export function VoiceNote() {
   const { notice } = useVoice();
+  useEffect(() => { if (notice) AccessibilityInfo.announceForAccessibility(SAYS[notice]); }, [notice]);
   if (!notice) return null;
   return <Notice tone={notice === "nothing" ? "info" : "warn"} action={notice === "blocked"
     ? <Btn variant="secondary" label="Open settings" onPress={() => void Linking.openSettings()} style={{ alignSelf: "flex-start" }} /> : null}>{SAYS[notice]}</Notice>;
@@ -77,7 +81,7 @@ export function YouSaid({ words }: { words: string }) {
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: SPACE[3] }}>
       <Txt tone="muted" style={{ flexShrink: 1 }}>{`You said: ${words}`}</Txt>
-      <Btn variant="ghost" label="Edit" hint="Puts these words in the box" disabled={busy} onPress={() => companion.edit(words)} style={{ paddingHorizontal: 0 }} />
+      <Btn variant="ghost" label="Edit" hint="Puts these words in the box" disabled={busy} onPress={() => companion.edit(words)} style={{ paddingHorizontal: 0, minWidth: TOUCH, justifyContent: "flex-start" }} />
     </View>
   );
 }

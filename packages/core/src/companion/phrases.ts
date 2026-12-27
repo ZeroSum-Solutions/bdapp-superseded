@@ -31,15 +31,16 @@ const DAYS: readonly RegExp[] = [
 const CUSTOMER = whole(`(?:show(?: me)?|find|open|${WHO}|look up|tell me about|customer) (.+)`);
 const VERB = "(?:reply to|write to|tell|message|text|email|answer|draft a reply to|write a reply to)";
 const REPLY = whole(`${VERB}(?: (.*))?`);
-const OPENING = new RegExp(`^(?:please,? )?${VERB} `, "iu"), HINGE = /\s(?:that|saying),?\s/iu;
-/** Speech has no colon, so the first "that" or "saying" can stand for it. A colon before it wins, and one after it is part of
- *  the body: "saying come at 10:30". "tell me …" asks for something and replies to nobody. */
+const OPENING = new RegExp(`^(?:please,? )?${VERB} `.replaceAll(" ", "\\s+"), "iu"), HINGE = /\s(?:that|saying),?\s/iu;
+const TELL_ME = /^(?:please,?\s+)?tell\s+me(?![\p{L}\p{N}])/iu, TIME = /(?<=\d):(?=\d)/gu;
+/** Speech has no colon, so the first "that" or "saying" can stand for it. A written colon wins, so a customer "All That Jazz" is never
+ *  cut in two. The one in "10:30" is part of a time. "tell me …" asks for something and replies to nobody. */
 const spoken = (text: string): { name: string; body: string } | null => {
   const opening = OPENING.exec(text), rest = opening ? text.slice(opening[0].length) : "", hinge = HINGE.exec(rest);
   if (!hinge) return null;
-  const before = rest.slice(0, hinge.index), body = rest.slice(hinge.index + hinge[0].length).trim();
-  return before.trim() === "" || body === "" || before.includes(":") || /^me(?:\s|$)/iu.test(before) ? null
-    : { name: fold(before), body: body.replace(/^./u, (letter) => letter.toUpperCase()) };
+  const name = fold(rest.slice(0, hinge.index)), body = rest.slice(hinge.index + hinge[0].length).trim();
+  return name === "" || body === "" || name.includes(":") || rest.replace(TIME, "").includes(":") || /^me(?![\p{L}\p{N}])/iu.test(name) ? null
+    : { name, body: body.replace(/^./u, (letter) => letter.toUpperCase()) };
 };
 const ABOUT = /^(?:them|him|her)$/iu;
 const dayOf = (word: string | undefined): CompanionDay => {
@@ -58,7 +59,7 @@ const whoOf = (name: string | undefined, onScreen: boolean): Who | string | null
 
 export function matchPhrase(say: string, onScreen: boolean): PhraseMatch | null {
   // The body first: it is the owner's own text and is matched against nothing.
-  const said = spoken(say.trim()), colon = say.indexOf(":"), reply = said || colon < 0 ? null : REPLY.exec(fold(say.slice(0, colon)));
+  const asks = TELL_ME.test(say.trim()), said = asks ? null : spoken(say.trim()), colon = say.indexOf(":"), reply = asks || said || colon < 0 ? null : REPLY.exec(fold(say.slice(0, colon)));
   if (said || reply) {
     const who = whoOf(said ? said.name : reply![1], onScreen), written = said ? said.body : say.slice(colon + 1);
     if (who === null) return { kind: "draft_reply", text: "Which customer? Write their name before the colon." };

@@ -50,14 +50,17 @@ export function createCompanion({ api, newId, now, onWrote, onSpoken }: {
   const keys = createIntentKeys(newId), listeners = new Set<() => void>(), acted = new Set<string>();
   let state: CompanionState = { text: "", busy: false, answer: null, error: null, failed: null, at: 0, asked: null, askedAloud: false, failedAloud: false, later: false };
   const set = (next: Partial<CompanionState>) => { state = { ...state, ...next }; for (const l of [...listeners]) l(); };
+  // CP-19: the same words said again are a new sentence. Only "Try again" repeats the one before.
+  let spoken = 0;
   async function turn(asked: Asked, zone: string, aloud = false) {
     if (state.busy) return;
     acted.clear();
     set({ busy: true, error: null, failed: null });
+    const intent = aloud ? { asked, spoken } : asked;
     // The key belongs to the words, not to the zone, which can become known between two tries.
     try {
-      const answer = await api.companionTurn({ zone, ...asked } satisfies TurnRequest, { idempotencyKey: keys.keyFor(asked) });
-      keys.settle(asked);
+      const answer = await api.companionTurn({ zone, ...asked } satisfies TurnRequest, { idempotencyKey: keys.keyFor(intent) });
+      keys.settle(intent);
       // What was typed while it ran is a new sentence and stays.
       const sent = !aloud && "say" in asked && state.text.trim() === asked.say;
       // Decided elsewhere while this ran: the answer may be older than the decision.
@@ -66,7 +69,7 @@ export function createCompanion({ api, newId, now, onWrote, onSpoken }: {
       if (answer.intent !== null && WRITES.includes(answer.intent)) onWrote();
       if (aloud && !old) onSpoken?.(answer);
     } catch (error) {
-      keys.settle(asked, error);
+      keys.settle(intent, error);
       set({ busy: false, error, failed: asked, failedAloud: aloud });
       onWrote(); // It may have been done, with only its answer lost.
     }
@@ -80,7 +83,7 @@ export function createCompanion({ api, newId, now, onWrote, onSpoken }: {
     subscribe(listener) { listeners.add(listener); return () => void listeners.delete(listener); },
     type(text) { set({ text }); },
     send: (zone) => sentence(state.text, zone, false),
-    say: (words, zone) => sentence(words, zone, true),
+    async say(words, zone) { if (state.busy) return; spoken++; await sentence(words, zone, true); },
     edit(words) { set({ text: state.text.trim() === "" ? words : `${state.text.trimEnd()}\n${words}` }); },
     tap: (intent, zone) => turn({ intent }, zone),
     async again(zone) { if (state.failed) await turn(state.failed, zone, state.failedAloud); },

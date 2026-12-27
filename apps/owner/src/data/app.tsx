@@ -4,7 +4,7 @@ import type { CompanionModelStatus, CompanionReportReason, HomeBriefing } from "
 import { randomUUID } from "expo-crypto";
 import { useIsFocused } from "expo-router";
 import { createContext, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { AppState } from "react-native";
+import { AccessibilityInfo, AppState } from "react-native";
 import { API_URL } from "../config";
 import { createApi, type OwnerApi, type Paged, type WaitingApproval } from "../lib/api";
 import { createCompanion, modelOffer, type Companion } from "../lib/companion";
@@ -35,8 +35,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const own = session.bound(), api = createApi({ baseUrl: API_URL, fetch: (url, init) => fetch(url, init), session: own });
     const companion = createCompanion({ api, newId: randomUUID, now: () => Date.now(), onWrote: () => void client.invalidateQueries(), onSpoken: (answer) => void voice?.read(answer.text) });
     const voice = makeVoice((words) => void companion.say(words, client.getQueryData<string>(["zone"]) ?? phoneZone()));
-    // A tap on a card while the phone listens or reads is the newer wish.
-    if (voice) companion.subscribe(() => { if (companion.state().busy) voice.cancel(); });
+    // A tap on a card while the phone listens or reads is the newer wish, and an answer that is gone is not read on.
+    if (voice) companion.subscribe(() => { const { busy, answer } = companion.state(); if (busy) voice.cancel(); else if (!answer) voice.hush(); });
     const desk = createDesk({
       api, newId: randomUUID,
       onDecided: (done, decision) => {
@@ -62,7 +62,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // "inactive" is a look at the control centre or the phone's own question, not a way out.
       if (state !== "inactive") app.voice?.front(state === "active");
     });
-    return () => { sub.remove(); app.voice?.home(false); client.clear(); };
+    const reader = AccessibilityInfo.addEventListener("screenReaderChanged", (on) => { if (on) app.voice?.hush(); });
+    return () => { sub.remove(); reader.remove(); app.voice?.home(false); client.clear(); };
   }, [client, app]);
   return <QueryClientProvider client={client}><AppContext value={app}>{children}</AppContext></QueryClientProvider>;
 }
@@ -198,10 +199,10 @@ export function useAlertSwitch() {
 }
 /** A-21: the phone's row goes first, while the session can still remove it. */
 export function useSignOut() {
-  const { api, signOut } = useApp(), client = useQueryClient();
+  const { api, signOut, voice } = useApp(), client = useQueryClient();
   return async () => {
-    await alerts.turnOff(api);
-    try { await signOut(); } catch (error) { void client.invalidateQueries({ queryKey: ["alerts"] }); throw error; }
+    voice?.front(false); // Nothing is heard or said for an account that is being left.
+    try { await alerts.turnOff(api); await signOut(); } catch (error) { voice?.front(true); void client.invalidateQueries({ queryKey: ["alerts"] }); throw error; }
   };
 }
 export function useDesk() { const { desk } = useApp(); return useSyncExternalStore(desk.subscribe, desk.state); }

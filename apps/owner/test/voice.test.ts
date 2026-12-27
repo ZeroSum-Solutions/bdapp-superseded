@@ -25,7 +25,7 @@ function voice(o: { allow?: () => Promise<"yes" | "no" | "settings">; reader?: b
   const v = createVoice({
     after: time.after, onHeard,
     ear: { allow: o.allow ?? (async () => "yes"), listen(names, events) { const s = { events, names, stop: vi.fn(), abort: vi.fn() }; sessions.push(s); return s; } },
-    mouth: { say: (text, done) => void said.push({ text, done }), stop: stopped, readerOn: async () => o.reader ?? false },
+    mouth: { say: (text, done) => void said.push({ text, done }), stop: stopped, ready: async () => !(o.reader ?? false) },
     aloud: { read: o.aloud ?? (async () => true), write },
   });
   v.home(true);
@@ -132,6 +132,11 @@ describe("CP-19: the sentence", () => {
     s.events.heard("show Uma", false); t.time.tick(PAUSE_MS - 1); expect(s.stop).not.toHaveBeenCalled();
     s.events.heard("Show Uma.", false); t.time.tick(1); expect(s.stop).toHaveBeenCalledOnce();
   });
+  it("a noise that is taken back is still silence", async () => {
+    const t = voice(), s = await t.talk();
+    s.events.heard("a", false); s.events.heard("", false); t.time.tick(SILENCE_MS - 1); expect(s.stop).not.toHaveBeenCalled();
+    t.time.tick(1); expect(s.stop).toHaveBeenCalledOnce();
+  });
   it("joins the parts, and takes a part that comes twice once", async () => {
     const t = voice(), s = await t.talk();
     s.events.heard("Tell Uma", false); s.events.heard("Tell Uma that", true); s.events.heard("Tell Uma that", true);
@@ -200,7 +205,7 @@ describe("CP-18: the phone's recogniser", () => {
     expect(await t.ear.allow()).toBe("yes"); t.ear.listen([], e);
     expect([t.calls, e.failed.mock.calls, vi.mocked(t.module.requestMicrophonePermissionsAsync).mock.calls]).toEqual([[], [["unavailable"]], []]);
   });
-  it.each([["ios", "not-allowed", "unavailable"], ["ios", "service-not-allowed", "off"], ["android", "service-not-allowed", "unavailable"], ["ios", "interrupted", "cut"], ["ios", "no-speech", "nothing"], ["android", "busy", "failed"]])(
+  it.each([["ios", "not-allowed", "unavailable"], ["ios", "service-not-allowed", "off"], ["android", "service-not-allowed", "unavailable"], ["ios", "interrupted", "cut"], ["ios", "no-speech", "nothing"], ["android", "busy", "failed"], ["ios", "network", "failed"], ["android", "audio-capture", "failed"]])(
     "%s %s means %s, and the end that follows is not told", (os, error, why) => {
       const t = phone(os, 34), e = t.events(); t.ear.listen([], e);
       t.emit("error", { error }); t.emit("end");
@@ -214,6 +219,15 @@ describe("CP-18: the phone's recogniser", () => {
     t.emit("audiostart"); expect([a.opened.mock.calls.length, b.opened.mock.calls.length]).toEqual([0, 1]);
     t.emit("result", { isFinal: true, results: [{ transcript: "show Uma" }] }); t.emit("end");
     expect([a.heard.mock.calls, b.heard.mock.calls, b.ended.mock.calls.length]).toEqual([[], [["show Uma", true]], 1]);
+  });
+  it("a session that ends twice does not close the next one", () => {
+    const t = phone("android", 34), a = t.events(), b = t.events(), first = t.ear.listen([], a);
+    t.emit("audiostart"); first.abort(); t.ear.listen([], b);
+    // Its own end was on the way already; the abort adds an error and another end.
+    t.emit("end"); t.emit("error", { error: "aborted" }); t.emit("end");
+    t.emit("audiostart"); t.emit("result", { isFinal: false, results: [{ transcript: "show" }] });
+    expect([t.calls, b.failed.mock.calls, b.ended.mock.calls, b.opened.mock.calls.length, b.heard.mock.calls]).toEqual([["start", "abort", "start"], [], [], 1, [["show", false]]]);
+    t.emit("end"); expect(b.ended).toHaveBeenCalledOnce();
   });
   it("one that never ends blocks the next for a second at most, and one given up while it waits never starts", () => {
     const t = phone(); t.ear.listen([], t.events()).abort();
