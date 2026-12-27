@@ -69,12 +69,12 @@ const CONFLICT_MESSAGES: Record<string, string> = {
   last_owner: "A business needs at least one owner. Make someone else an owner first.",
   member_exists: "That email is already on the team.",
   not_draft: "This reply is no longer a draft. Someone approved or discarded it first.",
-  no_email: "This customer has no email address yet. Add one in Customers, then approve the reply.",
+  no_email: "This customer has no email address yet. Add one to their record first.",
   destination_changed:
     "The customer's address changed since you opened this reply. Nothing was sent. Check the new address, then approve again.",
   order_reply_address:
     "This reply can go only to the address the order was placed from. The customer has a different address now. For a new reply, the order must be looked up again.",
-  store_not_connected: "No store is connected, so we cannot look up orders.",
+  store_not_connected: "No connected store can look up this customer's orders.",
   store_needs_reconnect: "Your store needs to be connected again before we can look up orders.",
   order_access_denied: "Your store does not let us check who placed an order.",
   order_not_found: "Your store has no order with that number. Check it, then try again.",

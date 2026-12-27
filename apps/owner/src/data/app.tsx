@@ -238,10 +238,11 @@ export function useReplyStep() {
     onSettled: (_done, _error, step) => { if (step.kind !== "draft") companion.acted(step.replyId); return client.invalidateQueries(); },
   });
 }
-/** C-45: an error, also the 404 of an API without order replies, is no offer. */
+/** C-45: an error, also the 404 of an API without order replies and one after an earlier yes, is no offer. */
 export function useOrderRepliesOffered(contactId: string) {
   const { api } = useApp();
-  return useQuery({ queryKey: ["order-replies", contactId], queryFn: ({ signal }) => api.orderRepliesOffered(contactId, { signal }) }).data ?? false;
+  const read = useQuery({ queryKey: ["order-replies", contactId], queryFn: ({ signal }) => api.orderRepliesOffered(contactId, { signal }) });
+  return read.isSuccess && read.data;
 }
 export interface OrderAsk { composition: string; contactId: string; orderNumber: string }
 export function useOrderQuestion() {

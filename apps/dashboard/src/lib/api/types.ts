@@ -91,7 +91,7 @@ export interface ZsApi {
   getBuyerLink(contactId: string, o?: ReadOptions): Promise<C.BuyerLinkResponse>;
   previewBuyerLink(contactId: string, orderNumber: string): Promise<BuyerLinkPreview>;
   createBuyerLink(contactId: string, i: { orderNumber: string; buyerId: string; email: string }, o: WriteOptions): Promise<void>;
-  endBuyerLink(contactId: string, o: WriteOptions): Promise<void>;
+  endBuyerLink(contactId: string, linkId: string, o: WriteOptions): Promise<void>;
   getResults(q: HomeResultsQuery, o?: ReadOptions): Promise<C.HomeResults>;
   getBriefing(zone: string, o?: ReadOptions): Promise<C.HomeBriefing>;
   openBriefing(i: { asOf: string }, o: WriteOptions): Promise<C.OpenBriefingOutput["result"]>;

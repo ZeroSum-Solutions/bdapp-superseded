@@ -122,7 +122,7 @@ export function ContactDetail({ id }: { id: string }) {
         </div>
         <div className="space-y-4">
           <CompanyDetails contactId={id} />
-          <FaireLink contactId={id} />
+          <FaireLink key={id} contactId={id} />
           <TitledCard id="reach-title" title="Contact">
             <ul className="space-y-1">{reach.map(([href, Icon, text]) => (
               <li key={href}><a href={href} className="flex min-h-11 items-center gap-3 text-sm text-fg hover:text-accent">

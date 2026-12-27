@@ -217,11 +217,15 @@ export const useAgentKindStatus = (kind: TemplatedKind) =>
   useApiQuery((k) => k.agentKind(kind), (a, s) => a.getAgentKindStatus(kind, { signal: s }), FRESH_MIN);
 export const useTemplate = (kind: TemplatedKind, allowed: boolean) =>
   useApiQuery((k) => k.template(kind), (a, s) => a.getTemplate(kind, { signal: s }), { enabled: allowed, staleTime: 0 });
-/** Hidden until the server says yes: an older API and a failed read are both "not offered" (C-45). */
-export const useOrderRepliesOffered = (contactId: string, allowed: boolean): boolean => useApiQuery((k) => k.orderReplies(contactId),
-  (a, s) => a.getOrderRepliesOffer(contactId, { signal: s }), { enabled: allowed, staleTime: 60_000, retry: NO_NOT_FOUND_OR_FORBIDDEN }).data?.offered === true;
+/** A shop can be disconnected and a link ended in another tab: both are read again whenever this one is looked at. */
+const LOOKED_AT = { staleTime: 0, refetchOnWindowFocus: true, retry: NO_NOT_FOUND_OR_FORBIDDEN };
+/** Hidden until the server says yes: an older API and a failed read are both "not offered", also after an earlier yes (C-45). */
+export const useOrderRepliesOffered = (contactId: string, allowed: boolean): boolean => {
+  const read = useApiQuery((k) => k.orderReplies(contactId), (a, s) => a.getOrderRepliesOffer(contactId, { signal: s }), { enabled: allowed, ...LOOKED_AT });
+  return allowed && read.isSuccess && read.data.offered;
+};
 export const useBuyerLink = (contactId: string, allowed: boolean) => useApiQuery((k) => k.buyerLink(contactId),
-  (a, s) => a.getBuyerLink(contactId, { signal: s }), { enabled: allowed, retry: NO_NOT_FOUND_OR_FORBIDDEN });
+  (a, s) => a.getBuyerLink(contactId, { signal: s }), { enabled: allowed, ...LOOKED_AT });
 export const useContactEnrichment = (id: string) => useApiQuery((k) => k.contactEnrichment(id),
   (a, s) => a.getContactEnrichment(id, { signal: s }),
   { refetchInterval: pollWhile(4_000, (d) => d.requests.some((r) => ["pending", "leased", "uncertain"].includes(r.status))) });

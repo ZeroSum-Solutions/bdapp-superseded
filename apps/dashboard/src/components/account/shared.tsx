@@ -101,7 +101,7 @@ export const NoticeStrip = ({ tone, role, testId, className, children }: {
   const [cls, Icon, iconCls] = TONE_STYLE[tone];
   return (
     <p role={role} data-testid={testId} className={cn("flex items-start gap-2 rounded-md p-3 text-sm text-fg-2", cls, className)}>
-      <Icon size={20} aria-hidden className={cn("mt-px shrink-0", iconCls)} /><span>{children}</span>
+      <Icon size={20} aria-hidden className={cn("mt-px shrink-0", iconCls)} /><span className="min-w-0 break-words">{children}</span>
     </p>
   );
 };

@@ -182,6 +182,7 @@ function operations(s: Session, actorId: string = randomUUID()) {
     ["inbox.drafts", {
       draftReply: () => s.draftReply({ contactId: t.contactId, body: "Hi" }, k()),
       draftOrderReply: () => s.draftOrderReply({ contactId: t.contactId, orderNumber: "1001" }, k()),
+      orderRepliesOffer: () => s.orderRepliesOffer({ contactId: t.contactId }),
       discardReply: async () => s.discardReply(await ownDraft(), {}, k()),
       listThreads: () => s.listThreads({}),
       agreeCompanion: async () => {

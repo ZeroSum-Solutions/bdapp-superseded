@@ -249,7 +249,7 @@ export function createHttpClient(config: HttpClientConfig): HttpApi {
     previewBuyerLink: (id, orderNumber) =>
       kl(`/v1/contacts/${enc(id)}/buyer-link/preview`, { orderNumber }, C.previewBuyerLinkResponseSchema, "repeatable"),
     createBuyerLink: async (id, i, o) => { await act(`/v1/contacts/${enc(id)}/buyer-link`, i, C.createBuyerLinkOutputSchema, o); },
-    endBuyerLink: async (id, o) => { await act(`/v1/contacts/${enc(id)}/buyer-link/end`, {}, C.endBuyerLinkOutputSchema, o); },
+    endBuyerLink: async (id, linkId, o) => { await act(`/v1/contacts/${enc(id)}/buyer-link/end`, { linkId }, C.endBuyerLinkOutputSchema, o); },
     getResults: (q, o) => get("/v1/home/results", C.homeResultsSchema, o, { ...q }),
     getBriefing: (zone, o) => get("/v1/home/briefing", C.homeBriefingSchema, o, { zone }),
     openBriefing: (i, o) => actRes("/v1/home/briefing/open", i, C.openBriefingOutputSchema, o),

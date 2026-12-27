@@ -9,7 +9,7 @@ const EMAIL = "ada@example.com";
 it("C-45: reads a number as the API does and never says why one did not match", () => {
   expect(readOrderNumber("  #1042 ")).toBe("1042");
   for (const bad of ["", "   ", "my order", "10/42"]) expect(readOrderNumber(bad), bad).toBeNull();
-  expect(orderOutcome("1042", true)).toMatchObject({ tone: "info", message: expect.stringContaining("waits for approval") });
+  expect(orderOutcome("1042", true)).toMatchObject({ tone: "info", message: expect.stringContaining("matches this customer") });
   const no = orderOutcome("1042", false);
   expect(no).toMatchObject({ tone: "warn", message: expect.stringContaining("check the number") });
   expect(no.message).not.toMatch(/exist|someone|other customer|wrong/i);
@@ -22,14 +22,21 @@ it("C-45: calls the six routes with the exact bodies that were shown", async () 
   const draft = { replyId: RESOURCE_ID, approvalId: ACTION_ID, matched: false, connectionId: null, orderId: null };
   const { api, calls } = httpClient([
     json(200, { offered: true }), json(201, act(draft)), json(200, { link }), json(200, { buyer, email: EMAIL }),
+    json(201, act({ linkId: RESOURCE_ID, contactId: CONTACT_ID, connectionId: ACTION_ID })), json(200, act({ contactId: CONTACT_ID, linkId: RESOURCE_ID })),
   ]);
   expect(await api.getOrderRepliesOffer(CONTACT_ID)).toEqual({ offered: true });
   expectCall(calls[0], "GET", `/api/v1/inbox/order-replies?contactId=${CONTACT_ID}`);
   expect(await api.draftOrderReply({ contactId: CONTACT_ID, orderNumber: "1042" }, ikey(1))).toEqual(draft);
   expectCall(calls[1], "POST", "/api/v1/inbox/order-replies", { body: { contactId: CONTACT_ID, orderNumber: "1042" }, key: ikey(1).idempotencyKey });
   expect((await api.getBuyerLink(CONTACT_ID)).link).toEqual(link);
+  expectCall(calls[2], "GET", `/api/v1/contacts/${CONTACT_ID}/buyer-link`);
   expect(await api.previewBuyerLink(CONTACT_ID, "FR1")).toEqual({ buyer, email: EMAIL });
   expectCall(calls[3], "POST", `/api/v1/contacts/${CONTACT_ID}/buyer-link/preview`, { body: { orderNumber: "FR1" }, noKey: true });
+  const yes = { orderNumber: "FR1", buyerId: buyer.id, email: EMAIL };
+  await api.createBuyerLink(CONTACT_ID, yes, ikey(2));
+  expectCall(calls[4], "POST", `/api/v1/contacts/${CONTACT_ID}/buyer-link`, { body: yes, key: ikey(2).idempotencyKey });
+  await api.endBuyerLink(CONTACT_ID, RESOURCE_ID, ikey(3));
+  expectCall(calls[5], "POST", `/api/v1/contacts/${CONTACT_ID}/buyer-link/end`, { body: { linkId: RESOURCE_ID }, key: ikey(3).idempotencyKey });
 });
 
 it("C-45: the demo offers nothing without a store, then drafts and says only matched or not", async () => {
@@ -57,7 +64,9 @@ it("C-44: a Faire shop answers only through a live link that the owner confirmed
   api.expireBuyerLink(CONTACT_ID);
   expect((await api.getBuyerLink(CONTACT_ID)).link).toMatchObject({ status: "expired" });
   expect(await api.getOrderRepliesOffer(CONTACT_ID)).toEqual({ offered: false });
-  await api.endBuyerLink(CONTACT_ID, ikey(4));
+  const { id } = (await api.getBuyerLink(CONTACT_ID)).link!;
+  await expectFail(api.endBuyerLink(CONTACT_ID, RESOURCE_ID, ikey(4)), { kind: "not_found" });
+  await api.endBuyerLink(CONTACT_ID, id, ikey(5));
   expect(await api.getBuyerLink(CONTACT_ID)).toEqual({ link: null });
   api.actAs("staff");
   await expectFail(api.getBuyerLink(CONTACT_ID), { kind: "forbidden" });

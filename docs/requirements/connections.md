@@ -1524,7 +1524,8 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   - **The read.** `GET /v1/inbox/order-replies?contactId=<id>`, permission `inbox.drafts`, answers `{offered}`. It is `true` when order replies are on, the customer has an email address and at least one store
     would be asked for this customer (C-43, C-44: Faire only through a live link). It asks no store, is charged to no bucket, and never says which store or why not. Another business's customer is 403.
     It is a hint for the screen: the draft checks everything again.
-  - **In a conversation** with a customer, in the dashboard and in the owner app, a member with `inbox.drafts` gets a place for the order number when `offered` is `true`, and nothing at all otherwise. An API from before this revision, or
+  - **In a conversation** with a customer, in the dashboard and in the owner app, a member with `inbox.drafts` gets a place for the order number when `offered` is `true`, and nothing at all otherwise. When the offer ends after a lookup,
+    the last answer stays and the place for a number goes. An API from before this revision, or
     a read that fails, is "not offered". The answer to the member is the draft, in the conversation, where it waits for approval like any other. The screen says whether the order was matched, and for
     `not_matched` that the draft asks the customer to check the number. It never guesses which of C-31's cases it was.
   - **On a customer's page** in the dashboard, an owner sees the Faire link of C-44 and can make or end it. It is shown when the routes of C-44 answer and there is a link or a connected Faire shop. Making it shows the retailer's
@@ -1551,6 +1552,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
 ## Known limits (revision 9)
 
 - The owner app has no customer page yet, so the Faire link is made and ended in the dashboard.
+- On a read-only plan the place for an order number stays, as the reply composer does, and the draft is refused with the plan's message.
 - A member whose customer has no link to a Faire retailer sees no place for an order number when Faire is the only store. Only an owner can see why, on the customer's page.
 
 ## Known limits (revision 8)

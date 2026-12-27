@@ -318,6 +318,20 @@ describe("a reply rests on its link until it is sent (C-44)", () => {
     expect([await statuses(replyId), await sends(replyId)]).toEqual([["revoked"], 0]);
   });
 
+  it("offers an order question only while a store would be asked, whatever the store (C-45)", async () => {
+    const { w, contactId } = await setUp(), offer = async (o: Switches = {}) => (await s(w, o).orderRepliesOffer({ contactId })).offered;
+    expect([await offer(), await offer({ orderReplies: false }), await offer({ orderReplyLinks: false }), await offer({ oauthToolkits: ["etsy"] })])
+      .toEqual([true, false, false, false]);
+    env.setNow("2027-12-01T09:00:00.000Z"); expect(await offer()).toBe(false);
+    env.setNow(NOW); expect(await offer()).toBe(true);
+    const etsy = await business(), theirs = await customer(etsy), ask = async (o: Switches = {}) => (await s(etsy, o).orderRepliesOffer({ contactId: theirs })).offered;
+    expect(await ask()).toBe(false);
+    const id = await connect(etsy, "etsy");
+    expect([await ask(), await ask({ oauthToolkits: ["faire"] })]).toEqual([true, false]);
+    await disconnect(etsy, id);
+    expect(await ask()).toBe(false);
+  });
+
   it("is refused once the link has expired, although its proposal is open", async () => {
     const { w, contactId } = await setUp(); env.setNow("2027-12-01T08:59:00.000Z");
     const { replyId, approvalId } = (await draft(w, contactId)).result; env.setNow("2027-12-01T09:00:00.000Z");

@@ -141,7 +141,7 @@ describe("whether an order question can be answered here (C-45)", () => {
     const calls = fake.calls.length;
     expect(await offer()).toEqual([200, { offered: true }]);
     expect(await offer(linksOff)).toEqual([200, { offered: false }]);
-    expect((await owner("POST", path("/end"))).status).toBe(200);
+    expect((await owner("POST", path("/end"), { linkId: (await owner("GET", path())).body.link.id })).status).toBe(200);
     expect(await offer()).toEqual([200, { offered: false }]);
     expect(fake.calls.length).toBe(calls);
   });

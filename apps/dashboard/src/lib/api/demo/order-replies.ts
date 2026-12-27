@@ -10,7 +10,7 @@ const RETAILER = { id: "r_demojuniperlane", name: "Juniper Lane Gifts" }, LINK_M
 const NOT_MATCHED = "Hello,\n\nWe could not match that order number to this email address, so we cannot share any order details here."
   + " Please check the number in your order confirmation, and write to us from the email address you used to place the order.";
 
-export interface DemoOrderControls { expireBuyerLink(contactId: string): void }
+export interface DemoOrderControls { expireBuyerLink(contactId: string): void; moveBuyerAddress(contactId: string, email: string): void }
 interface OrderCtx extends S.DemoCtx {
   hasContact(id: string): boolean; emailOf(id: string): string | null;
   stores(): { id: string; toolkit: string }[];
@@ -20,7 +20,8 @@ interface OrderCtx extends S.DemoCtx {
 type Link = { id: string; connectionId: string; email: string; linkedAt: string; expiresAt: string };
 
 export function createDemoOrderReplies(ctx: OrderCtx) {
-  const links = new Map<string, Link>();
+  const links = new Map<string, Link>(), moved = new Map<string, string>();
+  const emailOf = (contactId: string) => moved.get(contactId) ?? ctx.emailOf(contactId);
   /** The address each reply may go to, and the link it was drafted through. */
   const drafts = new Map<string, { email: string; linkId: string | null }>();
   const faire = () => ctx.stores().find((s) => s.toolkit === C.FAIRE_TOOLKIT);
@@ -29,7 +30,7 @@ export function createDemoOrderReplies(ctx: OrderCtx) {
     if (!l || l.connectionId !== faire()?.id) return null;
     return {
       id: l.id, toolkit: C.FAIRE_TOOLKIT, buyer: RETAILER, email: l.email, linkedAt: l.linkedAt, expiresAt: l.expiresAt,
-      status: l.expiresAt <= ctx.now().toISOString() ? "expired" : l.email === ctx.emailOf(contactId) ? "active" : "address_changed",
+      status: l.expiresAt <= ctx.now().toISOString() ? "expired" : l.email === emailOf(contactId) ? "active" : "address_changed",
     };
   };
   const live = (contactId: string) => { const l = linkOf(contactId); return l?.status === "active" ? l : null; };
@@ -38,7 +39,7 @@ export function createDemoOrderReplies(ctx: OrderCtx) {
   const known = (contactId: string) => { if (!ctx.hasContact(contactId)) throw S.forbidden(); };
   const buyerOf = (contactId: string, orderNumber: string): BuyerLinkPreview => {
     known(contactId);
-    const email = ctx.emailOf(contactId);
+    const email = emailOf(contactId);
     if (!email) throw S.conflict("no_email");
     if (!faire()) throw S.conflict("store_not_connected");
     if (linkOf(contactId) && linkOf(contactId)!.status !== "expired") throw S.conflict("already_linked");
@@ -55,17 +56,17 @@ export function createDemoOrderReplies(ctx: OrderCtx) {
     api: {
       async getOrderRepliesOffer(contactId: string): Promise<C.OrderRepliesOffer> {
         await ctx.wait(); known(contactId);
-        return { offered: ctx.emailOf(contactId) !== null && asked(contactId).length > 0 };
+        return { offered: emailOf(contactId) !== null && asked(contactId).length > 0 };
       },
       draftOrderReply: (input: { contactId: string; orderNumber: string }, opts: WriteOptions): Promise<OrderReplyDraft> =>
         S.runMutation(ctx, "inbox.order-reply.draft", input, opts, C.draftOrderReplyRequestSchema, ({ contactId, orderNumber }) => {
           known(contactId);
-          const email = ctx.emailOf(contactId), stores = asked(contactId);
+          const email = emailOf(contactId), stores = asked(contactId);
           if (!email) throw S.conflict("no_email");
           if (stores.length === 0) throw S.conflict("store_not_connected");
           const store = stores.find((s) => orderNumber === (s.toolkit === C.FAIRE_TOOLKIT ? DEMO_FAIRE_ORDER : DEMO_ORDER));
           const reply = ctx.addDraft({
-            contactId, subject: "Your order", body: store
+            contactId, subject: "About your order", body: store
               ? `Hello,\n\nHere is what we have for your order ${orderNumber}, placed on December 14, 2026.\n\nShipment 1: On its way.`
               : NOT_MATCHED,
           });
@@ -95,15 +96,16 @@ export function createDemoOrderReplies(ctx: OrderCtx) {
           });
           return null;
         }).then(() => undefined),
-      endBuyerLink: (contactId: string, opts: WriteOptions): Promise<void> =>
-        ctx.idempotent("connection.buyer-link.end", { contactId }, opts, () => {
+      endBuyerLink: (contactId: string, linkId: string, opts: WriteOptions): Promise<void> =>
+        ctx.idempotent("connection.buyer-link.end", { contactId, linkId }, opts, () => {
           S.requireOwner(ctx.actor);
           const link = linkOf(contactId);
-          if (!link) throw S.notFound();
+          if (link?.id !== linkId) throw S.notFound();
           links.delete(contactId);
           for (const [replyId, d] of drafts) if (d.linkId === link.id) ctx.withdraw(replyId);
           return null;
         }).then(() => undefined),
+      moveBuyerAddress(contactId: string, email: string) { moved.set(contactId, email); },
       expireBuyerLink(contactId: string) { S.findOwned(links, contactId).expiresAt = ctx.now().toISOString(); },
     },
   };

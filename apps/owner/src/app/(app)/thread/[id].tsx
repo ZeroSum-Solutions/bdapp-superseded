@@ -1,5 +1,6 @@
 import { formatPhone, isApiError } from "@zs/client";
 import { MAX_REPLY_LENGTH, MAX_SUBJECT_LENGTH, type EmailEntry, type ReplyEntry, type ReplyStatus, type RequestEntry, type ThreadDetail } from "@zs/contracts";
+import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useLocalSearchParams } from "expo-router";
@@ -148,10 +149,10 @@ function Conversation({ thread: t, whole, zone }: { thread: ThreadDetail; whole:
 }
 
 export default function Thread() {
-  const { id } = useLocalSearchParams<{ id: string }>(), read = useThread(id), { zone } = useZone(), top = useHeaderHeight();
+  const { id } = useLocalSearchParams<{ id: string }>(), read = useThread(id), { zone } = useZone(), top = useHeaderHeight(), client = useQueryClient();
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={top}>
-      <Screen testID="thread" dock={false} refresh={() => read.refetch()}>
+      <Screen testID="thread" dock={false} refresh={() => Promise.all([read.refetch(), client.invalidateQueries({ queryKey: ["order-replies"] })])}>
         {read.isError ? <ErrorNote error={read.error} retry={isApiError(read.error, "not_found") ? undefined : () => void read.refetch()} /> : null}
         {read.data ? <Conversation key={id} {...read.data} zone={zone} /> : read.isError ? null : <Tray><Card><Loading label="Loading conversation" rows={4} /></Card></Tray>}
       </Screen>

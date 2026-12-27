@@ -12,7 +12,7 @@ import { useKeys, useOrderRepliesOffered } from "@/lib/queries";
 import { useCan } from "@/lib/session";
 
 export function OrderQuestion({ contactId }: { contactId: string }) {
-  const [api, { keys }, field] = [useApi(), useKeys(), useRef<HTMLInputElement>(null)];
+  const [api, { keys }, field, asking] = [useApi(), useKeys(), useRef<HTMLInputElement>(null), useRef(false)];
   const offered = useOrderRepliesOffered(contactId, useCan("inbox.drafts"));
   const [text, setText] = useState(""), [invalid, setInvalid] = useState(false);
   const look = useIntentMutation<string, OrderReplyDraft>({
@@ -20,20 +20,28 @@ export function OrderQuestion({ contactId }: { contactId: string }) {
     // A number that was typed while this one was looked up is the next question: it stays.
     onSuccess: (_r, asked) => setText((now) => readOrderNumber(now) === asked ? "" : now),
   });
-  // A refusal such as "no store is connected" also ends the offer. It stays on the screen, or the card would go without a word.
   if (!offered && look.isIdle) return null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (look.isPending) return;
+    if (asking.current) return;
     const orderNumber = readOrderNumber(text);
     if (orderNumber === null) { look.reset(); setInvalid(true); field.current?.focus(); return; }
-    look.mutate(orderNumber);
+    asking.current = true; // A second Enter comes before the next render.
+    look.mutate(orderNumber, { onSettled: () => { asking.current = false; } });
   };
   const outcome = look.isSuccess ? orderOutcome(look.variables, look.data.matched) : null;
+  const said = <>
+    {look.isError ? <ErrorNote error={look.error} /> : null}
+    {outcome ? <NoticeStrip tone={outcome.tone} role="status" testId="order-outcome">{outcome.message}</NoticeStrip> : null}
+  </>;
+  const title = <h2 id="order-question-title" className="text-lg leading-6 font-bold tracking-[-0.015em] text-fg">{ORDER_QUESTION.title}</h2>;
+  // The offer can end with the answer, as when the shop was disconnected. What was said stays, or the card would go without a word.
+  if (!offered && !look.isPending) return (
+    <section aria-labelledby="order-question-title" className="card space-y-3 p-4 lg:px-5" data-testid="order-question">{title}{said}</section>);
   return (
     <form aria-labelledby="order-question-title" className="card space-y-3 p-4 lg:px-5" onSubmit={submit} noValidate data-testid="order-question">
       <div>
-        <h2 id="order-question-title" className="text-body font-bold text-fg">{ORDER_QUESTION.title}</h2>
+        {title}
         <p id="order-number-help" className="mt-1 text-sm text-muted">{ORDER_QUESTION.help}</p>
       </div>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -46,8 +54,7 @@ export function OrderQuestion({ contactId }: { contactId: string }) {
         <ActionButton type="submit" variant="secondary" busy={look.isPending} label={ORDER_QUESTION.submit} busyLabel={ORDER_QUESTION.busy} />
       </div>
       {invalid ? <p id="order-number-error" role="alert" className="text-sm text-danger">{ORDER_QUESTION.missing}</p> : null}
-      {look.isError ? <ErrorNote error={look.error} /> : null}
-      {outcome ? <NoticeStrip tone={outcome.tone} role="status" testId="order-outcome">{outcome.message}</NoticeStrip> : null}
+      {said}
     </form>
   );
 }

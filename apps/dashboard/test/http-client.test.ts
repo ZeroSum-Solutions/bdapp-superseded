@@ -304,7 +304,7 @@ describe("http client: inbox (I-8), home (H-1), deal details (H-3), and reads pa
     expect(got.map((e) => [e.message, isReplyConflict(e)])).toEqual([
       ["This reply can go only to the address the order was placed from. The customer has a different address now."
         + " For a new reply, the order must be looked up again.", true],
-      ["No store is connected, so we cannot look up orders.", false],
+      ["No connected store can look up this customer's orders.", false],
       ["Your store needs to be connected again before we can look up orders.", false],
       ["Your store does not let us check who placed an order.", false]]);
   });
