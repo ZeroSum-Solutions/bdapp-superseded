@@ -171,14 +171,12 @@ it("asks for receipts also when the sends use up all the time", async () => {
   expect(await worker({ app: slow }).run()).toMatchObject({ sent: 1, delivered: 1 });
 });
 
-it("waits for a phone that the receipts hold for a moment, and does not leave its alert to the next run", async () => {
-  const { id } = await on(); await ask();
-  let sending: Promise<unknown> | undefined;
-  await env.database.db.tenant(env.a, async (tx) => {
-    await tx.query("UPDATE alert_devices SET receipt_due_at=receipt_due_at WHERE id=$1", [id]);
-    sending = run(); await new Promise((r) => { setTimeout(r, 300); });
-  });
-  expect(await sending).toMatchObject({ sent: 1, errors: 0 });
+it("sends to a phone and asks for its receipt in one run, however long each transaction holds the phone", async () => {
+  await on(); await ask(); await run(); env.clk.add(WAIT); await ask();
+  const { db } = env.database, slow = { ...db, tenant: (async (t, work, o) => db.tenant(t, async (tx) => {
+    const done = await work(tx); await new Promise((r) => { setTimeout(r, 100); }); return done;
+  }, o)) as typeof db.tenant };
+  expect(await worker({ db: slow }).run()).toMatchObject({ sent: 1, delivered: 1, errors: 0 });
 });
 
 it("lets workers at once ask for one receipt between them", async () => {
