@@ -1,4 +1,8 @@
-# BrainDead App (braindead-app) — rules for agents
+# BDAPP Superseded (bdapp-superseded) — rules for agents
+
+> **Superseded (2026-12-27).** This project is now called **BDAPP Superseded**. Switchyard replaces it, and
+> Switchyard is what "BrainDead" means from now on. Do not start new work here unless the owner names this
+> project. Formerly BrainDead App (`braindead-app`), and `zs-business` before that.
 
 Start here: `docs/vision.md` (the end goal: a whole company run from one phone, and the verdict on
 every product idea), then `docs/direction.md` (order of work, trust rules, stage gates), then the
@@ -51,7 +55,7 @@ Layout (pnpm workspaces are `packages/*` and `apps/*`):
   `main` under `push.default=upstream`.
 
 ## Work tracking (Plane, project ZSB)
-- Work for this repo is tracked in the Plane project "ZS Business" (key `ZSB`). Plans and
+- Work for this repo is tracked in the Plane project "BDAPP Superseded" (key `ZSB`, formerly "ZS Business"). Plans and
   research live there as work items and Pages; code lives here.
 - Put the work item key (`ZSB-<n>`) in the branch name or the PR title. When the PR merges into
   `main`, the `plane-link` workflow adds the PR to the work item and moves it to Done. It is best
