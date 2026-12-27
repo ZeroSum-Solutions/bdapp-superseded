@@ -205,6 +205,15 @@ describe("using a code (C-46)", () => {
     expect(older).not.toBe(newest);
     expect(await open()).toBe(other);
   });
+  it("lets only one of two codes from the same moment stand", async () => {
+    const { w, contactId } = await setUp();
+    await send(w, contactId); const first = mails.length; await send(w, contactId);
+    const open = async () => (await s(w).orderRepliesOffer({ contactId, include: "codes" }) as { codes?: { open: { codeId: string } | null } }).codes?.open?.codeId ?? null;
+    const ids = (await env.rows<{ id: string }>("SELECT id FROM order_codes WHERE tenant_id=$1 ORDER BY id", [w.tenantId])).map((r) => r.id);
+    expect(await open()).toBe(ids[1]);
+    for (const mail of [mails[first - 1], mails[first]]) await draft(w, contactId, ids[1]!, codeIn(mail)).catch(() => undefined);
+    expect(await open()).toBeNull();
+  });
   it("drafts the order for the address that the customer writes from, through to the send", async () => {
     const { w, connectionId, contactId } = await setUp(), { result: { codeId } } = await send(w, contactId), code = codeIn(mails[0]);
     const offer = async () => (await s(w).orderRepliesOffer({ contactId, include: "codes" })) as unknown;

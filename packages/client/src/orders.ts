@@ -19,11 +19,11 @@ export const orderOutcome = (orderNumber: string, matched: boolean) => matched
 
 /** The one-time code (C-46). None of these words may say whether there is such an order, or where a code went. */
 export const ORDER_CODE = {
-  offer: "Did they order with another email address? Email a one-time code to the address on the order. When they write it back here, you get the draft with the details.",
+  offer: "Did they order with another email address? Email a one-time code to the address on the order. When they write it back here, enter it to get the draft with the details.",
   send: "Email a code", sending: "Sending…", again: "Send a new code",
   label: (orderNumber: string) => `Code for order ${orderNumber}`,
   sent: (orderNumber: string) => `If order ${orderNumber} exists, a code is on its way to the email on it.`,
-  help: (until: string) => `The customer finds the 8 digits in the mailbox they ordered with and writes them back here. Only the newest code works, until ${until}.`,
+  help: (until: string) => `The customer finds the 8 digits in the mailbox they ordered with and writes them back here. Enter the newest code they got. It works once, until ${until}.`,
   missing: "Enter the 8 digits of the code.", submit: "Check code", busy: "Checking…",
   confirmed: (orderNumber: string) => `The code is right. The draft with the details of order ${orderNumber} is in the conversation.`,
 } as const;

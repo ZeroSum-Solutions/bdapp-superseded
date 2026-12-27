@@ -21,11 +21,17 @@ it("C-46: asks for a code with only the customer and the number, and gives one b
   const fetch = vi.fn<Fetch>(async () => new Response(JSON.stringify(answers.shift()), { status: 201 }));
   const api = createApi({ baseUrl: "https://api.test", fetch, session: { accessToken: async () => "token" } });
   const asked = { contactId: id, orderNumber: "1043" }, given = { ...asked, codeId: id, code: "48213906" };
-  await api.sendOrderCode(asked, { idempotencyKey: "k1" });
+  expect(await api.sendOrderCode(asked, { idempotencyKey: "k1" })).toEqual({ codeId: id });
   expect(fetch.mock.calls[0]![0]).toBe("https://api.test/v1/inbox/order-codes");
   expect(fetch.mock.calls[0]![1]).toMatchObject({ method: "POST", headers: { "Idempotency-Key": "k1" }, body: JSON.stringify(asked) });
   expect(await api.draftOrderReply(given, { idempotencyKey: "k2" })).toEqual({ matched: true });
   expect(fetch.mock.calls[1]![1]).toMatchObject({ headers: { "Idempotency-Key": "k2" }, body: JSON.stringify(given) });
+});
+
+it("C-46: an answer that does not name the code is not a code that was sent", async () => {
+  const id = "00000000-0000-4000-8000-000000000001", fetch = vi.fn<Fetch>(async () => new Response("{}", { status: 201 }));
+  const api = createApi({ baseUrl: "https://api.test", fetch, session: { accessToken: async () => "token" } });
+  await expect(api.sendOrderCode({ contactId: id, orderNumber: "1043" }, { idempotencyKey: "k1" })).rejects.toMatchObject({ kind: "invalid_response" });
 });
 
 it("C-45: asks whether an order can be answered, and sends the number with the key it was given", async () => {

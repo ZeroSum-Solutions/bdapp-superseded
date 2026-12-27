@@ -145,9 +145,11 @@ test("C-45: a long number fits, and when the offer ends only the last answer sta
   await number.press("Enter");
   await expect(card.getByTestId("order-outcome")).toContainText(long);
   await clean(page);
+  await number.focus();
   await page.evaluate((id) => window.__zsDemo!.expireBuyerLink(id), ID);
   await refetch(page);
   await expectGone(number);
+  await expect(card.getByRole("heading")).toBeFocused();
   await expect(card.getByTestId("order-outcome")).toContainText(long);
   await card.scrollIntoViewIfNeeded();
   await shot(page, "64-order-question-ended", info.project.name);
@@ -228,4 +230,93 @@ test("C-46: an open code waits for staff too, who cannot send one, and the daily
   await panel.scrollIntoViewIfNeeded();
   await shot(page, "70-order-code-staff", info.project.name);
   await clean(page);
+});
+
+test("C-46: what is said stays with the order that it is about", async ({ page }) => {
+  await thread(page);
+  await store(page, "etsy");
+  const card = page.getByTestId("order-question"), number = card.getByLabel("Order number"), panel = card.getByTestId("order-code");
+  const offer = card.getByTestId("order-code-offer"), said = card.getByTestId("order-outcome");
+  const ask = async (n: string) => { await number.fill(n); await number.press("Enter"); await expect(said.filter({ hasText: `could not match order ${n}` })).toBeVisible(); };
+  await ask("1043");
+  await clickBtn(offer, "Email a code");
+  await expect(panel.getByRole("status")).toContainText("If order 1043 exists");
+  // Another member asks for a code for another order: this one's confirmation does not take that number.
+  await page.evaluate(async ({ id }) => {
+    await (window.__zsDemo as unknown as ZsApi).sendOrderCode({ contactId: id, orderNumber: "7777" }, { idempotencyKey: crypto.randomUUID() });
+    await window.__zsQueryClient!.invalidateQueries();
+  }, { id: ID });
+  await expect(card.getByLabel("Code for order 7777")).toBeVisible();
+  await expectGone(panel.getByRole("status"));
+  await expect(said.filter({ hasText: "If order 1043 exists" })).toBeVisible();
+  // A refusal about a number that has no open code is not put under the digits of another.
+  await ask("8888");
+  await clickBtn(offer, "Email a code");
+  await expect(panel.getByRole("status")).toContainText("If order 8888 exists");
+  await ask("9999");
+  await clickBtn(offer, "Email a code");
+  await expectAlert(card, /No more codes can be sent/);
+  await expectGone(panel.getByRole("alert"));
+  await clean(page);
+});
+
+test("C-46: checking one order's code keeps the offer for another", async ({ page }) => {
+  await thread(page);
+  await store(page, "etsy");
+  const card = page.getByTestId("order-question"), number = card.getByLabel("Order number"), offer = card.getByTestId("order-code-offer");
+  await number.fill("1043");
+  await number.press("Enter");
+  await clickBtn(offer, "Email a code");
+  await expect(card.getByLabel("Code for order 1043")).toBeFocused();
+  await number.fill("9999");
+  await number.press("Enter");
+  await expect(card.getByTestId("order-outcome")).toContainText("could not match order 9999");
+  await expect(offer).toBeVisible();
+  await card.getByLabel("Code for order 1043").fill("48213906");
+  await clickBtn(card, "Check code");
+  await expect(card.getByTestId("order-outcome").filter({ hasText: "The code is right" })).toBeVisible();
+  await expect(offer).toBeVisible();
+});
+
+test("I-3: a read again that fails takes neither the conversation nor what was typed in it", async ({ page }) => {
+  await thread(page);
+  await store(page, "etsy");
+  const number = page.getByTestId("order-question").getByLabel("Order number"), article = page.getByRole("article", { name: NAME }), reply = article.locator("textarea");
+  await reply.fill("Half a reply");
+  await number.fill("77");
+  await page.evaluate(async () => { window.__zsDemo!.setOffline(true); await window.__zsQueryClient!.invalidateQueries(); });
+  await expect(article.getByRole("button", { name: "Try again" })).toBeVisible({ timeout: 15_000 });
+  await expect(reply).toHaveValue("Half a reply");
+  await reply.focus();
+  await page.evaluate(async () => { window.__zsDemo!.setOffline(false); await window.__zsQueryClient!.invalidateQueries(); });
+  await expectGone(article.getByRole("button", { name: "Try again" }));
+  await expect(reply).toBeFocused();
+  await expect(reply).toHaveValue("Half a reply");
+  await expect(number).toHaveValue("77");
+  await clean(page);
+});
+
+test("C-46: a new code is a new request, also after the answer about the last one was lost", async ({ page }) => {
+  await thread(page);
+  await store(page, "etsy");
+  const card = page.getByTestId("order-question"), number = card.getByLabel("Order number"), panel = card.getByTestId("order-code");
+  const code = card.getByLabel("Code for order 1043"), sends = async () => (await writes(page, "inbox.order-code.send")).map((w) => w.outcome);
+  await number.fill("1043");
+  await number.press("Enter");
+  await expect(card.getByTestId("order-code-offer")).toBeVisible();
+  await page.evaluate(() => window.__zsDemo!.loseNextResponse());
+  await clickBtn(card, "Email a code");
+  // The code is there, and trying again asks for that same one.
+  await expect(panel.getByRole("alert")).toBeVisible();
+  await page.evaluate(() => window.__zsDemo!.loseNextResponse());
+  await clickBtn(panel, "Send a new code");
+  await expect.poll(sends).toEqual(["applied", "replayed"]);
+  await expect(panel.getByRole("button", { name: "Send a new code" })).toBeEnabled();
+  await code.fill("00000000");
+  await clickBtn(panel, "Check code");
+  await expect(panel.getByRole("alert")).toContainText("That code did not work");
+  await clickBtn(panel, "Send a new code");
+  await expect(panel.getByRole("status")).toContainText("If order 1043 exists");
+  await expect(code).toHaveValue("");
+  expect(await sends()).toEqual(["applied", "replayed", "applied"]);
 });

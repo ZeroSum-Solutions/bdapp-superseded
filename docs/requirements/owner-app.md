@@ -1,6 +1,6 @@
 # Owner app: sign-in and the first screens on iOS and Android
 
-Status: contract, revision 5 (2026-12-27, ZSB-84). Revision 2 adds OA-11 and OA-12, revision 3 OA-13, revision 4 the companion on Home, revision 5 order questions in a conversation. Code follows this file; a change to a numbered rule needs a
+Status: contract, revision 6 (2026-12-27, ZSB-84). Revision 2 adds OA-11 and OA-12, revision 3 OA-13, revision 4 the companion on Home, revision 5 order questions in a conversation, revision 6 the one-time code in them. Code follows this file; a change to a numbered rule needs a
 new revision of this file first. ADR 0001 decides one Expo app for the owner; this file says how the
 first part of it works. The companion (ADR 0002) and store
 releases come in later revisions.
@@ -94,6 +94,7 @@ in the exact form of A-19, and each one once: after a sign-in it leads again onl
 3. `EXPO_PUBLIC_DASHBOARD_URL` and `EXPO_PUBLIC_API_URL` are set at build time. Both are public addresses.
 4. Alerts: apply the migration, deploy the workers with `APP_ALERTS=on`, then the API with `APP_ALERTS=on`, then ship the app. The store
    build needs its Apple push key and Google (FCM) key in the Expo project. `apps/api/README.md` ("Approval alerts") has the steps.
+5. Codes for orders: deploy the API before an app build that asks for them (`include=codes`). To go back, take the app build back first.
 
 ## Test map
 

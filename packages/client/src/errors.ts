@@ -77,7 +77,7 @@ const CONFLICT_MESSAGES: Record<string, string> = {
   store_not_connected: "No connected store can look up this customer's orders.",
   store_needs_reconnect: "Your store needs to be connected again before we can look up orders.",
   order_access_denied: "Your store does not let us check who placed an order.",
-  code_not_confirmed: "That code did not work. Check it with the customer, or send a new one.",
+  code_not_confirmed: "That code did not work. Check it with the customer. If it is right, an owner can send a new one.",
   too_many_codes: "No more codes can be sent for this today. Try again tomorrow.",
   order_not_found: "Your store has no order with that number. Check it, then try again.",
   already_linked: "This customer is already linked to a retailer. End that link first.",

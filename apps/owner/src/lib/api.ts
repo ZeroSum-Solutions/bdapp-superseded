@@ -36,7 +36,7 @@ export interface OwnerApi {
   orderRepliesOffer(contactId: string, o?: Read): Promise<C.OrderRepliesOffer>;
   draftOrderReply(question: { contactId: string; orderNumber: string; codeId?: string; code?: string }, o: Write): Promise<{ matched: boolean }>;
   /** C-46: the same answer whether or not there is such an order. */
-  sendOrderCode(question: { contactId: string; orderNumber: string }, o: Write): Promise<void>;
+  sendOrderCode(question: { contactId: string; orderNumber: string }, o: Write): Promise<{ codeId: string }>;
   alerts(o?: Read): Promise<C.AppAlertStatus>;
   addAlertDevice(token: string, o: Write): Promise<C.AlertDevice>;
   removeAlertDevice(id: string, o: Write): Promise<void>;
@@ -111,7 +111,10 @@ export function createApi({ baseUrl, fetch, session }: { baseUrl: string; fetch:
     approveReply: (id, destination, o) => act(`/v1/inbox/replies/${enc(id)}/approve`, { destination }, o),
     discardReply: (id, o) => act(`/v1/inbox/replies/${enc(id)}/discard`, {}, o),
     orderRepliesOffer: (contactId, o) => get(`/v1/inbox/order-replies?contactId=${enc(contactId)}&include=codes`, C.orderRepliesOfferSchema, o),
-    sendOrderCode: (question, o) => act("/v1/inbox/order-codes", question, o),
+    sendOrderCode: async (question, { idempotencyKey }) => {
+      const { codeId } = readKnown(C.sendOrderCodeOutputSchema, await call("POST", "/v1/inbox/order-codes", { body: question, key: idempotencyKey })).data.result;
+      return { codeId };
+    },
     draftOrderReply: async (question, { idempotencyKey }) => {
       const { matched } = readKnown(C.draftOrderReplyOutputSchema, await call("POST", "/v1/inbox/order-replies", { body: question, key: idempotencyKey })).data.result;
       return { matched };

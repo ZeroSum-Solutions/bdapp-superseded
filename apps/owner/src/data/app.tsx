@@ -244,16 +244,19 @@ export function useOrderRepliesOffer(contactId: string): OrderRepliesOffer | nul
   const read = useQuery({ queryKey: ["order-replies", contactId], queryFn: ({ signal }) => api.orderRepliesOffer(contactId, { signal }) });
   return read.isSuccess && read.data.offered ? read.data : null;
 }
-export interface OrderAsk { composition: string; contactId: string; orderNumber: string }
-export interface CodeCheck extends OrderAsk { codeId: string; code: string }
+interface OrderStep { contactId: string; orderNumber: string }
+export interface OrderAsk extends OrderStep { composition: string }
+/** `replaces` makes a new code a new request, also when the answer about the one it replaces was lost. */
+export interface CodeAsk extends OrderStep { replaces: string }
+export interface CodeCheck extends OrderStep { codeId: string; code: string }
 /** One request about an order. Its key outlives the screen, so a retry after a lost answer is still the same request. */
-function useOrderStep<A extends OrderAsk, R>(kind: string, run: (api: OwnerApi, ask: Omit<A, "composition">, o: { idempotencyKey: string }) => Promise<R>) {
+function useOrderStep<A extends OrderStep, R>(kind: string, run: (api: OwnerApi, ask: A, o: { idempotencyKey: string }) => Promise<R>) {
   const { api, intents } = useApp(), client = useQueryClient();
   return useMutation({
     mutationFn: async (ask: A) => {
-      const intent = { kind, ...ask }, { composition: _, ...question } = ask;
+      const intent = { kind, ...ask };
       try {
-        const answer = await run(api, question, { idempotencyKey: intents.keyFor(intent) });
+        const answer = await run(api, ask, { idempotencyKey: intents.keyFor(intent) });
         intents.settle(intent);
         return answer;
       } catch (error) { intents.settle(intent, error); throw error; }
@@ -261,7 +264,7 @@ function useOrderStep<A extends OrderAsk, R>(kind: string, run: (api: OwnerApi, 
     onSettled: () => client.invalidateQueries(),
   });
 }
-export const useOrderQuestion = () => useOrderStep<OrderAsk, { matched: boolean }>("order", (api, ask, o) => api.draftOrderReply(ask, o));
-export const useOrderCodeSend = () => useOrderStep<OrderAsk, void>("order-code", (api, ask, o) => api.sendOrderCode(ask, o));
+export const useOrderQuestion = () => useOrderStep<OrderAsk, { matched: boolean }>("order", (api, { composition: _, ...ask }, o) => api.draftOrderReply(ask, o));
+export const useOrderCodeSend = () => useOrderStep<CodeAsk, { codeId: string }>("order-code", (api, { replaces: _, ...ask }, o) => api.sendOrderCode(ask, o));
 export const useOrderCodeCheck = () => useOrderStep<CodeCheck, { matched: boolean }>("order-code-check", (api, ask, o) => api.draftOrderReply(ask, o));
 export const usePages = <T,>(pages: Paged<T>[] | undefined) => useMemo(() => pages?.flatMap((p) => p.items) ?? [], [pages]);

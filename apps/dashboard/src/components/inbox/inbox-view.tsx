@@ -422,17 +422,15 @@ function Composer({ thread }: { thread: ThreadDetail }) {
 
 function ThreadPane({ id }: { id: string }) {
   const [thread, zone, heading] = [useThread(id), useDisplayZone(), useRef<HTMLHeadingElement>(null)];
-  const loaded = thread.isSuccess;
+  const loaded = thread.data !== undefined, gone = isApiError(thread.error, "not_found");
   useEffect(() => { if (loaded) heading.current?.focus(); }, [id, loaded]);
   if (thread.isPending) {
     return <div className="tray"><div className="card p-4"><LoadingRows rows={4} label="Loading conversation" /></div></div>;
   }
-  if (thread.isError) {
-    return (
-      <div className="tray">
-        <ErrorNote error={thread.error} retry={isApiError(thread.error, "not_found") ? undefined : () => thread.refetch()} />
-      </div>
-    );
+  const failed = thread.isError ? <ErrorNote error={thread.error} retry={gone ? undefined : () => thread.refetch()} /> : null;
+  // A read again that failed takes nothing away: the thread stays, with what was typed in it.
+  if (!thread.data || gone) {
+    return <div className="tray">{failed}</div>;
   }
   const d = thread.data;
   const rejected = d.entries.find((e): e is RequestEntry => e.type === "request")?.status === "rejected";
@@ -455,6 +453,7 @@ function ThreadPane({ id }: { id: string }) {
         </div>
         {d.contactId ? <Link href={`/customers/${d.contactId}`} className={`-my-1 text-sm ${LINK_CLS}`}>Customer record</Link> : null}
       </header>
+      {failed}
       <section aria-label="Conversation" className="card p-4 lg:p-5"><ThreadEntries thread={d} zone={zone} /></section>
       {d.kind === "customer" && d.contactId ? <OrderQuestion key={`order-${d.id}`} contactId={d.contactId} /> : null}
       {d.kind === "customer" ? <Composer key={d.id} thread={d} />

@@ -63,10 +63,10 @@ export function createDemoOrderReplies(ctx: OrderCtx) {
     api: {
       async getOrderRepliesOffer(contactId: string): Promise<C.OrderRepliesOffer> {
         await ctx.wait(); known(contactId);
-        const open = openCode(contactId);
+        const open = openCode(contactId), offered = emailOf(contactId) !== null && asked(contactId).length > 0;
         return {
-          offered: emailOf(contactId) !== null && asked(contactId).length > 0,
-          ...(canCode() ? { codes: { open: open && { codeId: open.id, orderNumber: open.orderNumber, expiresAt: open.expiresAt } } } : {}),
+          offered,
+          ...(offered && canCode() ? { codes: { open: open && { codeId: open.id, orderNumber: open.orderNumber, expiresAt: open.expiresAt } } } : {}),
         };
       },
       draftOrderReply: (input: { contactId: string; orderNumber: string; codeId?: string; code?: string }, opts: WriteOptions): Promise<OrderReplyDraft> =>
