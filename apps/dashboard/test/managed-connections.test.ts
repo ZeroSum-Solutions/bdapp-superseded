@@ -6,7 +6,7 @@ import { ApiError } from "../src/lib/api/errors";
 import {
   CANCELLED_MESSAGE, CONFIRM_EXPIRED_MESSAGE, CONNECTED_MESSAGE, DISCONNECT_AGENTS, DISCONNECT_WHAT,
   DisconnectPendingError, GRANT_CHANGED_MESSAGE, RETURN_REASONS, REVOKE_FAILED_MESSAGE, SHOP_DOMAIN_HELP,
-  STATUS_POLL_MS, STATUS_POLLS, cancelNotice, confirmErrorNotice, connectErrorMessage, currentConnections,
+  STATUS_POLL_MS, STATUS_POLLS, cancelNotice, confirmErrorNotice, connectedElsewhere, connectErrorMessage, currentConnections,
   disconnectForNativeInstall, forgetPending, needsReauthorize, parseShopDomain, pendingRemembered,
   pollConnectStatus, reauthorizeMessage, reconnectPath, ReconnectStartError, reconnectStartNotice, reconnectStore, rememberPending, returnNotice, waitUntilDisconnected,
 } from "../src/lib/managed-connections";
@@ -146,5 +146,17 @@ describe("managed connections", () => { it.each([ [DOM, DOM], [`  Halden-Rowe.My
       listManagedConnections: async () => [conn("disconnecting")], };
     await expect(disconnectForNativeInstall(never, { id: conn("active").id }, "key", { ...instant, polls: 2, delayMs: 0 }))
       .rejects.toBeInstanceOf(DisconnectPendingError);
+  });
+});
+
+describe("two tabs that connect at once", () => {
+  it("says a service is connected only while the list has it", () => {
+    const shop = conn("active"), shippo = conn("active", { toolkit: "shippo" });
+    expect(connectedElsewhere("etsy", [shippo])).toBe(true);
+    expect(connectedElsewhere("etsy", [conn("disconnected", { toolkit: "etsy" })])).toBe(true);
+    expect(connectedElsewhere("shippo", [shippo])).toBe(false);
+    expect(connectedElsewhere("shopify", [shop])).toBe(false);
+    // Unknown service or unread list: nothing contradicts the answer.
+    expect([connectedElsewhere(null, [shippo]), connectedElsewhere("etsy", undefined)]).toEqual([false, false]);
   });
 });

@@ -176,6 +176,8 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
       if (a.status === "confirmed") return refused("conflict");
       if (a.expires_at.getTime() <= nowMs()) return refused("expired");
       if (input.oauth && sha(input.oauth.state) !== a.state_hash) return refused("attempt_changed");
+      // C-36: the owner's refusal stands, also when an earlier answer already brought a token. The attempt is ended with it.
+      if (input.oauth?.code === null) return refused("not_connected");
       if (a.status === "verified" || a.access_sealed !== null) return a;
       if (a.claimed_until && a.claimed_until.getTime() > nowMs()) return refused("rate_limited");
       // C-36: a code is presented once, so an attempt that already sent one and kept no token is over.

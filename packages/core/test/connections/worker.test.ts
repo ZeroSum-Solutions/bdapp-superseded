@@ -398,6 +398,13 @@ describe("run (C-6, C-8, C-10, C-12, A-5, B-2, B-3, B-9)", () => {
 });
 
 describe("disconnect (C-12, C-13, C-17, A-2, B-1, B-5)", () => {
+  it("does not call an uninstall failed when our own time ran out", async () => {
+    const x = await live(a, "disconnecting");
+    fake.override(PROXY_RE, { hang: true, times: 1 });
+    await custom({ timeoutMs: 60_000, passMs: 300 }).pass();
+    expect([proxyN(), await conn(x.id), fake.accounts.get(x.accountId)!.deleted]).toMatchObject([1, { revoke_outcome: null }, false]);
+    expect([await disc(x.id), (await conn(x.id)).revoke_outcome]).toEqual([{ outcome: "disconnected" }, "revoked"]);
+  });
   it("uninstalls via fixed proxy in order, skips when shared, handles bad answers/404/429/B-1/A-2/leases/pool-of-1", async () => {
     const { id, accountId } = await live(a, "disconnecting");
     expect([await disc(id), fake.callsTo(PROXY_RE)[0]!.body,

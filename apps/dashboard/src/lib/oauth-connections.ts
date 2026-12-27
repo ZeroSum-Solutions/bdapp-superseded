@@ -37,7 +37,7 @@ export function returnWords(toolkit: OauthToolkit | null) {
     : "Connected. Agents with a connections token can now read it.";
   const unknown = `${Name} could not be connected. Try again from this page.`;
   return {
-    connected, reasons, unknown,
+    toolkit, connected, reasons, unknown,
     waiting: `Waiting for ${name} to finish connecting.`,
     timeout: `${Name} has not finished yet. Check again in a moment.`,
     staffError: `${Name} was not connected. Ask an owner to connect it.`,

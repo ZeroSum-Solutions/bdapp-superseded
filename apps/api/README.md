@@ -755,7 +755,7 @@ deploy the workers, the API and the dashboard; then set a provider's keys on the
 | Variable | Meaning |
 |---|---|
 | `CONNECTIONS_TOKEN_KEY`, `CONNECTIONS_TOKEN_KEY_ID` | 32 random bytes in base64, and its short id (1 to 32 letters, digits, `-`, `_`). Seals the stored tokens. |
-| `CONNECTIONS_TOKEN_KEY_PREVIOUS`, `CONNECTIONS_TOKEN_KEY_PREVIOUS_ID` | Optional pair, during a rotation: opens rows sealed with the old key. Keep it for at least 25 hours and until no `connection_credentials` row uses it. |
+| `CONNECTIONS_TOKEN_KEY_PREVIOUS`, `CONNECTIONS_TOKEN_KEY_PREVIOUS_ID` | Optional pair, during a rotation: opens rows sealed with the old key. Keep it for at least 25 hours and until no `connection_credentials` or `connection_oauth_attempts` row uses it. |
 | `ETSY_CLIENT_ID`, `ETSY_CLIENT_SECRET` | The Etsy app's keystring and shared secret. |
 | `KLAVIYO_CLIENT_ID`, `KLAVIYO_CLIENT_SECRET` | The Klaviyo OAuth app. |
 | `SHIPPO_CLIENT_ID`, `SHIPPO_CLIENT_SECRET` | The Shippo partner app. Shippo's partner team registers the redirect address. |

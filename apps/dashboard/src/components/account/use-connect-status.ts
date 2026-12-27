@@ -3,12 +3,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useApi } from "@/lib/api/react";
+import type { ManagedConnection } from "@/lib/api";
 import type { ReturnNotice } from "@/lib/calendar-sync";
-import { pollConnectStatus } from "@/lib/managed-connections";
+import { connectedElsewhere, pollConnectStatus } from "@/lib/managed-connections";
 import { useKeys } from "@/lib/queries";
 import { invalidateAll } from "./shared";
 
-export interface ConnectStatusWords { timeout: string; notice: (outcome: string | null, reason: string | null) => ReturnNotice | null }
+export interface ConnectStatusWords { toolkit: string | null; timeout: string; notice: (outcome: string | null, reason: string | null) => ReturnNotice | null }
 
 /** Polls connect status once per `active` edge; reads deps from a ref so rerenders never restart the loop. */
 export function useConnectStatus(active: boolean, words: ConnectStatusWords, onSettled: (n: ReturnNotice | null) => void) {
@@ -25,7 +26,9 @@ export function useConnectStatus(active: boolean, words: ConnectStatusWords, onS
         if (res === "stopped") return;
         if (res === "timeout") { settle({ tone: "info", message: latest.current.words.timeout }); return; }
         await invalidateAll(latest.current.qc, [latest.current.keys.managedPending, latest.current.keys.managedConnections]);
-        settle(latest.current.words.notice(res.connection, res.reason ?? null));
+        const { qc: cache, keys: k, words: w } = latest.current;
+        const other = res.connection === "connected" && connectedElsewhere(w.toolkit, cache.getQueryData<ManagedConnection[]>(k.managedConnections));
+        settle(other ? w.notice("error", "attempt_changed") : w.notice(res.connection, res.reason ?? null));
       } catch { settle(latest.current.words.notice("error", "unavailable")); }
     })();
     return () => { stopped = true; };

@@ -24,7 +24,7 @@ import { ShopifyCard } from "./shopify-card";
 import { useConnectStatus, type ConnectStatusWords } from "./use-connect-status";
 
 const OFFERED = ["google_calendar", "shopify"] as const;
-const SHOPIFY_WORDS: ConnectStatusWords = { timeout: PENDING_TIMEOUT_MESSAGE, notice: shopifyReturnNotice };
+const SHOPIFY_WORDS: ConnectStatusWords = { toolkit: "shopify", timeout: PENDING_TIMEOUT_MESSAGE, notice: shopifyReturnNotice };
 const oauthOrNull = (toolkit: string | null) => (toolkit !== null && isOauthToolkit(toolkit) ? toolkit : null);
 const wordsFor = (toolkit: string | null): ConnectStatusWords =>
   toolkit === "shopify" ? SHOPIFY_WORDS : returnWords(oauthOrNull(toolkit));

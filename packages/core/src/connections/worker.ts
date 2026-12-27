@@ -227,6 +227,8 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
           }
         } catch (e) {
           if (!(e instanceof ComposioError) || e.kind === "rate_limited") throw e;
+          // Our own time ran out: that says nothing about the uninstall, so a later pass asks again before it deletes.
+          if (signal?.aborted) return { outcome: "failed", rateLimited: false };
           revoke = e.kind === "not_found" ? "revoked" : "failed";
         }
         await recordRevoke(revoke);
@@ -549,12 +551,13 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
   }
 
   /** C-8: auth_error outranks provider_status; disconnecting/disconnected rows never move.
-   *  With a generation, the token row is locked first, so a renewal in flight lands before the check, not after it. */
+   *  With a generation, nothing moves while a renewal holds the tokens or once they were replaced: the next refusal decides. */
   async function markReauthorize(tenantId: string, id: string, reason: "provider_status" | "auth_error", generation: string | null = null): Promise<boolean> {
     const moved = await service(async (tx) => {
       if (generation !== null && (await tx.query(
-        "SELECT 1 FROM connection_credentials WHERE tenant_id=$1 AND connection_id=$2 AND generation=$3::bigint FOR UPDATE",
-        [tenantId, id, generation])).rowCount !== 1) return false;
+        "SELECT 1 FROM connection_credentials WHERE tenant_id=$1 AND connection_id=$2 AND generation=$3::bigint"
+        + " AND (held_until IS NULL OR held_until <= $4) FOR UPDATE",
+        [tenantId, id, generation, now()])).rowCount !== 1) return false;
       return (await tx.query(
       `UPDATE connections SET status='reauthorize', reauthorize_reason=$3::connection_reauthorize_reason,
          last_checked_at=$4, updated_at=$4,
@@ -712,7 +715,7 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
     // C-9: each tier leaves time for the next, so a slow Composio cannot keep the oauth tier waiting for ever.
     const until = (share: number) => started + config.passMs * (deps.oauth ? share : 1), started = nowMs();
     const ctx: PassContext = { deadline: until(0.6), calls: 0, maxCalls: config.passMaxCalls };
-    const signal = withDeadline(callerSignal, config.passMs), early = withDeadline(callerSignal, config.passMs * (deps.oauth ? 0.7 : 1));
+    const signal = withDeadline(callerSignal, config.passMs), early = withDeadline(callerSignal, Math.floor(config.passMs * (deps.oauth ? 0.7 : 1)));
     const result = { disconnected: 0, swept: 0, checked: 0 };
     let stopped: ConnectionsPassResult["stopped"] = null;
     try {

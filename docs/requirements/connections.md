@@ -1375,7 +1375,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   - Sealing is C-22's (AES-256-GCM, a key ID, a previous key for rotation). The sealed text is bound to the tenant,
     the connection and the column, so it opens nowhere else.
   - After a key change the pass seals the stored tokens again with the current key, up to 100 rows a pass. Waiting attempts are not
-    sealed again. Keep the previous key set for at least 25 hours (an attempt's life and the 24 hours of C-39) and until no credential row is left on it. Tokens that no configured key opens leave the connection `active` and
+    sealed again. Keep the previous key set for at least 25 hours (an attempt's life and the 24 hours of C-39) and until no credential row and no attempt that still has tokens is left on it. Tokens that no configured key opens leave the connection `active` and
     its reads answer `provider_unavailable`: the owner cannot fix that by connecting again.
   - Confirming inserts the connection as the runtime role. A trigger owned by the dispatcher role
     requires the matching verified attempt, moves the sealed tokens into `connection_credentials`,

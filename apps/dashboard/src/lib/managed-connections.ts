@@ -165,6 +165,10 @@ const hasNewer = (items: readonly ManagedConnection[], item: ManagedConnection) 
 });
 export const currentConnections = (items: readonly ManagedConnection[]) =>
   items.filter((item) => item.status !== "disconnected" || (item.revokeFailed && !hasNewer(items, item)));
+/** The poll answers for this browser's newest connect, which another tab may have started: "connected" is said for a
+ *  service only while the list has it. A list that could not be read, or an unknown service, proves nothing against it. */
+export const connectedElsewhere = (toolkit: string | null, items: readonly ManagedConnection[] | undefined) =>
+  toolkit !== null && items !== undefined && !currentConnections(items).some((c) => c.toolkit === toolkit && (c.status === "active" || c.status === "reauthorize"));
 export const needsReauthorize = (items: readonly ManagedConnection[] | undefined) =>
   items?.some((item) => item.status === "reauthorize") ?? false;
 /** Home's line: Shopify keeps its own words; any other provider is named. */

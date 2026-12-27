@@ -29,12 +29,12 @@ interface Who { tenantId: string; owner: { userId: string; memberId: string } }
 let beforeService: (() => Promise<void>) | null = null;
 let a: Who & { staff: { userId: string; memberId: string } }, b: Who;
 
-const build = (o: { clients?: Partial<Record<OauthToolkit, OauthClient>>; keys?: ReturnType<typeof parseSealKeys> | null } = {}) => {
+const build = (o: { clients?: Partial<Record<OauthToolkit, OauthClient>>; keys?: ReturnType<typeof parseSealKeys> | null; pass?: { passMs: number } } = {}) => {
   const oauth = createOauthWorker({
     service: async (work) => { await beforeService?.(); return asService(db.servicePool, work); }, newId: randomUUID, clock, sleep: () => new Promise((done) => { setTimeout(done, 20); }), fetch: fake.fetch, report: (e) => reports.push(e),
     config: { clients: o.clients ?? OAUTH_CLIENTS, sealKeys: o.keys === undefined ? parseSealKeys({ current: K1, currentId: "k1" }) : o.keys, callbackUrl: CALLBACK_URL },
   });
-  return makeWorker(db, composio, clock, {}, reports, NATIVE_TIER_STUB, oauth);
+  return makeWorker(db, composio, clock, o.pass ?? {}, reports, NATIVE_TIER_STUB, oauth);
 };
 const use = (w: ReturnType<typeof makeWorker>, offered: readonly OauthToolkit[] = OAUTH_TOOLKITS) => {
   worker = w;
@@ -167,6 +167,18 @@ describe("connect (C-35..C-38)", () => {
     expect(await back(s.attempt, s)).toMatchObject({ kind: "pending" });
     await settle(s);
     expect(fake.count("exchange")).toBe(1);
+  });
+
+  it("lets the owner's refusal stand after a token arrived", async () => {
+    for (const failed of [true, false]) {
+      const s = await begin("etsy");
+      if (failed) fake.override({ step: "read", status: 503 });
+      expect((await back(s.attempt, s)).kind).toBe(failed ? "pending" : "confirm");
+      const reads = fake.count("read");
+      expect(await back(s.attempt, { error: "access_denied", state: s.state })).toMatchObject({ kind: "error", reason: "not_connected" });
+      expect(fake.count("read")).toBe(reads);
+      expect(await q("SELECT 1 FROM connections WHERE id=$1", [s.claims.connectionId])).toEqual([]);
+    }
   });
 
   it("ends the access when there is no account to name", async () => {
@@ -387,6 +399,19 @@ describe("refresh (C-39)", () => {
     expect((await orders(id)).outcome).toBe("ok");
   });
 
+  it("does not ask for a reconnect while another call is renewing the tokens", async () => {
+    const { connection: { id } } = await connect("faire");
+    fake.override({ step: "read", status: 401 });
+    fake.gate = async (step) => {
+      if (step === "read") await q("UPDATE connection_credentials SET held_until=$2 WHERE connection_id=$1", [id, new Date(clock.ms + MIN)]);
+    };
+    expect(await run(id, "faire_list_orders")).toMatchObject(ec("provider_unavailable"));
+    expect((await conn(id)).status).toBe("active");
+    fake.gate = null; clock.ms += 2 * MIN;
+    fake.override({ step: "read", status: 401 });
+    expect(await run(id, "faire_list_orders")).toMatchObject(ec("connection_needs_reconnect"));
+  });
+
   it("keeps using a token that still works when a refresh fails for a passing reason", async () => {
     const { connection: { id } } = await connect("etsy");
     clock.ms += 56 * MIN;
@@ -523,6 +548,11 @@ describe("disconnect and the pass (C-9, C-39)", () => {
     clock.ms += DAY;
     await worker.pass();
     expect(await attemptRow(s.claims.attemptId)).toMatchObject({ status: "swept", access_sealed: null, revoke_outcome: "failed" });
+  });
+
+  it("takes any whole number of milliseconds for a pass", async () => {
+    use(build({ pass: { passMs: 20_001 } }));
+    expect(await worker.pass()).toMatchObject({ stopped: null });
   });
 
   it("counts what a pass finished before its time ran out", async () => {
