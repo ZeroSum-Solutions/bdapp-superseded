@@ -7,7 +7,9 @@ import { AppState } from "react-native";
 import { API_URL } from "../config";
 import { createApi, type OwnerApi, type Paged, type WaitingApproval } from "../lib/api";
 import { createDesk, type Desk } from "../lib/desk";
+import type { Arrival } from "../lib/alerts";
 import { useToast } from "../ui/toast";
+import { alerts, taps } from "./alerts";
 import { session } from "./session";
 
 interface App { api: OwnerApi; desk: Desk; intents: IntentKeys }
@@ -34,6 +36,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           ...data, pages: data.pages.map((p) => ({ ...p, items: p.items.filter((w) => w.approval.id !== done.id) })),
         });
         toast(doneMessage(done, decision));
+        // It no longer waits because of this very decision, which the owner just made: nothing to explain.
+        const arrival = taps.state();
+        if (arrival?.approvalId === done.id) taps.clear(arrival);
       },
       // The action can be of any type, so nothing read before it is trusted after it.
       onSettled: () => void client.invalidateQueries(),
@@ -93,6 +98,36 @@ export function useApprovals() {
 export function useApprovalCount() {
   const { api } = useApp();
   return useQuery({ queryKey: ["approvalCount"], queryFn: ({ signal }) => api.approvalCount({ signal }), refetchInterval: 60_000 }).data ?? 0;
+}
+export const useArrival = () => useSyncExternalStore(taps.subscribe, taps.state);
+/** The approval that a tapped alert named. It may be older than what the list has loaded, or decided by now. */
+export function useArrived(arrival: Arrival | null) {
+  const { api } = useApp(), id = arrival?.approvalId ?? null;
+  return useQuery({ queryKey: ["approval", id], queryFn: ({ signal }) => api.approval(id!, { signal }), enabled: id !== null });
+}
+/** Shown to a member who approves, when the server sends alerts to the app; and to anybody on a phone that still takes somebody else's. */
+export function useAlerts() {
+  const { api } = useApp(), me = useMe(), can = useCan("approve");
+  const read = useQuery({
+    queryKey: ["alerts", can], enabled: me.data !== undefined, refetchOnWindowFocus: "always",
+    queryFn: async ({ signal }) => alerts.here(can ? await api.alerts({ signal }) : null),
+  });
+  return read.data && (read.data.offered || read.data.state === "other") ? read.data : null;
+}
+export function useAlertSwitch() {
+  const { api } = useApp(), client = useQueryClient();
+  return useMutation({
+    networkMode: "always", mutationFn: async (on: boolean) => on ? alerts.turnOn(api) : alerts.turnOff(api),
+    onSettled: () => client.invalidateQueries({ queryKey: ["alerts"] }),
+  });
+}
+/** A-21: the phone's row goes first, while the session can still remove it. */
+export function useSignOut() {
+  const { api } = useApp(), client = useQueryClient();
+  return async () => {
+    await alerts.turnOff(api);
+    try { await session.signOut(); } catch (error) { void client.invalidateQueries({ queryKey: ["alerts"] }); throw error; }
+  };
 }
 export function useDesk() { const { desk } = useApp(); return useSyncExternalStore(desk.subscribe, desk.state); }
 export function useThreads() {

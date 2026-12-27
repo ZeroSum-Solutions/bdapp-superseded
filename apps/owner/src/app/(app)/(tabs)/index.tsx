@@ -5,9 +5,9 @@ import { ArrowRightIcon, ArrowSquareOutIcon } from "phosphor-react-native";
 import { Fragment } from "react";
 import { Linking, Pressable, View } from "react-native";
 import { DASHBOARD_URL } from "../../../config";
-import { useBriefing, useCan, useMe, useNow, useResults, useZone } from "../../../data/app";
+import { useAlerts, useBriefing, useCan, useMe, useNow, useResults, useZone } from "../../../data/app";
 import { useSession } from "../../../data/session";
-import { Card, Divider, ErrorNote, Loading, Notice, Screen, Title, Tray, Txt, useTheme, when } from "../../../ui/kit";
+import { Btn, Card, Divider, ErrorNote, Loading, Notice, Screen, Title, Tray, Txt, useTheme, when } from "../../../ui/kit";
 import { Results } from "../../../ui/results";
 import { SPACE, TOUCH } from "../../../ui/theme";
 
@@ -27,7 +27,7 @@ function Line({ text, target }: { text: string; target: BriefingTarget }) {
 export default function Home() {
   const me = useMe(), { zone } = useZone(), now = useNow(), briefing = useBriefing(), { data } = briefing;
   const seesResults = useCan("reports"), results = useResults(seesResults);
-  const { unsaved } = useSession();
+  const { unsaved } = useSession(), alerts = useAlerts(), silent = alerts?.offered && alerts.state !== "on";
   const hour = Math.floor(zonedParts(now, zone).minute / 60);
   return (
     <Screen testID="home" refresh={() => Promise.all([briefing.refetch(), me.refetch(), ...(seesResults ? [results.refetch()] : [])])}>
@@ -45,6 +45,12 @@ export default function Home() {
           ) : briefing.isError ? null : <Loading label="Loading your briefing" />}
         </Card>
       </Tray>
+      {silent ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: SPACE[3] }}>
+          <Txt tone="muted">{alerts.state === "other" ? "Alerts are off for you on this phone." : "Alerts are off on this phone."}</Txt>
+          <Btn variant="ghost" label={alerts.state === "blocked" ? "See why" : "Turn on alerts"} onPress={() => router.navigate("/account")} style={{ paddingHorizontal: 0 }} />
+        </View>
+      ) : null}
       {seesResults ? <Results read={results} /> : null}
     </Screen>
   );
