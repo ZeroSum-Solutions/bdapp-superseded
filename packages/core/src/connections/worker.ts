@@ -307,7 +307,7 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
   }
 
   async function complete(
-    input: { tenantId: string; attemptId: string; sessionUri: string | null; oauth?: { code: string; state: string } | undefined },
+    input: { tenantId: string; attemptId: string; sessionUri: string | null; oauth?: { code: string | null; state: string } | undefined },
     signal?: AbortSignal,
   ): Promise<ConnectorCompleteResponse> {
     if (deps.oauth && await deps.oauth.hasAttempt(input.tenantId, input.attemptId)) {
@@ -501,7 +501,9 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
       if (ans.kind === "refused") {
         // Tokens renewed since are not the ones that were refused: the owner has nothing to do.
         const stands = await markReauthorize(row.tenant_id, row.id, "auth_error", ans.generation);
-        return fail(stands || (await loadConnection(row.tenant_id, row.id))?.status !== "active" ? "connection_needs_reconnect" : "provider_unavailable");
+        const status = (await loadConnection(row.tenant_id, row.id))?.status;
+        if (status !== "active" && status !== "reauthorize") return fail("not_found"); // disconnected meanwhile
+        return fail(stands || status !== "active" ? "connection_needs_reconnect" : "provider_unavailable");
       }
       if (ans.code === "provider_permission_denied") {
         await updConn(row.tenant_id, row.id, "last_error_code='provider_permission_denied', updated_at=$3", [now()], " AND status='active'");

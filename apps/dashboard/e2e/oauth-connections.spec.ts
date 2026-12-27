@@ -40,3 +40,22 @@ test("cancels a waiting Shippo account and says what is left to do there", async
   await expect(page.getByTestId("etsy-return")).toHaveCount(0);
   await expect(card.getByTestId("shippo-connect")).toBeVisible();
 });
+
+test("says on the card when a reconnect ended the old link but could not start the new one", async ({ page }) => {
+  await page.goto("/account/connections");
+  const card = page.getByTestId("etsy-card");
+  await card.getByTestId("etsy-connect").click();
+  await card.getByRole("button", { name: "Connect shop" }).click();
+  await expect(card.getByTestId("etsy-status")).toHaveText("Connected");
+  const id = (await card.getByTestId("etsy-row").getAttribute("aria-labelledby"))!.slice("etsy-".length, -"-name".length);
+  await page.evaluate(async (connectionId) => {
+    window.__zsDemo!.loseManagedConnectionAccess(connectionId);
+    await window.__zsQueryClient!.invalidateQueries();
+  }, id);
+  await card.getByRole("button", { name: /^Reconnect/ }).click();
+  await page.evaluate(() => window.__zsDemo!.setOfferedToolkits([]));
+  await page.getByRole("dialog").or(page.getByRole("alertdialog")).getByRole("button", { name: "Reconnect" }).click();
+  await expect(card.getByTestId("etsy-return")).toContainText("the new one did not start", { timeout: 15_000 });
+  await expect(page.getByTestId("etsy-reconnect-copy")).toHaveCount(0);
+  await expect(card.getByTestId("etsy-return")).toBeFocused();
+});

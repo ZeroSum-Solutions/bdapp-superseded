@@ -19,7 +19,7 @@ import { useKeys } from "@/lib/queries";
 import { relativeTime } from "@/lib/utils";
 import {
   ActionButton, ActionDialog, ConfirmGrantPanel, CONN_STATUS, ConnCard, ConnList, ConnRow, FactList, ReturnBanner, ROW_ACTIONS,
-  useArrival, useDisconnectFlow, useIntentMutation, useLeave, useNoticeFocus, Warning, type StatusMeta,
+  useArrival, useCloseForNotice, useDisconnectFlow, useIntentMutation, useLeave, useNoticeFocus, Warning, type StatusMeta,
 } from "./shared";
 
 const ICONS = { etsy: ShoppingBag, klaviyo: EnvelopeSimple, shippo: Package, faire: Handshake } as const satisfies Record<OauthToolkit, unknown>;
@@ -123,11 +123,12 @@ function AccountRow({ toolkit, words, connection: c, offered, cardRef, onAction,
     run: (id, opt) => api.disconnectManagedConnection(id, opt), listKey: keys.managedConnections,
     toastText: `Disconnecting ${name}. Agents can no longer read it.`, headingRef, cardRef, onDone: () => setDialog(null),
   });
+  const closing = useCloseForNotice(() => setDialog(null), onNotice);
   const reconnect = useIntentMutation<void, { authorizeUrl: string }>({
     keyOf: () => ({ connectionId: c.id }), run: (_i, opt) => reconnectStore(api, c, opt.idempotencyKey),
     invalidate: () => [keys.managedConnections],
     onError: (err) => {
-      if (err instanceof ReconnectStartError) onNotice(reconnectStartNotice(err, words.connectError));
+      if (err instanceof ReconnectStartError) closing.closeWith(reconnectStartNotice(err, words.connectError));
       else if (err instanceof DisconnectPendingError) toast(words.connectError(err), "info");
     },
     onSuccess: ({ authorizeUrl }) => { rememberStarted(pendingStorage(), toolkit, Date.now()); setDialog(null); go(authorizeUrl); },
@@ -164,7 +165,7 @@ function AccountRow({ toolkit, words, connection: c, offered, cardRef, onAction,
           <p role="alert" className="text-sm text-danger" data-testid={`${toolkit}-reconnect-error`}>{words.connectError(reconnect.error)}</p>
         ) : null}
         cancelLabel="Not now" confirmVariant="ink" confirmLabel="Reconnect" busyLabel="Reconnecting…" confirmIcon={<ArrowsClockwise aria-hidden />}
-        busy={reconnect.isPending} onConfirm={() => { onAction(); reconnect.mutate(); }} />
+        busy={reconnect.isPending} onConfirm={() => { onAction(); reconnect.mutate(); }} onCloseAutoFocus={closing.onCloseAutoFocus} />
     </ConnRow>
   );
 }

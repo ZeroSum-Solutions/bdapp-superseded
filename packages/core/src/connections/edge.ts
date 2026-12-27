@@ -220,9 +220,11 @@ export function createConnectionsCallback(deps: EdgeDependencies) {
       return existing.status === "active" && existing.toolkit === a.toolkit && existing.composio_account_id === a.composioAccountId
         ? { kind: "connected" } : fail("conflict");
     }
-    const answer = oauthTier ? connectorOauthSchema.safeParse({ code: input.code, state: input.state }).data : undefined;
-    if (!status && (oauthTier ? input.error !== undefined || input.code === undefined : !input.sessionUri)) return fail("not_connected");
-    // A code whose `state` is missing or malformed did not come from this attempt.
+    const answer = oauthTier
+      ? connectorOauthSchema.safeParse({ code: input.error === undefined ? input.code ?? null : null, state: input.state }).data : undefined;
+    if (!status && !oauthTier && !input.sessionUri) return fail("not_connected");
+    // An answer whose `state` is missing or malformed did not come from this attempt, a refusal included: only the
+    // worker can match the `state`, and until it does nothing may end the attempt under way.
     if (!status && oauthTier && !answer) return fail("attempt_changed");
     let ans;
     try {

@@ -139,8 +139,8 @@ export const connectorLinkResponseSchema = obj({
   retryAfterSeconds: retryAfter,
 }));
 export type ConnectorLinkResponse = z.infer<typeof connectorLinkResponseSchema>;
-/** C-36: what the provider sends back to the callback. */
-export const connectorOauthSchema = obj({ code: str(1, 2048), state: b64url43Schema });
+/** C-36: what the provider sends back to the callback. No code: the owner declined, or the provider failed. */
+export const connectorOauthSchema = obj({ code: str(1, 2048).nullable(), state: b64url43Schema });
 export const connectorCompleteRequestSchema = obj({
   tenantId: idSchema, attemptId: idSchema, sessionUri: str(1, 2048).nullable(),
   // C-36: the oauth tier's callback values. The key is sent for that tier only.

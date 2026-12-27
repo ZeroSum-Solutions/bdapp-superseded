@@ -26,11 +26,12 @@ const ec = (code: string) => ({ outcome: "error", code });
 let db: TestDatabase, fx: TwoTenantFixture, composio: FakeComposio, fake: FakeOauth, clock: TestClock;
 let reports: ConnectionsWorkerReport[], worker: ReturnType<typeof makeWorker>, deps: EdgeDependencies;
 interface Who { tenantId: string; owner: { userId: string; memberId: string } }
+let beforeService: (() => Promise<void>) | null = null;
 let a: Who & { staff: { userId: string; memberId: string } }, b: Who;
 
 const build = (o: { clients?: Partial<Record<OauthToolkit, OauthClient>>; keys?: ReturnType<typeof parseSealKeys> | null } = {}) => {
   const oauth = createOauthWorker({
-    service: (work) => asService(db.servicePool, work), newId: randomUUID, clock, sleep: () => new Promise((done) => { setTimeout(done, 20); }), fetch: fake.fetch, report: (e) => reports.push(e),
+    service: async (work) => { await beforeService?.(); return asService(db.servicePool, work); }, newId: randomUUID, clock, sleep: () => new Promise((done) => { setTimeout(done, 20); }), fetch: fake.fetch, report: (e) => reports.push(e),
     config: { clients: o.clients ?? OAUTH_CLIENTS, sealKeys: o.keys === undefined ? parseSealKeys({ current: K1, currentId: "k1" }) : o.keys, callbackUrl: CALLBACK_URL },
   });
   return makeWorker(db, composio, clock, {}, reports, NATIVE_TIER_STUB, oauth);
@@ -120,9 +121,16 @@ describe("connect (C-35..C-38)", () => {
     expect(await back(s.attempt, { error: "access_denied", state: s.state })).toMatchObject({ kind: "error", reason: "not_connected" });
     expect(await back(s.attempt, { code: s.code, state: s.state, error: "x" })).toMatchObject({ kind: "error", reason: "not_connected" });
     expect(await back(s.attempt, { state: s.state })).toMatchObject({ kind: "error", reason: "not_connected" });
-    for (const state of [{}, { state: "short" }]) expect(await back(s.attempt, { code: s.code, ...state })).toMatchObject({ kind: "error", reason: "attempt_changed" });
+    // A refusal that does not carry this attempt's state is another tab's, or nobody's: the attempt stands.
+    for (const state of [{}, { state: "short" }, { state: "A".repeat(43) }]) for (const answer of [{ code: s.code }, { error: "access_denied" }, {}]) {
+      expect(await back(s.attempt, { ...answer, ...state })).toMatchObject({ kind: "error", reason: "attempt_changed" });
+    }
     expect(await back(s.attempt, { code: s.code, state: s.state }, randomBytes(32).toString("base64url"))).toMatchObject({ reason: "browser_mismatch" });
     expect(fake.calls).toEqual([]);
+    // Neither does a worker that is missing the provider's settings.
+    use(build({ clients: {} }));
+    expect(await back(s.attempt, s)).toMatchObject({ reason: "provider_unavailable" });
+    use(build());
     // Nothing above used the attempt up.
     await settle(s);
   });
@@ -226,6 +234,25 @@ describe("cancel and sweep (C-9, C-36, C-39)", () => {
     expect([fake.liveTokens(), (await attemptRow(s.claims.attemptId)).status]).toEqual([2, "cancelling"]);
     expect((await worker.pass()).swept).toBe(1);
     expect([fake.liveTokens(), await attemptRow(s.claims.attemptId)]).toEqual([0, expect.objectContaining({ status: "cancelled", access_sealed: null })]);
+  });
+
+  it("keeps tokens that are stored while a cancel closes the attempt", async () => {
+    const s = await begin("etsy"), id = s.claims.attemptId;
+    await settle(s);
+    const [t] = await q<Record<string, unknown>>("SELECT access_sealed, access_key_id, refresh_sealed, refresh_key_id FROM connection_oauth_attempts WHERE id=$1", [id]);
+    await q(`UPDATE connection_oauth_attempts SET status='started', external_account_id=NULL, account_domain=NULL, account_label=NULL, claimed_until=NULL,
+      access_sealed=NULL, access_key_id=NULL, refresh_sealed=NULL, refresh_key_id=NULL, access_expires_at=NULL WHERE id=$1`, [id]);
+    // The cancel reads an attempt with no token. The late exchange stores one before the cancel writes its end.
+    let calls = 0; // which tier it is, the claim, the end
+    beforeService = async () => {
+      calls += 1;
+      if (calls === 3) await q("UPDATE connection_oauth_attempts SET access_sealed=$2, access_key_id=$3, refresh_sealed=$4, refresh_key_id=$5 WHERE id=$1",
+        [id, t!["access_sealed"], t!["access_key_id"], t!["refresh_sealed"], t!["refresh_key_id"]]);
+    };
+    try { await expect(worker.cancel({ tenantId: a.tenantId, attemptId: id })).rejects.toThrow("unavailable"); } finally { beforeService = null; }
+    expect(await attemptRow(id)).toMatchObject({ status: "cancelling", access_sealed: t!["access_sealed"] });
+    expect((await worker.pass()).swept).toBe(1);
+    expect([fake.liveTokens(), (await attemptRow(id)).status]).toEqual([0, "cancelled"]);
   });
 
   it("sweeps an attempt that nobody finished, and says when Shippo could not be told", async () => {

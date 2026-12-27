@@ -165,6 +165,17 @@ export function useArrival<T extends HTMLElement>(ref: RefObject<T | null>, arri
     ref.current.scrollIntoView({ block: "center" });
   }, [arrived, ref]);
 }
+/** Closes a dialog in favour of a notice. An open dialog keeps focus inside, so the notice takes it again once the dialog is gone. */
+export function useCloseForNotice(close: () => void, onNotice: (n: ReturnNotice) => void) {
+  const pending = useRef<ReturnNotice | null>(null);
+  return {
+    closeWith: (n: ReturnNotice) => { pending.current = n; onNotice(n); close(); },
+    onCloseAutoFocus: (event: Event) => {
+      if (!pending.current) return;
+      event.preventDefault(); onNotice(pending.current); pending.current = null;
+    },
+  };
+}
 export function useNoticeFocus(onNotice: (notice: ReturnNotice | null) => void) {
   const [noticeRef, titleRef] = [useRef<HTMLDivElement>(null), useRef<HTMLHeadingElement>(null)];
   const [n, setN] = useState(0);

@@ -26,7 +26,7 @@ import { useCan } from "@/lib/session";
 import { cn, relativeTime } from "@/lib/utils";
 import {
   ActionButton, ActionDialog, ConfirmGrantPanel, CONN_STATUS, ConnCard, ConnList, ConnRow, FactList,
-  LINK_CLS, ReturnBanner, ROW_ACTIONS, useDisconnectFlow, useIntentMutation, useArrival, useLeave, useNoticeFocus, Warning, type StatusMeta,
+  LINK_CLS, ReturnBanner, ROW_ACTIONS, useDisconnectFlow, useIntentMutation, useArrival, useCloseForNotice, useLeave, useNoticeFocus, Warning, type StatusMeta,
 } from "./shared";
 import { ShopifyClaim, useNativeShopify, type NativeShopify } from "./shopify-claim";
 
@@ -174,8 +174,9 @@ function ShopRow({ connection: c, nativeState, cardRef, onAction, onNotice, onRe
     run: (id, opt) => api.disconnectManagedConnection(id, opt), listKey: keys.managedConnections,
     toastText: `Disconnecting ${name}. Agents can no longer read its orders.`, headingRef, cardRef, onDone: () => setDialog(null),
   });
+  const closing = useCloseForNotice(() => setDialog(null), onNotice);
   const onErr = (err: unknown) => {
-    if (err instanceof ReconnectStartError) onNotice(reconnectStartNotice(err, connectErrorMessage));
+    if (err instanceof ReconnectStartError) closing.closeWith(reconnectStartNotice(err, connectErrorMessage));
     else if (err instanceof DisconnectPendingError) toast(err.message, "info");
   };
   const reconnect = useIntentMutation<void, { authorizeUrl: string }>({
@@ -231,7 +232,8 @@ function ShopRow({ connection: c, nativeState, cardRef, onAction, onNotice, onRe
         ) : null}
         cancelLabel="Not now" confirmVariant="ink" confirmLabel="Reconnect" busyLabel="Reconnecting…"
         confirmIcon={<ArrowsClockwise aria-hidden />} busy={busy}
-        onConfirm={() => { onAction(); (path === "native_install" ? nativeInstall : reconnect).mutate(); }} />
+        onConfirm={() => { onAction(); (path === "native_install" ? nativeInstall : reconnect).mutate(); }}
+        onCloseAutoFocus={closing.onCloseAutoFocus} />
     </ConnRow>
   );
 }

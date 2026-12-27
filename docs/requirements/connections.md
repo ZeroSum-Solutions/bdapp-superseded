@@ -1349,8 +1349,9 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
     it, and a missing, malformed or different one ends in `attempt_changed`. So does an answer in the shape of another tier. Etsy and Klaviyo also get PKCE (`S256`), with the verifier sealed in the attempt. Shippo
     and Faire document no PKCE, so there the browser binding (C-5) and `state` carry the check.
   - The provider is read from the signed attempt cookie. A query value never chooses it.
-  - The callback accepts `code` (Faire: `authorizationCode`), `state` and `error`. An `error` ends in
-    `not_connected` and calls no provider.
+  - The callback accepts `code` (Faire: `authorizationCode`), `state` and `error`. An `error`, or no code, ends in
+    `not_connected` and calls no provider. It must carry this attempt's `state` too: without it the answer is
+    `attempt_changed` and the attempt stands.
   - A code is presented once. The first presentation marks the attempt under a lease, exchanges the
     code and seals the tokens into the attempt before anything else, then asks the provider which
     account it is. A repeat never sends the code again: it answers from the attempt. When the provider cannot say which

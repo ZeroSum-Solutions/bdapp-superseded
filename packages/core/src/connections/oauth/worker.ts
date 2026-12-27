@@ -167,7 +167,7 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
   const refused = (reason: Refused["reason"]): Refused => ({ outcome: "refused", reason });
 
   async function complete(
-    input: { tenantId: string; attemptId: string; oauth: { code: string; state: string } | null }, signal?: AbortSignal,
+    input: { tenantId: string; attemptId: string; oauth: { code: string | null; state: string } | null }, signal?: AbortSignal,
   ): Promise<ConnectorCompleteResponse> {
     let lease: Date | null = null;
     const gate = await service(async (tx): Promise<AttemptRow | Refused> => {
@@ -179,7 +179,9 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
       if (a.status === "verified" || a.access_sealed !== null) return a;
       if (a.claimed_until && a.claimed_until.getTime() > nowMs()) return refused("rate_limited");
       // C-36: a code is presented once, so an attempt that already sent one and kept no token is over.
-      if (!input.oauth || a.session_presented_at !== null) return refused("not_connected");
+      if (!input.oauth?.code || a.session_presented_at !== null) return refused("not_connected");
+      // Before the code counts as sent: a missing setting must not use up the attempt.
+      if (!setup(a.toolkit)) return refused("provider_unavailable");
       lease = later(CODE_LEASE_MS);
       await tx.query("UPDATE connection_oauth_attempts SET session_presented_at=$3, claimed_until=$4, updated_at=$3 WHERE tenant_id=$1 AND id=$2",
         [a.tenant_id, a.id, now(), lease]);
@@ -192,7 +194,7 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
     let access: string | null;
     if (lease !== null) {
       try {
-        const got = await exchangeCode(gate, s, input.oauth!.code, signal);
+        const got = await exchangeCode(gate, s, input.oauth!.code!, signal);
         if (typeof got !== "string") return got;
         access = got;
       } finally { await db.release("connection_oauth_attempts", gate); }
@@ -285,10 +287,12 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
       }
       outcome = ended === "retry" ? "failed" : ended;
     }
-    await db.q(
+    // A code sent before the cancel can store its tokens while this runs. They were not revoked here, so they stay for the pass.
+    const closed = await db.qHit(
       `UPDATE connection_oauth_attempts SET status=$3::connection_attempt_status, ${BLANK}, revoke_outcome=$4, claimed_until=NULL, updated_at=$5
-       WHERE tenant_id=$1 AND id=$2 AND ${OPEN_ATTEMPT}`, [a.tenant_id, a.id, done, outcome, now()]);
-    return outcome;
+       WHERE tenant_id=$1 AND id=$2 AND ${OPEN_ATTEMPT} AND access_sealed IS NOT DISTINCT FROM $6 RETURNING id`,
+      [a.tenant_id, a.id, done, outcome, now(), a.access_sealed]);
+    return closed ? outcome : "retry" as const;
   }
 
   const cancel = (input: { tenantId: string; attemptId: string }, signal?: AbortSignal) =>
@@ -496,7 +500,11 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
       await withLock({ tenant_id: t, id }, async (c) => {
         const access = unseal(t, id, "access", c.access_sealed, c.access_key_id);
         const refresh = unseal(t, id, "refresh", c.refresh_sealed, c.refresh_key_id);
-        if (access === null || (c.refresh_sealed !== null && refresh === null)) return;
+        if (access === null || (c.refresh_sealed !== null && refresh === null)) {
+          // No configured key opens it. To the back of the line, so it cannot hold up the ones that can move.
+          await db.q("UPDATE connection_credentials SET updated_at=$3 WHERE tenant_id=$1 AND connection_id=$2 AND generation=$4", [t, id, now(), c.generation]);
+          return;
+        }
         const p = sealPair(t, id, { access, refresh, expiresInSeconds: null });
         await db.q(
           `UPDATE connection_credentials SET access_sealed=$3, access_key_id=$4, refresh_sealed=$5, refresh_key_id=$6, updated_at=$7
