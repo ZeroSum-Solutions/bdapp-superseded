@@ -1,12 +1,15 @@
 # Connections: one place a business connects its outside accounts
 
-Status: revision 8 (2026-12-27). Built: the managed tier and the native Shopify tier (C-18 to
-C-30), and order replies of revisions 5, 7 and 8 (C-31 to C-34, C-43, C-44; matrix: `conformance.md`), which ship switched off;
+Status: revision 9 (2026-12-27). Built: the managed tier and the native Shopify tier (C-18 to
+C-30), and order replies of revisions 5, 7, 8 and 9 (C-31 to C-34, C-43 to C-45; matrix: `conformance.md`), which ship switched off;
 the Etsy, Klaviyo, Shippo and Faire connections of revision 6 (C-35 to C-42), each off until its keys are set. The App Store listing was submitted on 2026-11-08
 and was awaiting review on 2026-11-20. Code follows this file; a change to a
 numbered rule needs a new revision of this file first. Extends `hub-access.md` (H-1..H-12):
 connection reads are new `/mcp` tools behind a new scope, under the same token guard,
 limits and usage rules. Reuses the connect shapes of `google-calendar.md` (G-1, G-2, G-4).
+
+Revision 9 (2026-12-27, part of ZSB-85): screens for order replies and for the Faire link. Added: C-45, after C-44, with one read
+that tells a member's screen whether an order question can be answered for a customer. No other rule changed: what is asked, matched, drafted and sent is as in revision 8.
 
 Revision 8 (2026-12-27, part of ZSB-85): order replies can answer for Faire. Faire gives no buyer email, so neither the address
 match nor a one-time code can work there. Added: C-44, after C-43: an owner ties one customer to one Faire retailer, after seeing which
@@ -1516,6 +1519,16 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   - **Export.** The owner's export (`data-export.md`) has no links: a reply drafted through one appears like any other.
   - **Logs.** One `order_lookup` or `order_buyer` line as in C-43: never the number, the retailer or the address.
   - Deploy order: the migration, the workers, then the API. A worker from before this revision refuses both requests, which reads as a store that does not answer (503). To roll back, turn both switches off, then the API, then the workers: an API from before this revision knows no links, and only the newer delivery worker still checks them.
+- **C-45 The screens (added 2026-12-27, revision 9).** Until now a member could ask for an order reply through the API only.
+  - **The read.** `GET /v1/inbox/order-replies?contactId=<id>`, permission `inbox.drafts`, answers `{offered}`. It is `true` when order replies are on, the customer has an email address and at least one store
+    would be asked for this customer (C-43, C-44: Faire only through a live link). It asks no store, is charged to no bucket, and never says which store or why not. Another business's customer is 403.
+    It is a hint for the screen: the draft checks everything again.
+  - **In a conversation** with a customer, in the dashboard and in the owner app, a member with `inbox.drafts` gets a place for the order number when `offered` is `true`, and nothing at all otherwise. An API from before this revision, or
+    a read that fails, is "not offered". The answer to the member is the draft, in the conversation, where it waits for approval like any other. The screen says whether the order was matched, and for
+    `not_matched` that the draft asks the customer to check the number. It never guesses which of C-31's cases it was.
+  - **On a customer's page** in the dashboard, an owner sees the Faire link of C-44 and can make or end it. It is shown when the routes of C-44 answer and there is a link or a connected Faire shop. Making it shows the retailer's
+    name and the customer's address first, and confirms with exactly the ID and address that were shown. A refused confirmation goes back to the order number. Ending it says before the tap that waiting replies are withdrawn.
+  - **Deploy order:** the API, then the dashboard and the app. In the other order the screens stay hidden.
 
 ## Acceptance
 
@@ -1534,6 +1547,11 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   an hour access token, a forced refresh rotates both; uninstall wipes the tokens and flips the
   connection; the three compliance webhooks and a bad HMAC behave as C-24; every C-27 case passes.
 
+## Known limits (revision 9)
+
+- The owner app has no customer page yet, so the Faire link is made and ended in the dashboard.
+- A member whose customer has no link to a Faire retailer sees no place for an order number when Faire is the only store. Only an owner can see why, on the customer's page.
+
 ## Known limits (revision 8)
 
 - **A link is an owner's judgement, not a proof.** If the owner ties the wrong customer to a retailer, that customer can be told about the retailer's orders until the link ends. Each reply still waits for an owner's approval.
@@ -1544,7 +1562,6 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
 - Never tried against a live Faire account. That the shown number is the API ID without `bo_` comes from the examples in Faire's reference. Were it wrong, the order would not be found.
 - A connection made while the switches were off has no `READ_RETAILER`, so it cannot read a retailer's name: the preview says 409 `order_access_denied` until the owner connects Faire again.
 - An expired link keeps its data until it is ended or replaced, or Faire is disconnected.
-- There is no screen for the link yet.
 
 ## Known limits (revision 7)
 

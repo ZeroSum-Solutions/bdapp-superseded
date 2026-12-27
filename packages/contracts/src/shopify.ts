@@ -174,6 +174,10 @@ export const draftOrderReplyCommandSchema = targetCmd("inbox_reply", "replyId")(
 export const draftOrderReplyOutputSchema = actionOutSchema(obj({
   replyId: idSchema, approvalId: idSchema, matched: z.boolean(), connectionId: idSchema.nullable(), orderId: storeOrderIdSchema.nullable(),
 }));
+/** C-45: whether a member can ask for such a draft for this customer now. It never says which store, or why not. */
+export const orderRepliesQuerySchema = obj({ contactId: idSchema });
+export const orderRepliesOfferSchema = obj({ offered: z.boolean() });
+export type OrderRepliesOffer = z.infer<typeof orderRepliesOfferSchema>;
 export const SHOPIFY_EMBEDDED_ADDRESS_HEADER = "x-zs-embedded-address";
 export const SHOPIFY_EMBEDDED_ADDRESS_SIGNATURE_HEADER = "x-zs-embedded-address-signature";
 export const shopifyEmbeddedAddressMessage = (address: string, idToken: string) =>

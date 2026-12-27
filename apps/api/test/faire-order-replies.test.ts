@@ -127,6 +127,31 @@ describe("Faire order replies over HTTP (C-44)", () => {
   });
 });
 
+describe("whether an order question can be answered here (C-45)", () => {
+  const offer = async (app = on, id = contactId, token = staff.token) => {
+    const r = await call(app, "GET", `/v1/inbox/order-replies?contactId=${id}`, { token });
+    return [r.status, r.status === 200 ? r.body : null];
+  };
+  it("follows the switches and the link, for staff, without asking Faire", async () => {
+    const calls = fake.calls.length;
+    expect(await offer()).toEqual([200, { offered: true }]);
+    expect(await offer(linksOff)).toEqual([200, { offered: false }]);
+    expect((await owner("POST", path("/end"))).status).toBe(200);
+    expect(await offer()).toEqual([200, { offered: false }]);
+    expect(fake.calls.length).toBe(calls);
+  });
+
+  it("is no for a customer with no address, and refused for another business and a broken question", async () => {
+    const id = (await call(on, "POST", "/v1/crm/contacts",
+      { token: getH().a.token, key: randomUUID(), body: { displayName: "Bo", phone: "+12125550142" } })).body.result.contact.id as string;
+    expect(await offer(on, id)).toEqual([200, { offered: false }]);
+    for (const app of [on, linksOff]) expect((await offer(app, contactId, getH().b.token))[0]).toBe(403);
+    expect((await offer(on, "nobody"))[0]).toBe(400);
+    expect((await call(on, "GET", "/v1/inbox/order-replies", { token: staff.token })).status).toBe(400);
+    expect((await call(on, "GET", `/v1/inbox/order-replies?contactId=${contactId}`, {})).status).toBe(401);
+  });
+});
+
 describe("the second switch (C-44)", () => {
   it("is off in the worker and the API unless it says exactly `on`, and the started worker keeps it", async () => {
     const ENV = { CONNECTIONS_DATABASE_URL: "postgres://zs_connections@127.0.0.1:1/none", CONNECTIONS_ENV: "preview", CONNECTIONS_CALLBACK_URL: CALLBACK_URL,

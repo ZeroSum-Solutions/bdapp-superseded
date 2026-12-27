@@ -1,8 +1,8 @@
 // Connections C-31, C-33: a drafted reply to "where is my order". The order goes only to the matched address (`assertOrderReplyAddress`).
 import {
   APPROVAL_DEFAULT_MINUTES, Conflict, MAX_REPLY_LENGTH, NotFound, ORDER_REPLY_DRAFT_ACTION, TenantDenied, ValidationFailed,
-  draftOrderReplyCommandSchema, draftOrderReplyOutputSchema, draftOrderReplyRequestSchema, type ActionCommand, type ActionResult, type Fact,
-  ETSY_TOOLKIT, FAIRE_TOOLKIT, SHOPIFY_TOOLKIT, type OrderLookupAnswer, type OrderStatus, type Permission,
+  draftOrderReplyCommandSchema, draftOrderReplyOutputSchema, draftOrderReplyRequestSchema, orderRepliesQuerySchema, type ActionCommand, type ActionResult, type Fact,
+  ETSY_TOOLKIT, FAIRE_TOOLKIT, SHOPIFY_TOOLKIT, type OrderLookupAnswer, type OrderRepliesOffer, type OrderStatus, type Permission,
 } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
 import type { DispatchConfig } from "../actions/dispatch.js";
@@ -154,6 +154,34 @@ export function oneAnswer(answers: readonly OrderLookupAnswer[]): Answered {
   const failure = matches.length === 0 ? FAILURES.find((f) => answers.some((a) => a.outcome === f)) : undefined;
   return failure || answers.length === 0 ? refuse(failure ?? "not_connected") : { outcome: "not_matched" };
 }
+/** C-43, C-44: the kinds of store that the switches allow, or null when order replies are off. */
+const offeredStores = (c: EdgeDependencies["connections"]): { readonly toolkits: readonly string[]; readonly faire: boolean } | null => {
+  const toolkits = [...(c?.shopify ? [SHOPIFY_TOOLKIT] : []), ...(c?.oauthToolkits?.includes(ETSY_TOOLKIT) ? [ETSY_TOOLKIT] : [])], faire = linksOffered(c);
+  return c?.orderReplies && (toolkits.length > 0 || faire) ? { toolkits, faire } : null;
+};
+const requireContact = async (tx: Transaction, t: string, contactId: string) => {
+  if (!(await rowOwned(tx, "SELECT 1 FROM crm_contacts WHERE tenant_id=$1 AND id=$2", [t, contactId])))
+    throw new TenantDenied("Contact is not owned by this tenant");
+};
+/** The stores to ask about this customer. Faire counts only through a live link, and only the link's own connection. */
+async function storesFor(tx: Transaction, t: string, contactId: string, email: string, offer: NonNullable<ReturnType<typeof offeredStores>>, now: Date) {
+  const link = offer.faire ? await liveLink(tx, t, contactId, email, now) : undefined;
+  const stores = await askable(tx, t, link ? [...offer.toolkits, FAIRE_TOOLKIT] : offer.toolkits);
+  return { link, stores: stores.filter((s) => s.toolkit !== FAIRE_TOOLKIT || s.id === link?.connectionId) };
+}
+/** C-45: the draft's own conditions, read without asking a store. */
+export const createOrderRepliesOffer = ({ deps, tenantId, read }: {
+  readonly deps: EdgeDependencies; readonly tenantId: string;
+  readonly read: <T>(p: Permission, work: (tx: Transaction) => Promise<T>) => Promise<T>;
+}) => (query: unknown): Promise<OrderRepliesOffer> => {
+  const { contactId } = parseInput(orderRepliesQuerySchema, query, "query");
+  return read("inbox.drafts", async (tx) => {
+    await requireContact(tx, tenantId, contactId);
+    const offer = offeredStores(deps.connections), email = offer && await currentEmail(tx, tenantId, contactId);
+    if (!offer || !email) return { offered: false };
+    return { offered: (await storesFor(tx, tenantId, contactId, email, offer, new Date(readClock(deps.clock)))).stores.length > 0 };
+  });
+};
 /** C-33: the lookup happens between two transactions, never inside one; a retry with the same key asks nobody. */
 export function createOrderReplyDraft(host: {
   readonly deps: EdgeDependencies; readonly tenantId: string;
@@ -168,17 +196,13 @@ export function createOrderReplyDraft(host: {
     const first = await read("inbox.drafts", async (tx) => {
       if (await qHit(tx, "SELECT 1 FROM actions WHERE tenant_id=$1 AND idempotency_key=$2", [tenantId, rest.idempotencyKey])) return "replay";
       // Off is checked before anything is charged: a switched-off feature must not use up the business's limit.
-      const toolkits = [...(deps.connections?.shopify ? [SHOPIFY_TOOLKIT] : []), ...(deps.connections?.oauthToolkits?.includes(ETSY_TOOLKIT) ? [ETSY_TOOLKIT] : [])];
-      const faire = linksOffered(deps.connections);
-      if (!deps.connections?.orderReplies || (toolkits.length === 0 && !faire)) throw new NotFound();
-      if (!(await rowOwned(tx, "SELECT 1 FROM crm_contacts WHERE tenant_id=$1 AND id=$2", [tenantId, req.contactId])))
-        throw new TenantDenied("Contact is not owned by this tenant");
+      const offer = offeredStores(deps.connections);
+      if (!offer) throw new NotFound();
+      await requireContact(tx, tenantId, req.contactId);
       // The dispatcher checks the plan again. Here it saves a read of the store for a draft that cannot be written.
       await planGate(tx, tenantId, ORDER_REPLY_DRAFT_ACTION, new Date(readClock(deps.clock)));
       const replyEmail = await requireEmail(tx, tenantId, req.contactId);
-      const link = faire ? await liveLink(tx, tenantId, req.contactId, replyEmail, new Date(readClock(deps.clock))) : undefined;
-      const stores = await askable(tx, tenantId, link ? [...toolkits, FAIRE_TOOLKIT] : toolkits);
-      return { replyEmail, link, stores: stores.filter((s) => s.toolkit !== FAIRE_TOOLKIT || s.id === link?.connectionId) };
+      return { replyEmail, ...(await storesFor(tx, tenantId, req.contactId, replyEmail, offer, new Date(readClock(deps.clock)))) };
     });
     if (first === "replay") return finish({});
     const { replyEmail, stores, link } = first, { limiter, shopify, connector } = deps.connections!;

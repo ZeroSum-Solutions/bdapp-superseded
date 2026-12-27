@@ -417,6 +417,7 @@ export function createSession(deps: EdgeDependencies, principal: Principal) {
     revokeCompanion: (key: unknown) => revokeCompanion(tenantId, key),
     reportCompanion: (body: unknown, key: unknown) => reportCompanion(tenantId, body, key),
     draftOrderReply: conn.createOrderReplyDraft({ deps, tenantId, read, runWith }),
+    orderRepliesOffer: conn.createOrderRepliesOffer({ deps, tenantId, read }),
     // IE-24/IE-33: email threads included only when caller asks.
     listThreads: inboxRead(C.listThreadsQuerySchema, "query",
       (tx, q, opts) => listThreads(tx, tenantId, q, opts)) as (q: unknown, opts?: InboxReadOptions) => ReturnType<typeof listThreads>,

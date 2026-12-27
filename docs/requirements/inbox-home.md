@@ -1,6 +1,6 @@
 # M3c: Inbox v1 and Home
 
-Status: contract for M3c (2026-10-20), revision 10 (2026-12-27). Code follows this file; a change to a
+Status: contract for M3c (2026-10-20), revision 11 (2026-12-27). Code follows this file; a change to a
 numbered rule needs a new revision of this file first. Revision 2 sends replies through M3b's
 approval records (`approvals.md`): I-5..I-8, H-6 and H-8 changed, and `inbox.approve` gave way
 to M3b's `approve`. Revision 3 (hub review): I-4 keeps each step's record through later steps,
@@ -15,6 +15,7 @@ revision 6: the proposal and the send event bind the customer's address. Revisio
 the order reply (`connections.md` C-33). Revision 7 (ZSB-73): I-4 names its erasure (C-34).
 Revision 8 (ZSB-35): H-9 to H-13, the briefing on Home. Revision 9 (ZSB-35): H-14, how Home shows it and reads it aloud.
 Revision 10 (ZSB-83): I-7 adds `inbox.reply.undo`, the Undo of the companion.
+Revision 11 (ZSB-85): I-8 names the read of `connections.md` C-45.
 
 Scope: the owner's Inbox (one thread per customer, built from what people send through the
 website forms and the bookings they make, plus the business's replies) and Home (leads,
@@ -162,7 +163,7 @@ arrived while it waited. A refusal changes nothing. It can never be the subject 
   reads list no sender thread and answer `e_` IDs with 404 until inbound-email.md slice 4 (IE-33).
 - `GET /v1/inbox/threads/:threadId`: the summary plus `entries` and `olderEntries`.
 - `POST /v1/inbox/replies` `{ contactId, body, subject? }` (draft), `POST /v1/inbox/order-replies`
-  `{ contactId, orderNumber }` (a draft about an order, `connections.md` C-33),
+  `{ contactId, orderNumber }` (a draft about an order, `connections.md` C-33; `GET` with `?contactId=` says whether it is offered, C-45),
   `POST /v1/inbox/replies/:id/approve` `{ destination? }` (the address the owner saw, A-16) and
   `POST /v1/inbox/replies/:id/discard` `{}`; each takes `Idempotency-Key`.
 Reads, drafts and discard need `inbox.drafts`; approve needs `approve`. These routes take member sessions
