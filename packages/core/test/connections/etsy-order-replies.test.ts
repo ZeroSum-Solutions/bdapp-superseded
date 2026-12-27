@@ -218,7 +218,7 @@ describe("more than one store (C-43)", () => {
   });
 
   it("does not say no match while a store could not be read, and takes two matches for none", async () => {
-    const w = await business(); await connect(w);
+    const w = await business(), etsyId = await connect(w);
     const contactId = await customer(w), connectionId = await shopifyRow(w);
     shopify = { outcome: "needs_reconnect" };
     await expectErr(draft(w, contactId, "4002", { shop: true }), "Conflict", { reason: "store_needs_reconnect" });
@@ -227,6 +227,10 @@ describe("more than one store (C-43)", () => {
     // Etsy is down, and Shopify has it.
     fake.override({ step: "read", status: 500, times: 9 });
     expect((await draft(w, contactId, "4001", { shop: true })).result).toMatchObject({ matched: true, connectionId, orderId: "88" });
+    // Etsy waits for a new sign-in, Shopify has no such order, and the number is not one Etsy gives out.
+    await env.rows("UPDATE connections SET status='reauthorize', reauthorize_reason='auth_error' WHERE id=$1", [etsyId]);
+    shopify = { outcome: "not_matched" };
+    await expectErr(draft(w, contactId, "#AB-1", { shop: true }), "Conflict", { reason: "store_needs_reconnect" });
   });
 
   it("asks only stores that are connected and offered, and charges nothing when there is none", async () => {
