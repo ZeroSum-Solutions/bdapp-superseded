@@ -53,12 +53,14 @@ customer patterns, so a customer named "Results" is reached with "customer resul
 | `help` | "help", "what can you do", "what can I ask / say" |
 | `briefing` | "briefing", "(show me / read / open) the / my briefing", "brief me", "what's new", "good morning", "what needs me", "what needs my attention" |
 | `approvals` | "approvals", "show (me) (my / the) approvals", "what needs my approval", "what's waiting (for me)", and every word of consent: "approve (it / that / this / all / everything / them)", "yes", "yes send it", "send it / that / this / them", "go ahead", "do it", "confirm", "reject it" |
-| `inbox` | "inbox", "messages", "show (me) (my / the) inbox / messages", "any new messages", "who is waiting (for a reply)", "who needs a reply" |
-| `bookings` | "(show me) (my / the) bookings / appointments / calendar / schedule (for) (today / tomorrow / this week)", "what's on (my calendar) (…)", "who is coming (in) (…)", "today's / tomorrow's / this week's bookings / appointments"; no day means today |
-| `results` | "results", "(this week's / weekly) results", "how did we do (this week)", "how are we doing (this week)", "how is business" |
-| `agents` | "agents", "are the agents running / stopped / working / on / off", "agent status", "stop", "resume / start (the / my) agents" |
+| `inbox` | "(show (me)) (my / the) inbox / messages", "any new messages", "who is waiting (for a reply)", "who needs a reply" |
+| `bookings` | "(show (me)) (my / the) bookings / appointments / calendar / schedule (for) (today / tomorrow / this week)", "what's on (my calendar) (…)", "who is coming (in) (…)", "today's / tomorrow's / this week's bookings / appointments"; no day means today |
+| `results` | "(show (me)) (my / the) (this week's / weekly) results", "how did we do (this week)", "how are we doing (this week)", "how is / how's business" |
+| `agents` | "(show (me)) (my / the) agents", "are the agents running / stopped / working / on / off", "agent status", "stop", "resume / start (the / my) agents" |
 | `stop_agents` | "stop / pause (all) (the / my) agents", "stop everything" |
 | `customer` | "show (me) / find / open / who is / look up / tell me about / customer NAME" |
+
+"what's", "whats" and "what is" count alike, and so do the forms of "who is".
 
 "stop" alone names nothing to stop, so it shows the `agents` card with its button. `undo_draft` has no phrase: it comes from a tap.
 
@@ -100,7 +102,7 @@ only a tap on the exact card approves. No intent queues an `order_reply` task (`
   screen, not of the rule. Afterwards Discard stays on the draft in its thread.
 
 **CP-7 Which customer.** A name is 1 to 100 characters. It matches a contact when it is one or more complete, adjacent,
-space-separated words of the display name, or all of it, without regard to case. No character is a wildcard. "them",
+space-separated words of the display name, or all of it, without regard to case, the kind of apostrophe or punctuation at the end. No character is a wildcard. "them",
 "him" and "her" mean `about`; without a customer on the screen the answer asks for a name. No match says so. One match is
 used. Two to five give a `choice` card whose buttons carry the full intent with the `contactId`, the body included. More
 than five ask for more of the name. A contact without a name is found in the Inbox only.
@@ -123,7 +125,7 @@ from the tenant, the member and that key under the reserved prefix `companion:`.
 |---|---|---|
 | `briefing` | the lines of H-9, or the setup step | each line opens its screen |
 | `approvals` | how many wait, and the IDs of up to 3 | the decision card of the Approvals tab for each |
-| `threads` | up to 5 thread summaries | opens the thread |
+| `threads` | how many wait, and up to 5 thread summaries | opens the thread |
 | `bookings` | up to 10 bookings in time order, and whether more exist | none |
 | `results` | the week's results | none |
 | `customer` | name, email, phone, next booking | opens the thread, when there is one |

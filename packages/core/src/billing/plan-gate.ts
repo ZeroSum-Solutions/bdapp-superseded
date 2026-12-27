@@ -3,7 +3,7 @@ import {
   ALERT_DEVICE_REMOVE_ACTION, CANCEL_BOOKING_ACTION, companyDailyBudgetMicros, CONFIRMATION_SEND_ACTION, Conflict, EMAIL_ALLOWANCE_WINDOW_DAYS,
   ENTITLED_PLAN_STATUSES, EXPORT_START_ACTION, FREE_PLAN_LIMITS, FREE_SITE_PUBLISHES_PER_DAY, MESSAGE_SEND_REQUESTED, PLAN_CATALOG,
   PLAN_CHECKOUT_CREATE_ACTION, PLAN_SITE_PUBLISHES_PER_DAY, planModelCapMicros, REMINDER_QUEUE_ACTION, REVIEW_QUEUE_ACTION,
-  TESTER_CODE_REDEEM_ACTION,
+  TESTER_CODE_REDEEM_ACTION, UNDO_REPLY_ACTION,
   type HubPlan, type PlanLimits, type PlanStatus,
 } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
@@ -102,7 +102,7 @@ export const READ_ONLY_ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
   "voice.call.record", "voice.voicemail.record", "transcription.job.complete", "transcription.job.fail", "catalog.intake.result",
   "catalog.intake.fail", "media.variant.stage", "media.variant.fail", "agent.kill", "agent.kind.kill", "browser.kill",
   "agent.run.finish", "agent.run.stall", "agent.kind.run.finish", "agent.cost.warn", "member.remove", "connection.disconnect",
-  "calendar.google.disconnect", "automation.token.revoke", "approval.reject", "approval.revoke", "inbox.reply.discard",
+  "calendar.google.disconnect", "automation.token.revoke", "approval.reject", "approval.revoke", "inbox.reply.discard", UNDO_REPLY_ACTION,
   "outreach.campaign.pause", "outreach.prospect.stop", "outreach.mailbox.disconnect", "booking.self_cancel", "inbound.email.receive",
   "agent.task.expire", "agent.task.complete", "agent.task.fail", "agent.task.wait", "agent.task.settle", "agent.task.cancel", "agent.tenant.stop", "agent.send.discard",
   ALERT_DEVICE_REMOVE_ACTION,

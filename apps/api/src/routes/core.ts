@@ -65,6 +65,11 @@ export const CORE_V1_ROUTES = [
     ["get", "/briefing", (c) => s(c).homeBriefing(c.req.query())],
     ["post", "/briefing/open", async (c) => s(c).openBriefing(await body(c), key(c))],
   ])],
+  // companion.md CP-1, CP-2: member sessions only, and no turn while the switch is off.
+  ["/v1/companion", routes([
+    ["get", "/", (c) => s(c).companionStatus()],
+    ["post", "/turns", async (c) => s(c).companionTurn(await body(c), key(c))],
+  ])],
   ["/v1", routes([
     ["get", "/wallet", (c) => s(c).getWallet()],
     ["get", "/wallet/top-ups", (c) => s(c).listTopUps()],

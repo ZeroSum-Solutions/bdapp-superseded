@@ -12,6 +12,7 @@ export const isSiteAction = (t: string) => t.startsWith("site.");
 /** Member actions that require their dedicated edge route, worker principal, or direct decision. */
 export const NEVER_APPROVED_ACTIONS: ReadonlySet<string> = new Set([
   "inbox.reply.rebind", // A-16: only the by-ID approve runs it.
+  C.UNDO_REPLY_ACTION, // inbox-home.md I-7: a member takes back their own draft at once.
   "calendar.google.connect", "wallet.topup.create", "plan.checkout.create", C.TESTER_CODE_REDEEM_ACTION, "connection.connect",
   "connection.disconnect",
   "catalog.intake.upload", "media.asset.upload", "media.variant.generate", "media.variant.stage", "media.variant.fail",

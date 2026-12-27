@@ -1,9 +1,10 @@
 import {
-  discardReplyCommandSchema, draftReplyCommandSchema, replyOutputSchema,
+  discardReplyCommandSchema, draftReplyCommandSchema, replyOutputSchema, UNDO_REPLY_ACTION,
   type DiscardReplyCommand, type DraftReplyCommand, type ReplyOutput,
 } from "@zs/contracts";
 import type { ActionHandler } from "../actions/dispatch.js";
 import { rebindReplyHandler } from "../approvals/rebind.js";
+import { undoReplyHandler } from "../approvals/undo.js";
 import { dispatchWith } from "../crm/rows.js";
 import {
   DISCARD_REPLY_ACTION, discardReplyHandler, DRAFT_REPLY_ACTION, draftReplyHandler,
@@ -18,7 +19,7 @@ export {
 export const inboxHandlers: Readonly<Record<string, ActionHandler>> = Object.freeze({
   [DRAFT_REPLY_ACTION]: draftReplyHandler, [SEND_REPLY_ACTION]: sendReplyHandler,
   [DISCARD_REPLY_ACTION]: discardReplyHandler, [RESUME_REPLY_ACTION]: resumeReplyHandler,
-  [REBIND_REPLY_ACTION]: rebindReplyHandler,
+  [REBIND_REPLY_ACTION]: rebindReplyHandler, [UNDO_REPLY_ACTION]: undoReplyHandler,
 });
 export const draftReply = dispatchWith<DraftReplyCommand, ReplyOutput>(draftReplyCommandSchema, replyOutputSchema);
 export const discardReply = dispatchWith<DiscardReplyCommand, ReplyOutput>(discardReplyCommandSchema, replyOutputSchema);

@@ -25,7 +25,7 @@ const BY_PERM: Record<string, string[]> = {
   calendar: ["booking.create", "booking.cancel", "booking.outcome.set", "booking.contact.link", "booking.contact.unlink"],
   customers: ["crm.contact.create-or-find", "crm.deal.create", "crm.deal.move-stage", "crm.deal.set-details",
     "crm.stage.create", "crm.stage.rename", "crm.stage.reorder", "crm.stage.archive", "crm.stage.restore", "contact.enrichment.block"],
-  "inbox.drafts": ["inbox.reply.draft", "inbox.reply.discard", "inbox.reply.send", ORDER_REPLY_DRAFT_ACTION, "agent.kill", "agent.kind.kill", "browser.kill",
+  "inbox.drafts": ["inbox.reply.draft", "inbox.reply.discard", "inbox.reply.undo", "inbox.reply.send", ORDER_REPLY_DRAFT_ACTION, "agent.kill", "agent.kind.kill", "browser.kill",
     "agent.tenant.stop", "agent.send.discard", "home.briefing.open"],
   approve: ["inbox.reply.resume", "inbox.reply.rebind", "approval.approve", "approval.reject", "agent.send.release",
     "alert.device.add", "alert.device.remove"],
@@ -68,7 +68,7 @@ const connections = { orderReplies: true, connector: {} as ConnectorPort, stateS
   shopify: { orderLookup: async () => ({ outcome: "not_matched" as const }) } as unknown as ShopifyPort };
 const push = createECDH("prime256v1").generateKeys().toString("base64url");
 const testerCodes = { limiter: { take: async () => ({ ok: true as const }) } };
-const extra = () => ({ alerts: { publicKey: push }, connections, bookingKeys, billing: { stripe, plans: stubPlans() }, calendar: cal, sites, images, testerCodes });
+const extra = () => ({ alerts: { publicKey: push }, connections, bookingKeys, billing: { stripe, plans: stubPlans() }, calendar: cal, sites, images, testerCodes, companion: true });
 const sFor = (actor: string, tid = t.tenantId): Session => env.session(tid, actor, extra());
 const ownerS = () => sFor(t.ownerId);
 const png = () => rgbaPng(shade++ % 250 + 1, 2);
@@ -138,7 +138,8 @@ function operations(s: Session, actorId: string = randomUUID()) {
   const cur = async () => (await o().listDeals({ limit: 100 })).items.find((d) => d.id === t.dealId)!;
   const groups: [Permission | null, Record<string, () => Promise<unknown>>][] = [
     [null, { me: () => s.me(), listApprovals: () => s.listApprovals({}), countApprovals: () => s.countApprovals(),
-      getBusiness: () => s.getBusiness(), getSetup: () => s.getSetup() }],
+      getBusiness: () => s.getBusiness(), getSetup: () => s.getSetup(),
+      companionStatus: () => s.companionStatus(), companionTurn: () => s.companionTurn({ zone: "UTC", intent: { kind: "help" } }, k()) }],
     ["calendar", {
       createBooking: () => s.createBooking({ resourceId: t.resourceId,
         startsAt: `2026-10-19T${String(hour++).padStart(2, "0")}:00:00.000Z` }, k()),
