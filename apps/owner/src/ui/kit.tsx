@@ -121,13 +121,14 @@ export const Empty = ({ title, children }: { title: string; children: string }) 
   </Card>
 );
 
-export function Field({ label, help, error, style, ...props }: TextInputProps & { label: string; help?: string; error?: string | null }) {
+/** `quiet`: a heading right above the field already shows its label, so only a screen reader gets it. */
+export function Field({ label, quiet = false, help, error, style, ...props }: TextInputProps & { label: string; quiet?: boolean; help?: string; error?: string | null }) {
   const { c, scheme } = useTheme(), [focused, setFocused] = useState(false);
   const edge = error ? c.danger : focused ? c.accent : c["border-strong"];
   const text: TextStyle = { fontFamily: FAMILY[400], fontSize: TYPE.field.size, color: c.fg };
   return (
     <View style={{ gap: 6 }}>
-      <Txt type="ui" weight={700} accessible={false} accessibilityElementsHidden importantForAccessibility="no">{label}</Txt>
+      {quiet ? null : <Txt type="ui" weight={700} accessible={false} accessibilityElementsHidden importantForAccessibility="no">{label}</Txt>}
       <TextInput accessibilityLabel={label} accessibilityHint={error ?? help} placeholderTextColor={c.meta} keyboardAppearance={scheme} selectionColor={c.accent}
         {...props} onFocus={(e) => { setFocused(true); props.onFocus?.(e); }} onBlur={(e) => { setFocused(false); props.onBlur?.(e); }}
         style={[text, { minHeight: 48, paddingHorizontal: SPACE[4], paddingVertical: SPACE[3], borderRadius: RADIUS.md, backgroundColor: c.surface,

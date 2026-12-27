@@ -53,21 +53,25 @@ function Revenue({ data: { revenue, wonDeals: won } }: { data: HomeResults }) {
   ));
 }
 
+export function ResultTiles({ data }: { data: HomeResults }) {
+  const half = { flexGrow: 1, flexBasis: 150 } as const;
+  return (
+    <>
+      <Txt type="meta" tone="muted" style={{ paddingHorizontal: 14, paddingBottom: 6 }}>Since {formatDay(data.thisWeek.from, data.zone)}, compared with the same time last week</Txt>
+      <Revenue data={data} />
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+        <Tile style={half} label="New leads" compare={data.leads} format={formatNumber} />
+        <Tile style={half} label="Bookings" compare={data.bookings} format={formatNumber} />
+      </View>
+    </>
+  );
+}
 export function Results({ read }: { read: UseQueryResult<HomeResults> }) {
-  const { data } = read, half = { flexGrow: 1, flexBasis: 150 } as const;
+  const { data } = read;
   return (
     <Tray title="Results">
       {read.isError ? <ErrorNote error={read.error} retry={() => void read.refetch()} /> : null}
-      {data ? (
-        <>
-          <Txt type="meta" tone="muted" style={{ paddingHorizontal: 14, paddingBottom: 6 }}>Since {formatDay(data.thisWeek.from, data.zone)}, compared with the same time last week</Txt>
-          <Revenue data={data} />
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-            <Tile style={half} label="New leads" compare={data.leads} format={formatNumber} />
-            <Tile style={half} label="Bookings" compare={data.bookings} format={formatNumber} />
-          </View>
-        </>
-      ) : read.isError ? null : <Card><Loading label="Loading results" /></Card>}
+      {data ? <ResultTiles data={data} /> : read.isError ? null : <Card><Loading label="Loading results" /></Card>}
     </Tray>
   );
 }

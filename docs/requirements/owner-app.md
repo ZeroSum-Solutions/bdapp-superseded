@@ -1,6 +1,6 @@
 # Owner app: sign-in and the first screens on iOS and Android
 
-Status: contract, revision 3 (2026-12-27, ZSB-84). Revision 2 adds OA-11 and OA-12, revision 3 OA-13. Code follows this file; a change to a numbered rule needs a
+Status: contract, revision 4 (2026-12-27, ZSB-84). Revision 2 adds OA-11 and OA-12, revision 3 OA-13, revision 4 the companion on Home. Code follows this file; a change to a numbered rule needs a
 new revision of this file first. ADR 0001 decides one Expo app for the owner; this file says how the
 first part of it works. The companion (ADR 0002) and store
 releases come in later revisions.
@@ -74,9 +74,11 @@ compares that module with the file.
 **OA-11 Screens.** Four tabs and one page: Home (the briefing, and the week's results for a member with the `reports`
 permission), Inbox, Approvals, Account, and a conversation. A member sees only the steps their permissions allow. When someone
 else acted on a reply first, the app says so and shows the thread as it now is. Everything else opens on the web.
+When the server says that the companion is on, Home also shows it (`companion.md` CP-11), and its answer takes the place of the
+briefing and the results. A card kind that this version of the app does not know is left out, and the answer's text still shows.
 
 **OA-12 No tap lands on the wrong card.** When the list of approvals changes, its decision buttons do nothing for 800 ms,
-so a second tap cannot decide the card that moved up.
+so a second tap cannot decide the card that moved up. The approvals in an answer of the companion follow the same rule.
 
 **OA-13 Alerts.** `approvals.md` A-21 holds the rules. A tap on an alert opens Approvals with that approval first, also after
 a start of the app or a sign-in. One that no longer waits, or that this member cannot see, says so. The app takes an alert only
@@ -100,6 +102,7 @@ in the exact form of A-19, and each one once: after a sign-in it leads again onl
 | OA-9 | `apps/owner/test/approvals.test.ts` |
 | OA-10 | `apps/owner/test/theme.test.ts` |
 | OA-11 | `apps/owner/test/api.test.ts`, `apps/owner/test/thread.test.ts`; the screens were checked by hand in the iOS simulator |
+| OA-11 (companion) | `apps/owner/test/companion.test.ts`; the screen was checked by hand in the iOS simulator |
 | OA-13 | `apps/owner/test/alerts.test.ts` |
 | OA-12 | None yet: it is in the screen, checked by hand |
 

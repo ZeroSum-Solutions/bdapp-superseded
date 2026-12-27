@@ -1,18 +1,21 @@
 import { doneMessage, isApiError, type IntentKeys, createIntentKeys } from "@zs/client";
-import { focusManager, QueryClient, QueryClientProvider, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import type { HomeBriefing } from "@zs/contracts";
 import { randomUUID } from "expo-crypto";
 import { useIsFocused } from "expo-router";
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AppState } from "react-native";
 import { API_URL } from "../config";
 import { createApi, type OwnerApi, type Paged, type WaitingApproval } from "../lib/api";
+import { createCompanion, type Companion } from "../lib/companion";
 import { createDesk, type Desk } from "../lib/desk";
 import type { Arrival } from "../lib/alerts";
 import { useToast } from "../ui/toast";
 import { alerts, taps } from "./alerts";
+import { notice } from "./companion";
 import { session } from "./session";
 
-interface App { api: OwnerApi; desk: Desk; intents: IntentKeys; signOut: () => Promise<void> }
+interface App { api: OwnerApi; desk: Desk; companion: Companion; intents: IntentKeys; signOut: () => Promise<void> }
 const AppContext = createContext<App | null>(null);
 export function useApp(): App {
   const app = useContext(AppContext);
@@ -28,6 +31,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [{ client, app }] = useState(() => {
     const client = new QueryClient({ defaultOptions: { queries: { retry, staleTime: 0 }, mutations: { retry: false } } });
     const own = session.bound(), api = createApi({ baseUrl: API_URL, fetch: (url, init) => fetch(url, init), session: own });
+    const companion = createCompanion({ api, newId: randomUUID, now: () => Date.now(), onWrote: () => void client.invalidateQueries() });
     const desk = createDesk({
       api, newId: randomUUID,
       onDecided: (done, decision) => {
@@ -35,6 +39,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         client.setQueryData<InfiniteData<Paged<WaitingApproval>>>(["approvals"], (data) => data && {
           ...data, pages: data.pages.map((p) => ({ ...p, items: p.items.filter((w) => w.approval.id !== done.id) })),
         });
+        client.setQueryData<WaitingApproval>(["approval", done.id], (w) => w && { ...w, approval: { ...w.approval, standing: decision === "approve" ? "approved" : "rejected" } });
+        companion.acted(done.target.id);
         toast(doneMessage(done, decision));
         // It no longer waits because of this very decision, which the owner just made: nothing to explain.
         const arrival = taps.state();
@@ -43,7 +49,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // The action can be of any type, so nothing read before it is trusted after it.
       onSettled: () => void client.invalidateQueries(),
     });
-    return { client, app: { api, desk, intents: createIntentKeys(randomUUID), signOut: own.signOut } };
+    return { client, app: { api, desk, companion, intents: createIntentKeys(randomUUID), signOut: own.signOut } };
   });
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => focusManager.setFocused(state === "active"));
@@ -70,19 +76,49 @@ export function useNow() {
 }
 
 const onAppState = (listener: () => void) => { const sub = AppState.addEventListener("change", listener); return () => sub.remove(); };
-export function useBriefing() {
+/** H-10: the next briefing starts where this one was shown. A refusal changes nothing here. */
+export function useOpened(briefing: HomeBriefing | undefined, shown: boolean, onOpened?: (asOf: string) => void) {
+  const { api } = useApp(), due = briefing?.opened === false ? briefing.asOf : null, tell = useEffectEvent((asOf: string) => onOpened?.(asOf));
+  const focused = useIsFocused(), state = useSyncExternalStore(onAppState, () => AppState.currentState), seen = shown && focused && state === "active";
+  useEffect(() => {
+    if (due !== null && seen) api.openBriefing(due, { idempotencyKey: randomUUID() }).then(() => tell(due), () => undefined);
+  }, [api, due, seen]);
+}
+/** `shown`: an answer of the companion can take its place, and a briefing that nobody saw stays unopened. */
+export function useBriefing(shown: boolean) {
   const { api } = useApp(), { zone, ready } = useZone(), client = useQueryClient();
   const read = useQuery({ queryKey: ["briefing", zone], queryFn: ({ signal }) => api.briefing(zone, { signal }), enabled: ready });
-  const { data } = read, due = data?.opened === false ? data.asOf : null;
-  const focused = useIsFocused(), state = useSyncExternalStore(onAppState, () => AppState.currentState), seen = focused && state === "active";
-  // H-10: the next briefing starts where this one was shown. A refusal changes nothing here.
-  useEffect(() => {
-    if (due === null || !seen) return;
-    api.openBriefing(due, { idempotencyKey: randomUUID() }).then(() => {
-      client.setQueryData<typeof data>(["briefing", zone], (b) => b && b.asOf === due ? { ...b, opened: true } : b);
-    }, () => undefined);
-  }, [api, client, due, seen, zone]);
+  useOpened(read.data, shown, (asOf) => client.setQueryData<HomeBriefing>(["briefing", zone], (b) => b && b.asOf === asOf ? { ...b, opened: true } : b));
   return read;
+}
+export function useCompanion() { const { companion } = useApp(); return useSyncExternalStore(companion.subscribe, companion.state); }
+/** Off until the server says that it is on, and for a server that does not know it yet. */
+export function useCompanionOn() {
+  const { api } = useApp();
+  return useQuery({ queryKey: ["companion"], queryFn: ({ signal }) => api.companionOn({ signal }), staleTime: 60_000 }).data ?? false;
+}
+/** `due` once the phone answered that this member has not read the notice here. */
+export function useAiNotice() {
+  const id = useMe().data?.memberId, client = useQueryClient(), queryKey = ["aiNotice", id];
+  const due = useQuery({ queryKey, enabled: id !== undefined, staleTime: Infinity, networkMode: "always", queryFn: () => notice.due(id!) }).data ?? false;
+  return { due, read: () => { if (id !== undefined) { client.setQueryData(queryKey, false); void notice.seen(id); } } };
+}
+/** The approvals that an answer named. Each is read by itself, so its card shows what an approval would do now (OA-9). */
+export function useNamedApprovals(ids: readonly string[]) {
+  const { api } = useApp();
+  return useQueries({ queries: ids.map((id) => ({
+    queryKey: ["approval", id], queryFn: ({ signal }: { signal: AbortSignal }) => api.approval(id, { signal }), refetchInterval: 60_000,
+  })) });
+}
+export function useResumeAgents() {
+  const { api, intents } = useApp(), client = useQueryClient();
+  return useMutation({
+    mutationFn: async (revision: number) => {
+      const step = { kind: "resume_agents", revision };
+      try { await api.resumeAgents(revision, { idempotencyKey: intents.keyFor(step) }); intents.settle(step); } catch (error) { intents.settle(step, error); throw error; }
+    },
+    onSettled: () => client.invalidateQueries(),
+  });
 }
 export function useResults(allowed: boolean) {
   const { api } = useApp(), { zone, ready } = useZone();
@@ -126,7 +162,7 @@ export function useSignOut() {
   const { api, signOut } = useApp(), client = useQueryClient();
   return async () => {
     await alerts.turnOff(api);
-    try { await signOut(); } catch (error) { void client.invalidateQueries({ queryKey: ["alerts"] }); throw error; }
+    try { await signOut(); await notice.forget(); } catch (error) { void client.invalidateQueries({ queryKey: ["alerts"] }); throw error; }
   };
 }
 export function useDesk() { const { desk } = useApp(); return useSyncExternalStore(desk.subscribe, desk.state); }
@@ -148,7 +184,7 @@ export type ReplyStep =
 /** One key per step until the server has answered for good (OA-9). `composition` keeps a new reply with the same words apart from an
  *  older one whose answer was lost: that key would only give the older draft back, also when it was discarded since. */
 export function useReplyStep() {
-  const { api, intents } = useApp(), client = useQueryClient();
+  const { api, companion, intents } = useApp(), client = useQueryClient();
   return useMutation({
     mutationFn: async (step: ReplyStep) => {
       const o = { idempotencyKey: intents.keyFor(step) };
@@ -159,7 +195,7 @@ export function useReplyStep() {
         intents.settle(step);
       } catch (error) { intents.settle(step, error); throw error; }
     },
-    onSettled: () => client.invalidateQueries(),
+    onSettled: (_done, _error, step) => { if (step.kind !== "draft") companion.acted(step.replyId); return client.invalidateQueries(); },
   });
 }
 export const usePages = <T,>(pages: Paged<T>[] | undefined) => useMemo(() => pages?.flatMap((p) => p.items) ?? [], [pages]);
