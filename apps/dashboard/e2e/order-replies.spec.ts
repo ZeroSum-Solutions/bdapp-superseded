@@ -232,7 +232,7 @@ test("C-46: an open code waits for staff too, who cannot send one, and the daily
   await clean(page);
 });
 
-test("C-46: what is said stays with the order that it is about", async ({ page }) => {
+test("C-46: what is said stays with the order that it is about", async ({ page }, info) => {
   await thread(page);
   await store(page, "etsy");
   const card = page.getByTestId("order-question"), number = card.getByLabel("Order number"), panel = card.getByTestId("order-code");
@@ -249,6 +249,8 @@ test("C-46: what is said stays with the order that it is about", async ({ page }
   await expect(card.getByLabel("Code for order 7777")).toBeVisible();
   await expectGone(panel.getByRole("status"));
   await expect(said.filter({ hasText: "If order 1043 exists" })).toBeVisible();
+  await card.scrollIntoViewIfNeeded();
+  await shot(page, "71-order-code-other", info.project.name);
   // A refusal about a number that has no open code is not put under the digits of another.
   await ask("8888");
   await clickBtn(offer, "Email a code");
@@ -278,7 +280,7 @@ test("C-46: checking one order's code keeps the offer for another", async ({ pag
   await expect(offer).toBeVisible();
 });
 
-test("I-3: a read again that fails takes neither the conversation nor what was typed in it", async ({ page }) => {
+test("I-3: a read again that fails takes neither the conversation nor what was typed in it", async ({ page }, info) => {
   await thread(page);
   await store(page, "etsy");
   const number = page.getByTestId("order-question").getByLabel("Order number"), article = page.getByRole("article", { name: NAME }), reply = article.locator("textarea");
@@ -287,6 +289,7 @@ test("I-3: a read again that fails takes neither the conversation nor what was t
   await page.evaluate(async () => { window.__zsDemo!.setOffline(true); await window.__zsQueryClient!.invalidateQueries(); });
   await expect(article.getByRole("button", { name: "Try again" })).toBeVisible({ timeout: 15_000 });
   await expect(reply).toHaveValue("Half a reply");
+  await shot(page, "72-thread-refresh-failed", info.project.name);
   await reply.focus();
   await page.evaluate(async () => { window.__zsDemo!.setOffline(false); await window.__zsQueryClient!.invalidateQueries(); });
   await expectGone(article.getByRole("button", { name: "Try again" }));
@@ -319,4 +322,22 @@ test("C-46: a new code is a new request, also after the answer about the last on
   await expect(panel.getByRole("status")).toContainText("If order 1043 exists");
   await expect(code).toHaveValue("");
   expect(await sends()).toEqual(["applied", "replayed", "applied"]);
+});
+
+test("C-46: asking again for an order whose code was used is a new request, also when the first answer was lost", async ({ page }) => {
+  await thread(page);
+  await store(page, "etsy");
+  const card = page.getByTestId("order-question"), number = card.getByLabel("Order number"), offer = card.getByTestId("order-code-offer");
+  const ask = async () => { await number.fill("1043"); await number.press("Enter"); await expect(offer).toBeVisible(); };
+  await ask();
+  await page.evaluate(() => window.__zsDemo!.loseNextResponse());
+  await clickBtn(card, "Email a code");
+  await expect(card.getByTestId("order-code").getByRole("alert")).toBeVisible();
+  await card.getByLabel("Code for order 1043").fill("48213906");
+  await clickBtn(card, "Check code");
+  await expect(card.getByTestId("order-outcome")).toContainText("The code is right");
+  await ask();
+  await clickBtn(card, "Email a code");
+  await expect(card.getByTestId("order-code").getByRole("status")).toContainText("If order 1043 exists");
+  expect((await writes(page, "inbox.order-code.send")).map((w) => w.outcome)).toEqual(["applied", "applied"]);
 });

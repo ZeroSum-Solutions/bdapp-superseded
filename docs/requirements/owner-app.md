@@ -94,7 +94,8 @@ in the exact form of A-19, and each one once: after a sign-in it leads again onl
 3. `EXPO_PUBLIC_DASHBOARD_URL` and `EXPO_PUBLIC_API_URL` are set at build time. Both are public addresses.
 4. Alerts: apply the migration, deploy the workers with `APP_ALERTS=on`, then the API with `APP_ALERTS=on`, then ship the app. The store
    build needs its Apple push key and Google (FCM) key in the Expo project. `apps/api/README.md` ("Approval alerts") has the steps.
-5. Codes for orders: deploy the API before an app build that asks for them (`include=codes`). To go back, take the app build back first.
+5. Codes for orders: deploy the API before an app build that asks for them (`include=codes`). An installed app cannot be taken back, so once
+   such a build is out the API must keep answering that question; to stop codes, switch `ORDER_REPLY_CODES` off instead.
 
 ## Test map
 

@@ -1,4 +1,5 @@
-import { ORDER_CODE, ORDER_QUESTION, orderOutcome, readOrderCode, readOrderNumber } from "@zs/client";
+import { codeRequest, ORDER_CODE, ORDER_QUESTION, orderOutcome, readOrderCode, readOrderNumber } from "@zs/client";
+import { randomUUID } from "expo-crypto";
 import { useRef, useState } from "react";
 import { AccessibilityInfo, View } from "react-native";
 import { useCan, useOrderCodeCheck, useOrderCodeSend, useOrderQuestion, useOrderRepliesOffer, useZone } from "../data/app";
@@ -34,9 +35,7 @@ export function OrderQuestion({ contactId, composition }: { contactId: string; c
     if (asking.current) return;
     asking.current = true;
     check.reset();
-    // A send that just failed is tried again as it was; the shop is asked again for the same code.
-    send.mutate(send.isError && send.variables.orderNumber === orderNumber ? send.variables
-      : { contactId, orderNumber, replaces: open?.orderNumber === orderNumber ? open.codeId : "" }, { ...done, onSuccess: () => say(ORDER_CODE.sent(orderNumber)) });
+    send.mutate({ contactId, ...codeRequest(send, orderNumber, randomUUID) }, { ...done, onSuccess: () => say(ORDER_CODE.sent(orderNumber)) });
   };
   const checkCode = () => {
     if (asking.current || !open) return;

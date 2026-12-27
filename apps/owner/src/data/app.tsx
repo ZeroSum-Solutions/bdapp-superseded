@@ -1,4 +1,4 @@
-import { doneMessage, isApiError, type IntentKeys, createIntentKeys } from "@zs/client";
+import { doneMessage, isApiError, type CodeRequest, type IntentKeys, createIntentKeys } from "@zs/client";
 import { focusManager, QueryClient, QueryClientProvider, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import type { CompanionModelStatus, CompanionReportReason, HomeBriefing, OrderRepliesOffer } from "@zs/contracts";
 import { randomUUID } from "expo-crypto";
@@ -246,8 +246,7 @@ export function useOrderRepliesOffer(contactId: string): OrderRepliesOffer | nul
 }
 interface OrderStep { contactId: string; orderNumber: string }
 export interface OrderAsk extends OrderStep { composition: string }
-/** `replaces` makes a new code a new request, also when the answer about the one it replaces was lost. */
-export interface CodeAsk extends OrderStep { replaces: string }
+export interface CodeAsk extends OrderStep, CodeRequest {}
 export interface CodeCheck extends OrderStep { codeId: string; code: string }
 /** One request about an order. Its key outlives the screen, so a retry after a lost answer is still the same request. */
 function useOrderStep<A extends OrderStep, R>(kind: string, run: (api: OwnerApi, ask: A, o: { idempotencyKey: string }) => Promise<R>) {
@@ -265,6 +264,6 @@ function useOrderStep<A extends OrderStep, R>(kind: string, run: (api: OwnerApi,
   });
 }
 export const useOrderQuestion = () => useOrderStep<OrderAsk, { matched: boolean }>("order", (api, { composition: _, ...ask }, o) => api.draftOrderReply(ask, o));
-export const useOrderCodeSend = () => useOrderStep<CodeAsk, { codeId: string }>("order-code", (api, { replaces: _, ...ask }, o) => api.sendOrderCode(ask, o));
+export const useOrderCodeSend = () => useOrderStep<CodeAsk, { codeId: string }>("order-code", (api, { attempt: _, ...ask }, o) => api.sendOrderCode(ask, o));
 export const useOrderCodeCheck = () => useOrderStep<CodeCheck, { matched: boolean }>("order-code-check", (api, ask, o) => api.draftOrderReply(ask, o));
 export const usePages = <T,>(pages: Paged<T>[] | undefined) => useMemo(() => pages?.flatMap((p) => p.items) ?? [], [pages]);

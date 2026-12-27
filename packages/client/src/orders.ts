@@ -32,3 +32,8 @@ export function readOrderCode(text: string): string | null {
   const read = orderCodeSchema.safeParse(text);
   return read.success ? read.data : null;
 }
+export interface CodeRequest { orderNumber: string; attempt: string }
+/** One press is one request. Only a send that just failed goes again as it was, so the shop is asked for the same code; any other is new,
+ *  also after a lost answer, or the server would repeat an old answer and no email would go. */
+export const codeRequest = (last: { isError: boolean; variables: CodeRequest | undefined }, orderNumber: string, newId: () => string): CodeRequest =>
+  last.isError && last.variables?.orderNumber === orderNumber ? last.variables : { orderNumber, attempt: newId() };

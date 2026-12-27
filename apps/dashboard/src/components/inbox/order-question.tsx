@@ -1,13 +1,14 @@
 "use client";
 
 /** Order replies in a conversation, and the one-time code for a customer who ordered with another address (connections.md C-45, C-46). */
-import { formatDay, formatTime, ORDER_CODE, ORDER_QUESTION, orderOutcome, readOrderCode, readOrderNumber } from "@zs/client";
+import { codeRequest, formatDay, formatTime, ORDER_CODE, ORDER_QUESTION, orderOutcome, readOrderCode, readOrderNumber, type CodeRequest } from "@zs/client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ActionButton, NoticeStrip, useIntentMutation } from "@/components/account/shared";
 import { Input, Label } from "@/components/ui/input";
 import { ErrorNote } from "@/components/ui/states";
 import type { OrderReplyDraft, SentOrderCode } from "@/lib/api/types";
 import { useApi } from "@/lib/api/react";
+import { newId } from "@/lib/id";
 import { useDisplayZone, useKeys, useOrderRepliesOffer } from "@/lib/queries";
 import { useCan } from "@/lib/session";
 
@@ -24,8 +25,7 @@ export function OrderQuestion({ contactId }: { contactId: string }) {
     // A number that was typed while this one was looked up is the next question: it stays.
     onSuccess: (_r, asked) => setText((now) => readOrderNumber(now) === asked ? "" : now),
   });
-  // `replaces` makes a new code a new request, also when the answer about the one it replaces was lost.
-  const send = useIntentMutation<{ orderNumber: string; replaces: string }, SentOrderCode>({
+  const send = useIntentMutation<CodeRequest, SentOrderCode>({
     run: ({ orderNumber }, opt) => api.sendOrderCode({ contactId, orderNumber }, opt), invalidate });
   const check = useIntentMutation<{ orderNumber: string; codeId: string; code: string }, OrderReplyDraft>({
     run: (i, opt) => api.draftOrderReply({ contactId, ...i }, opt), invalidate });
@@ -57,9 +57,7 @@ export function OrderQuestion({ contactId }: { contactId: string }) {
     asking.current = true;
     codeBefore.current = openId;
     check.reset();
-    // A send that just failed is tried again as it was; the shop is asked again for the same code.
-    send.mutate(send.isError && send.variables.orderNumber === orderNumber ? send.variables
-      : { orderNumber, replaces: open?.orderNumber === orderNumber ? openId : "" }, done);
+    send.mutate(codeRequest(send, orderNumber, newId), done);
   };
   const checkCode = (e: FormEvent) => {
     e.preventDefault();
