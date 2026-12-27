@@ -53,7 +53,8 @@ function LinkForm({ contactId, expired, moved, onChanged }: {
   const { api } = useEnv(), zone = useDisplayZone(), question = useRef<HTMLDivElement>(null), field = useRef<HTMLInputElement>(null);
   useTakeFocus(moved, field);
   const [text, setText] = useState(""), [invalid, setInvalid] = useState(false), [shown, setShown] = useState<Shown | null>(null);
-  const toField = () => { requestAnimationFrame(() => field.current?.focus()); };
+  // The field is only there once the question is gone, so the focus moves after that render, not on the next frame.
+  const returning = useRef(false), toField = () => { returning.current = true; setShown(null); };
   const find = useIntentMutation({
     fn: async (orderNumber: string): Promise<Shown> => ({ orderNumber, ...await api.previewBuyerLink(contactId, orderNumber) }),
     onSuccess: setShown,
@@ -62,10 +63,13 @@ function LinkForm({ contactId, expired, moved, onChanged }: {
     fn: ({ orderNumber, buyer, email }: Shown, req) => api.createBuyerLink(contactId, { orderNumber, buyerId: buyer.id, email }, req),
     intentOf: ({ orderNumber, buyer, email }) => ({ contactId, orderNumber, buyerId: buyer.id, email }), onSuccess: () => onChanged(true),
     // What the owner said yes to is no longer so: they look again. A lost answer keeps the question, for a retry with the same key.
-    onError: (error) => { if (isDefinitive(error)) { setShown(null); toField(); void onChanged(false); } },
+    onError: (error) => { if (isDefinitive(error)) { toField(); void onChanged(false); } },
   });
-  useEffect(() => { if (shown) question.current?.focus(); }, [shown]);
-  const back = () => { setShown(null); confirm.reset(); toField(); };
+  useEffect(() => {
+    if (shown) question.current?.focus();
+    else if (returning.current) { returning.current = false; field.current?.focus(); }
+  }, [shown]);
+  const back = () => { confirm.reset(); toField(); };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (find.isPending) return;
