@@ -2,7 +2,7 @@ import type { ActionActor, ActionLogEntry, AgentKind, Seat, SystemActor } from "
 
 const AGENT_NAMES: Record<AgentKind, string> = {
   inquiry_followup: "Follow-up agent", appointment_reminder: "Reminder agent", review_request: "Review request agent",
-  document_intake: "Document agent", voice_receptionist: "Phone agent",
+  document_intake: "Document agent", voice_receptionist: "Phone agent", companion: "Your companion",
 };
 const SEAT_NAMES: Record<Seat, string> = {
   chief_of_staff: "Your companion", assistant: "Assistant", sales: "Sales and follow-up", front_desk: "Front desk",

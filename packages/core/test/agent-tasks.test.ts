@@ -15,7 +15,7 @@ const LEASE = 60_000, MIN = 60_000;
 const WORK = ["agent.task.claim", "agent.task.expire", "agent.task.complete", "agent.task.fail", "agent.task.wait", "agent.task.settle"];
 /** The tables of G-23, G-24 and G-26, written out: the code must match them, not itself. */
 const CATALOG: Record<Seat, { lane: string; agentKinds: string[]; actions: string[] }> = {
-  chief_of_staff: { lane: "personal_data", agentKinds: [], actions: ["agent.task.queue", "agent.task.cancel"] },
+  chief_of_staff: { lane: "personal_data", agentKinds: ["companion"], actions: ["agent.task.queue", "agent.task.cancel"] },
   assistant: { lane: "personal_data", agentKinds: ["inquiry_followup", "document_intake"], actions: ["agent.task.queue", "agent.task.cancel", ...WORK] },
   sales: { lane: "personal_data", agentKinds: [], actions: [] },
   front_desk: { lane: "personal_data", agentKinds: ["appointment_reminder", "review_request", "voice_receptionist"], actions: [] },

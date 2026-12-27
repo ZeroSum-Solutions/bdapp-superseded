@@ -25,6 +25,8 @@ export {
 } from "./inbound-email/routing.js";
 export { homeResults } from "./reads/home.js";
 export { briefingHandlers } from "./home/briefing.js";
+export { companionHandlers } from "./companion/agreement.js";
+export { createFakeCompanionModel, type CompanionModelConfig } from "./companion/model.js";
 export { firstInstantAtOrAfter, weekRanges } from "./home/week.js";
 export {
   intakeHandlers, linkIntakeItem, rejectIntakeItem, requestPublicBooking, signBookingKey, verifyBookingKey,
@@ -61,7 +63,7 @@ export {
   createCerebrasModel, createDeepSeekModel, createFakeFollowUpModel, createFakeTextModel, createFollowUpModel,
   createHangingFollowUpModel, DEEPSEEK_DEFAULT_MODEL, dueFollowUpTenants, dueKindTenants, scheduledKindRunKey,
   FAKE_MODEL_ID, FAKE_MODEL_PRICES, followUpRunId, inQuietHours, ModelBillOverrun, modelForLane, ModelTimedOut, priceUsage, runFollowUps,
-  scheduledRunKey, scheduleSlot, setGlobalAgentSwitch, stalledRuns, VENDOR_MODEL_PRICES, worstCase,
+  scheduledRunKey, scheduleSlot, setGlobalAgentSwitch, stalledRuns, CEREBRAS_MODEL_PRICES, VENDOR_MODEL_PRICES, worstCase,
   type DueFollowUpTenants, type FakeFollowUpModel, type FetchLike, type FollowUpModel, type FollowUpRunReport,
   type ModelPrice, type ModelPrices, type NoPersonalDataSource, type PersonalDataSource, type RunTimers,
   type StalledRun, type TextModel, type TextModelRequest, type TextModelResult,

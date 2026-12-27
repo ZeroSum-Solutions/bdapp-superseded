@@ -10,7 +10,7 @@ import {
   apiErrorBody, AuthUnavailable, authenticate, ConnectionsRefused, createBookingLinkProvider, createBrowserSession,
   createConnectionsSession, createDocumentIntakeSession, createEnrichmentSession, createExportSession, createFollowUpAgent,
   createOutreachSession, createShopifyClaimsSession, createTemplateSession, createTemplatedAgents, createTranscriptionSession, DatabaseUnavailable,
-  mapError, SiteStoreUnavailable, type AutomationEdgeConfig, type DocumentIntakeConfig, type EnrichmentConfigInput,
+  mapError, SiteStoreUnavailable, type AutomationEdgeConfig, type DocumentIntakeConfig, type CompanionModelConfig, type EnrichmentConfigInput,
   type FollowUpAgentConfig, type ImageDependencies, type OutreachAccessInput, type Session, type SessionCheck,
   type SiteCompiler, type StripeClient, type StripePlansClient, type TemplatedAgentsConfig, type TranscriptionConfig, type AlertsConfig,
 } from "@zs/core";
@@ -63,6 +63,8 @@ export interface AppDependencies {
   readonly alerts?: AlertsConfig;
   /** companion.md CP-2: `COMPANION`. */
   readonly companion?: boolean;
+  /** companion.md CP-17: `COMPANION_MODEL`. */
+  readonly companionModel?: CompanionModelConfig;
   readonly signUp?: SignUpApiConfig;
   readonly onError?: (error: unknown) => void; readonly ready?: () => Promise<boolean>;
 }
@@ -137,10 +139,11 @@ export function createApp(deps: AppDependencies) {
     } } : {}),
     ...(sites ? { sites } : {}), ...(images ? { images } : {}), ...(outreach ? { outreach } : {}),
     ...(deps.alerts ? { alerts: deps.alerts } : {}), ...(deps.companion === true ? { companion: true } : {}),
+    ...(deps.companionModel ? { companionModel: deps.companionModel } : {}),
   };
   const requestEdge = (c: Context<AppEnv>) => {
     const timeLeft = () => c.var.deadline - deps.clock.now().getTime();
-    return { ...edge, db: withDeadline(edge.db, c.var.signal, timeLeft), timeLeft };
+    return { ...edge, db: withDeadline(edge.db, c.var.signal, timeLeft), settleDb: edge.db, timeLeft };
   };
 
   // Anonymous, webhook, OAuth, MCP, automation, and worker routes mount before /v1 member auth.

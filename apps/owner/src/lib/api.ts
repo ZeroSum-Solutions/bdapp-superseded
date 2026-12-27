@@ -13,7 +13,9 @@ export interface Paged<T> { items: T[]; nextCursor: string | null }
 export type Me = z.output<typeof C.meReadSchema>;
 export type TurnRequest = C.CompanionTurnRequest;
 /** `intent` is text, because an installed app outlives the server's list of them. */
-export interface Answer { intent: string | null; text: string; cards: C.CompanionCard[] }
+export interface Answer { intent: string | null; text: string; cards: C.CompanionCard[]; reportId?: string }
+/** `model` is null while no model can be asked, and for a status that this app cannot read. */
+export interface CompanionHere { on: boolean; model: C.CompanionModelStatus | null }
 export interface OwnerApi {
   me(o?: Read): Promise<Me>;
   zone(o?: Read): Promise<string | null>;
@@ -33,13 +35,17 @@ export interface OwnerApi {
   alerts(o?: Read): Promise<C.AppAlertStatus>;
   addAlertDevice(token: string, o: Write): Promise<C.AlertDevice>;
   removeAlertDevice(id: string, o: Write): Promise<void>;
-  companionOn(o?: Read): Promise<boolean>;
+  companion(o?: Read): Promise<CompanionHere>;
   companionTurn(turn: TurnRequest, o: Write): Promise<Answer>;
+  agreeCompanion(terms: C.AgreeCompanionRequest, o: Write): Promise<void>;
+  revokeCompanion(o: Write): Promise<void>;
+  reportCompanion(report: C.ReportCompanionRequest, o: Write): Promise<void>;
   resumeAgents(expectedRevision: number, o: Write): Promise<void>;
 }
 const APPROVAL_PAGE = 20, THREAD_PAGE = 30;
 const rawPage = z.object({ items: z.array(z.unknown()), nextCursor: z.string().nullable() });
-const rawAnswer = z.object({ intent: z.string().nullable(), text: z.string().min(1), cards: z.array(z.unknown()) });
+const rawAnswer = z.object({ intent: z.string().nullable(), text: z.string().min(1), cards: z.array(z.unknown()), reportId: z.string().optional().catch(undefined) });
+const rawCompanion = z.object({ on: z.boolean(), model: z.unknown().optional() });
 const enc = encodeURIComponent;
 
 /** CP-9: each card alone. One that this app does not know is left out, and so is a button whose intent it would send only in part. */
@@ -103,11 +109,18 @@ export function createApi({ baseUrl, fetch, session }: { baseUrl: string; fetch:
     addAlertDevice: async (token, { idempotencyKey }) =>
       readKnown(C.alertDeviceOutputSchema, await call("POST", "/v1/alerts/devices", { body: { token }, key: idempotencyKey })).data.result,
     removeAlertDevice: async (id, { idempotencyKey }) => void await call("DELETE", `/v1/alerts/devices/${enc(id)}`, { key: idempotencyKey }),
-    companionOn: async (o) => (await get("/v1/companion", C.companionStatusSchema, o)).on,
+    async companion(o) {
+      const { on, model } = await get("/v1/companion", rawCompanion, o), known = C.companionModelStatusSchema.safeParse(model);
+      return { on, model: known.success ? known.data : null };
+    },
     async companionTurn(turn, { idempotencyKey }) {
       const { data } = readKnown(rawAnswer, await call("POST", "/v1/companion/turns", { body: turn, key: idempotencyKey }));
-      return { ...data, cards: data.cards.flatMap(readCard) };
+      const { reportId, ...answer } = data;
+      return { ...answer, cards: data.cards.flatMap(readCard), ...(reportId ? { reportId } : {}) };
     },
+    agreeCompanion: (terms, o) => act("/v1/companion/agreement", terms, o),
+    revokeCompanion: async ({ idempotencyKey }) => void await call("DELETE", "/v1/companion/agreement", { key: idempotencyKey }),
+    reportCompanion: (report, o) => act("/v1/companion/reports", report, o),
     resumeAgents: (expectedRevision, o) => act("/v1/agents/stop/resume", { expectedRevision }, o),
   };
 }

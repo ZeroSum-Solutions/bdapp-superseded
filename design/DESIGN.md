@@ -184,7 +184,9 @@ indicator.
   Read aloud sits in the tray header and shows only where the browser has a voice.
 - **AI companion** (owner app, Home): where it is on, one compact tray between the page title and the briefing: a
   growing text field and Send on one row. Its answer takes the briefing's place as one bold sentence, a Back button and
-  the cards of the screens they come from. No chat bubbles, no avatar and no sparkle icon.
+  the cards of the screens they come from. No chat bubbles, no avatar and no sparkle icon. The question about the AI model
+  is a plain card under an answer that says "not understood", with Agree and Not now; Account holds the same words and the
+  way back. "Report this answer" is a quiet text button that opens four reasons in place.
 - **Needs you** (Home): three linked cards under the briefing on every screen: waiting conversations, the
   next appointment, and connections that need action.
 - **Card** (Cult UI Minimal Card, MIT): hairline card with a small lift on hover (`card-live`).

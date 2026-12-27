@@ -1,7 +1,8 @@
 import { ApiError } from "@zs/client";
 import { describe, expect, it, vi } from "vitest";
 import { createApi, type Answer, type TurnRequest } from "../src/lib/api";
-import { createCompanion, createNotice, undoUntil, UNDO_MS } from "../src/lib/companion";
+import { createCompanion, createNotice, modelOffer, undoUntil, UNDO_MS } from "../src/lib/companion";
+import { COMPANION_WORDING_VERSION } from "@zs/contracts";
 import type { Fetch } from "../src/lib/request";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -111,12 +112,12 @@ describe("CP-11: decisions beside a turn", () => {
   });
   it("starts no turn during another write, and shows how things stand after it", async () => {
     const t = companion(answer({ intent: "agents" }), answer()); let finish = () => {};
-    const work = t.c.after(() => new Promise<void>((done) => { finish = done; }), { kind: "agents" }, "UTC");
+    const work = t.c.after(() => new Promise<void>((done) => { finish = done; }), { intent: { kind: "agents" } }, "UTC");
     t.c.type("show Uma"); await t.c.send("UTC");
     expect([t.calls.length, t.c.state().busy]).toEqual([0, true]);
     finish(); await work;
     expect([t.calls.map((x) => x.body), t.c.state().busy, t.c.state().text]).toEqual([[{ zone: "UTC", intent: { kind: "agents" } }], false, "show Uma"]);
-    await t.c.after(async () => { throw new Error("no"); }, { kind: "agents" }, "UTC");
+    await t.c.after(async () => { throw new Error("no"); }, { intent: { kind: "agents" } }, "UTC");
     expect([t.calls.length, t.c.state().busy]).toEqual([1, false]);
   });
 });
@@ -131,5 +132,42 @@ describe("CP-11: the AI notice", () => {
     await notice.forget();
     expect(await notice.due("a")).toBe(true);
     expect(await createNotice({ ...store, read: async () => { throw new Error("locked"); } }).due("a")).toBe(true);
+  });
+});
+
+describe("CP-16: the model", () => {
+  const terms = { provider: "cerebras", wordingVersion: COMPANION_WORDING_VERSION }, model = { ...terms, agreed: false, state: "on" as const };
+  const reading = (body: unknown) => {
+    const fetch = vi.fn<Fetch>(async () => new Response(JSON.stringify(body), { status: 200 }));
+    return { fetch, api: createApi({ baseUrl: "https://api.test", fetch, session: { accessToken: async () => "token" } }) };
+  };
+  it("keeps the companion on when it cannot read how the model stands", async () => {
+    expect(await reading({ on: true }).api.companion()).toEqual({ on: true, model: null });
+    expect(await reading({ on: true, model }).api.companion()).toEqual({ on: true, model });
+    expect(await reading({ on: true, model: { ...model, state: "paused" } }).api.companion()).toEqual({ on: true, model: null });
+  });
+  it("offers it only to who can turn it on, and only with words it knows", () => {
+    expect(modelOffer(model, false)?.agree).toBe("Agree");
+    expect(modelOffer({ ...model, state: "off" }, true)?.body.join(" ")).toContain("Cerebras");
+    for (const [m, owner] of [[null, true], [{ ...model, agreed: true }, true], [{ ...model, state: "off" as const }, false],
+      [{ ...model, state: "stopped" as const }, true], [{ ...model, provider: "someone" }, true], [{ ...model, wordingVersion: 999 }, true]] as const)
+      expect(modelOffer(m, owner)).toBeNull();
+  });
+  it("sends the terms, the way back and a report without any words", async () => {
+    const { fetch, api } = reading({}), o = { idempotencyKey: "key" };
+    await api.agreeCompanion(terms, o); await api.revokeCompanion(o); await api.reportCompanion({ reportId: id(8), reason: "harmful" }, o);
+    expect(fetch.mock.calls.map(([url, init]) => [init.method, url.slice(16), init.body ? JSON.parse(String(init.body)) : null])).toEqual([
+      ["POST", "/v1/companion/agreement", terms], ["DELETE", "/v1/companion/agreement", null], ["POST", "/v1/companion/reports", { reportId: id(8), reason: "harmful" }]]);
+    expect(await reading({ ...answer(), reportId: id(8) }).api.companionTurn({ zone: "UTC", say: "x" }, o)).toEqual(answer({ reportId: id(8) }));
+  });
+  it("asks the same sentence again under a new key after Agree, and not after a refusal", async () => {
+    const t = companion(answer({ intent: null, cards: [] }), answer());
+    t.c.type("anyone been in touch"); await t.c.send("UTC");
+    const { asked } = t.c.state();
+    expect([asked, t.c.state().later]).toEqual([{ say: "anyone been in touch" }, false]);
+    await t.c.after(async () => { throw new Error("refused"); }, asked!, "UTC"); expect(t.calls).toHaveLength(1);
+    await t.c.after(async () => undefined, asked!, "UTC");
+    expect([t.calls.map((x) => x.key), t.calls[1]!.body]).toEqual([["key-1", "key-2"], { zone: "UTC", say: "anyone been in touch" }]);
+    t.c.notNow(); expect(t.c.state().later).toBe(true);
   });
 });

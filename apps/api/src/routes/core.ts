@@ -69,6 +69,9 @@ export const CORE_V1_ROUTES = [
   ["/v1/companion", routes([
     ["get", "/", (c) => s(c).companionStatus()],
     ["post", "/turns", async (c) => s(c).companionTurn(await body(c), key(c))],
+    ["post", "/agreement", async (c) => s(c).agreeCompanion(await body(c), key(c))],
+    ["delete", "/agreement", (c) => s(c).revokeCompanion(key(c))],
+    ["post", "/reports", async (c) => s(c).reportCompanion(await body(c), key(c))],
   ])],
   ["/v1", routes([
     ["get", "/wallet", (c) => s(c).getWallet()],

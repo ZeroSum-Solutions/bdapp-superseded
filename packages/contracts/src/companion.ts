@@ -4,7 +4,7 @@ import { homeBriefingSchema } from "./briefing.js";
 import { homeResultsSchema } from "./home.js";
 import { MAX_REPLY_LENGTH, replyBodySchema, replyStatusSchema, threadSummarySchema } from "./inbox.js";
 import { bookingSummarySchema } from "./intake.js";
-import { idSchema, instantSchema, nonnegInt, obj, trimmedPgText } from "./primitives.js";
+import { actionOutSchema, emptyObjectSchema, idSchema, instantSchema, nonnegInt, obj, tenantCmd, trimmedPgText } from "./primitives.js";
 
 /** The companion (companion.md CP-1..CP-10): a sentence or a tap becomes one intent of this list, and only the server acts on it. */
 export const MAX_SAY = 5_200, COMPANION_NAME_MAX = 100, COMPANION_CARDS_MAX = 4, COMPANION_CHOICES_MAX = 5;
@@ -72,7 +72,50 @@ export type CompanionCardOf<K extends CompanionCardKind> = Extract<CompanionCard
 export const companionAnswerSchema = obj({
   intent: z.enum(COMPANION_INTENT_KINDS).nullable(), text: z.string().min(1).max(1_000),
   cards: z.array(companionCardSchema).max(COMPANION_CARDS_MAX),
+  /** CP-16: the model request behind this answer, for "Report this answer". Absent when no model was used. */
+  reportId: idSchema.optional(),
 });
 export type CompanionAnswer = z.infer<typeof companionAnswerSchema>;
-export const companionStatusSchema = obj({ on: z.boolean() });
+
+/** CP-16. Raise the version whenever a word of `companionDisclosure` changes: every member is then asked again. */
+export const COMPANION_WORDING_VERSION = 1;
+export const companionProviderSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/);
+const PROVIDER_NAMES: Readonly<Record<string, string>> = Object.freeze({ cerebras: "Cerebras", fake: "a test model on this computer" });
+export interface CompanionDisclosure { readonly title: string; readonly body: readonly string[]; readonly agree: string }
+/** What the member reads before Agree. `null`: this build does not know that provider or wording, so it must not ask. */
+export function companionDisclosure(provider: string, wordingVersion: number): CompanionDisclosure | null {
+  if (wordingVersion !== COMPANION_WORDING_VERSION || !Object.hasOwn(PROVIDER_NAMES, provider)) return null;
+  const name = PROVIDER_NAMES[provider]!;
+  return {
+    title: "Let the companion ask an AI model?",
+    body: [
+      `When it does not recognise a sentence, it can ask an AI model run by ${name} what you meant.`,
+      "It sends your sentence as you typed it, with today's date and whether a customer is open on your screen. "
+        + "A name or a message you typed is part of that. Nothing is added from your customer list.",
+      "The model only picks what to show you. It can't send, approve or change anything. You can turn this off for yourself in Account.",
+    ],
+    agree: "Agree",
+  };
+}
+/** CP-16. `off`: only an owner's Agree turns it on. `stopped`: an owner has to resume the agents or this one first. */
+export const companionModelStatusSchema = obj({
+  provider: companionProviderSchema, wordingVersion: z.number().int().min(1), agreed: z.boolean(), state: z.enum(["on", "off", "stopped"]),
+});
+export type CompanionModelStatus = z.infer<typeof companionModelStatusSchema>;
+export const COMPANION_AGREE_ACTION = "companion.agreement.give", COMPANION_REVOKE_ACTION = "companion.agreement.revoke";
+export const COMPANION_REPORT_ACTION = "companion.answer.report", COMPANION_TARGET = "companion";
+const companionCmd = tenantCmd(COMPANION_TARGET);
+export const agreeCompanionRequestSchema = obj({ provider: companionProviderSchema, wordingVersion: z.number().int().min(1).max(1_000_000) });
+export type AgreeCompanionRequest = z.infer<typeof agreeCompanionRequestSchema>;
+export const agreeCompanionCommandSchema = companionCmd(COMPANION_AGREE_ACTION, agreeCompanionRequestSchema);
+export const revokeCompanionCommandSchema = companionCmd(COMPANION_REVOKE_ACTION, emptyObjectSchema);
+export const companionAgreementOutputSchema = actionOutSchema(obj({ agreed: z.boolean() }));
+export const companionReportReasonSchema = z.enum(["wrong_meaning", "wrong_customer", "harmful", "other"]);
+export type CompanionReportReason = z.infer<typeof companionReportReasonSchema>;
+export const reportCompanionRequestSchema = obj({ reportId: idSchema, reason: companionReportReasonSchema });
+export type ReportCompanionRequest = z.infer<typeof reportCompanionRequestSchema>;
+export const reportCompanionCommandSchema = companionCmd(COMPANION_REPORT_ACTION, reportCompanionRequestSchema);
+export const companionReportOutputSchema = actionOutSchema(obj({ reported: z.literal(true) }));
+/** `model` is there only while `COMPANION_MODEL=on` (CP-16). */
+export const companionStatusSchema = obj({ on: z.boolean(), model: companionModelStatusSchema.optional() });
 export type CompanionStatus = z.infer<typeof companionStatusSchema>;

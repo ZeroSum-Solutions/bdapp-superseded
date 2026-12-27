@@ -1072,12 +1072,14 @@ against the pinned Supabase Root 2021 CA.
    | `SHOPIFY_BILLING_APP_HANDLE` | yes | no |
    | `CALENDAR_WORKER`, `CALENDAR_DATABASE_URL`, `CALENDAR_RUN_BUDGET_MS`, `CALENDAR_INTERVAL_MS`, `GOOGLE_TOKEN_PRIVATE_KEY`, `GOOGLE_WEBHOOK_URL`, `GOOGLE_EVENT_TITLE` | **no** | yes |
    | `ACTIVEPIECES_WEBHOOK_WORKER`, `ACTIVEPIECES_DATABASE_URL`, `ACTIVEPIECES_WORKER_ID`, `ACTIVEPIECES_RUN_BUDGET_MS`, `ACTIVEPIECES_CLAIM_LIMIT`, `ACTIVEPIECES_REQUEST_TIMEOUT_MS`, `ACTIVEPIECES_MAX_ATTEMPTS`, `ACTIVEPIECES_INTERVAL_MS` (this row does not cover `ACTIVEPIECES_KEY_SECRET`: the API needs it for the owner routes) | **no** | yes |
-   | `FOLLOWUP_AGENT`, `FOLLOWUP_DATABASE_URL`, `FOLLOWUP_SERVICE_DATABASE_URL`, `FOLLOWUP_MODEL`, `FOLLOWUP_SLOT_MINUTES`, `FOLLOWUP_MAX_CANDIDATES`, `FOLLOWUP_MODEL_TIMEOUT_MS`, `FOLLOWUP_RUN_BUDGET_MS`, `FOLLOWUP_INTERVAL_MS`, `AGENT_MODEL_PERSONAL_DATA`, `AGENT_MODEL_NO_PERSONAL_DATA`, `AGENT_TEMPLATED`, `AGENT_TEMPLATED_MAX_CANDIDATES`, `AGENT_STALL_AFTER_MS`, `CEREBRAS_API_KEY`, `CEREBRAS_MODEL`, `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL`, `COMPOSIO_API_KEY` | **no** | yes |
+   | `FOLLOWUP_AGENT`, `FOLLOWUP_DATABASE_URL`, `FOLLOWUP_SERVICE_DATABASE_URL`, `FOLLOWUP_MODEL`, `FOLLOWUP_SLOT_MINUTES`, `FOLLOWUP_MAX_CANDIDATES`, `FOLLOWUP_MODEL_TIMEOUT_MS`, `FOLLOWUP_RUN_BUDGET_MS`, `FOLLOWUP_INTERVAL_MS`, `AGENT_MODEL_NO_PERSONAL_DATA`, `AGENT_TEMPLATED`, `AGENT_TEMPLATED_MAX_CANDIDATES`, `AGENT_STALL_AFTER_MS`, `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL`, `COMPOSIO_API_KEY` | **no** | yes |
    | `OUTREACH_WORKER`, `OUTREACH_DATABASE_URL`, `OUTREACH_RUNTIME_DATABASE_URL`, `OUTREACH_GOOGLE_CLIENT_ID`, `OUTREACH_GOOGLE_CLIENT_SECRET`, `OUTREACH_TOKEN_PRIVATE_KEY`, `OUTREACH_SEND_ENABLED`, `OUTREACH_GMAIL_BASE_URL`, `OUTREACH_MAILBOX_DAILY_LIMIT`, `OUTREACH_SENDS_PER_TICK`, `OUTREACH_MIN_GAP_MS`, `OUTREACH_PROBE_DELAY_MS`, `OUTREACH_RUN_BUDGET_MS` | **no** | yes |
    | `INTAKE_SWEEP_WORKER`, `INTAKE_SWEEP_DATABASE_URL`, `INTAKE_SWEEP_SERVICE_DATABASE_URL`, `INTAKE_SWEEP_BATCH`, `INTAKE_SWEEP_RUN_BUDGET_MS` (with `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, listed above) | **no** | yes |
    | `WEB_PUSH_PUBLIC_KEY` (no secret) | yes (lets owners turn alerts on) | yes (the same value) |
    | `APP_ALERTS` (no secret) | yes (the same, in the owner app) | yes |
    | `COMPANION` (no secret) | yes (`on` turns on `/v1/companion/turns`) | no |
+   | `COMPANION_MODEL` (no secret) | yes (`on` lets the companion ask a model; it needs `COMPANION=on` and the next row) | no |
+   | `AGENT_MODEL_PERSONAL_DATA`, `CEREBRAS_API_KEY`, `CEREBRAS_MODEL` | only with `COMPANION_MODEL=on` | yes |
    | `APPROVAL_ALERTS_WORKER`, `APPROVAL_ALERTS_DATABASE_URL`, `APPROVAL_ALERTS_SERVICE_DATABASE_URL`, `APPROVAL_ALERTS_RUN_BUDGET_MS`, `WEB_PUSH_PRIVATE_KEY`, `WEB_PUSH_CONTACT`, `EXPO_PUSH_ACCESS_TOKEN` | **no** | yes |
    | `OUTREACH_TENANTS` (the tenant allowlist, comma-separated tenant UUIDs; no secret) | yes (turns `/v1/outreach` on) | yes |
    | `ENRICHMENT_WORKER`, `ENRICHMENT_DATABASE_URL`, `ENRICHMENT_WORKER_ID`, `ENRICHMENT_CLAIM_LIMIT`, `ENRICHMENT_MAX_ATTEMPTS`, `ENRICHMENT_PROVIDER_TIMEOUT_MS`, `ENRICHMENT_INTERVAL_MS`, `TREG_TOKEN`, `TREG_BASE_URL` | **no** | no (the Mac's enrichment worker) |
@@ -1097,10 +1099,15 @@ against the pinned Supabase Root 2021 CA.
    instance, then set `WEB_PUSH_PUBLIC_KEY`. Without the migration, the new API cannot change an owner
    to staff. An old instance makes the change but leaves that owner's phones registered for alerts.
 
-   `CEREBRAS_*`, `DEEPSEEK_*` and `AGENT_MODEL_*` are worker-only because `POST /v1/agents/followup/runs`
-   and the template-suggestion route are not wired in `createServer` today. Wiring them into the API
-   needs a decision first (for example, async dispatch to the workers project); the API bundle test
-   fails if those names reach the API bundle.
+   Decided on 2026-12-27 (companion.md CP-17): the API may hold the personal-data lane's vendor and key,
+   because the companion asks its model inside the owner's request, for at most 4 seconds.
+   `DEEPSEEK_*` and `AGENT_MODEL_NO_PERSONAL_DATA` stay worker-only, and so do the agents themselves:
+   `POST /v1/agents/followup/runs` and the template-suggestion route are not wired in `createServer`.
+   The API bundle test fails if a worker-only name reaches the API bundle.
+
+   To turn the companion's model on: apply `20261227200000_companion_model.sql`, deploy the workers, the
+   API and the dashboard (an old dashboard refuses the new agent kind in its lists), then set
+   `COMPANION_MODEL=on`. Nobody's sentence goes to the vendor before an owner agrees in the app.
 
    **Known limits of the split.** (1) The API still requires the configured image vendor's key to
    start (image-port.md IM-21), so `KIE_API_KEY` or `FAL_API_KEY` must be set on the API project

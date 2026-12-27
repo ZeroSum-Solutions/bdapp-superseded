@@ -1,7 +1,7 @@
 // M2a owner/staff permission matrix enforced in core under zs_runtime.
 import { createECDH, createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ORDER_REPLY_DRAFT_ACTION, ROLE_PERMISSIONS, TASK_ACTIONS, TenantDenied, roleCan, type Permission } from "@zs/contracts";
+import { COMPANION_WORDING_VERSION, ORDER_REPLY_DRAFT_ACTION, ROLE_PERMISSIONS, TASK_ACTIONS, TenantDenied, roleCan, type Permission } from "@zs/contracts";
 import { ACTION_PERMISSIONS, PAYLOAD_PERMISSION_ACTIONS, type Session } from "../src/edge/session.js";
 import { PUBLIC_REQUEST_ACTION } from "../src/intake/public-request.js";
 import { templateHandlers } from "../src/templates/handlers.js";
@@ -9,7 +9,8 @@ import { templatedKindHandlers } from "../src/templates/send.js";
 import { createPublicSession } from "../src/edge/public-session.js";
 import {
   AGENT_ACTIONS, agentActorId, agentHandlers, agentStopHandlers, agentTaskHandlers, alertHandlers, approvalHandlers, bookingCancelHandlers, bookingContactHandlers, bookingHandlers,
-  bookingOutcomeHandlers, bookingSelfServiceHandlers, briefingHandlers, browserHandlers, businessHandlers, calendarHandlers, clearPlanGrant, connectionHandlers,
+  bookingOutcomeHandlers, bookingSelfServiceHandlers, briefingHandlers, browserHandlers, businessHandlers, calendarHandlers, clearPlanGrant, companionHandlers, connectionHandlers,
+  createFakeCompanionModel, FAKE_MODEL_PRICES,
   createFakeImageWorkflowPort, createImageWorker, createMemorySiteStore, crmHandlers, dealDetailsHandlers, documentIntakeHandlers,
   enrichmentHandlers, exportHandlers, generateSealKeyPair, imageHandlers, inboxHandlers, intakeHandlers, memberHandlers, outreachHandlers,
   parseImageConfig, parseSealPublicKey, pendingGrantId, plainSiteCompiler, planHandlers, sealRefreshToken, setupHandlers,
@@ -26,7 +27,8 @@ const BY_PERM: Record<string, string[]> = {
   customers: ["crm.contact.create-or-find", "crm.deal.create", "crm.deal.move-stage", "crm.deal.set-details",
     "crm.stage.create", "crm.stage.rename", "crm.stage.reorder", "crm.stage.archive", "crm.stage.restore", "contact.enrichment.block"],
   "inbox.drafts": ["inbox.reply.draft", "inbox.reply.discard", "inbox.reply.undo", "inbox.reply.send", ORDER_REPLY_DRAFT_ACTION, "agent.kill", "agent.kind.kill", "browser.kill",
-    "agent.tenant.stop", "agent.send.discard", "home.briefing.open"],
+    "agent.tenant.stop", "agent.send.discard", "home.briefing.open",
+    "companion.agreement.give", "companion.agreement.revoke", "companion.answer.report"],
   approve: ["inbox.reply.resume", "inbox.reply.rebind", "approval.approve", "approval.reject", "agent.send.release",
     "alert.device.add", "alert.device.remove"],
   intake: ["intake.item.link", "intake.item.reject"],
@@ -68,7 +70,8 @@ const connections = { orderReplies: true, connector: {} as ConnectorPort, stateS
   shopify: { orderLookup: async () => ({ outcome: "not_matched" as const }) } as unknown as ShopifyPort };
 const push = createECDH("prime256v1").generateKeys().toString("base64url");
 const testerCodes = { limiter: { take: async () => ({ ok: true as const }) } };
-const extra = () => ({ alerts: { publicKey: push }, connections, bookingKeys, billing: { stripe, plans: stubPlans() }, calendar: cal, sites, images, testerCodes, companion: true });
+const extra = () => ({ alerts: { publicKey: push }, connections, bookingKeys, billing: { stripe, plans: stubPlans() }, calendar: cal, sites, images, testerCodes, companion: true,
+  companionModel: { provider: "fake", model: createFakeCompanionModel(), prices: FAKE_MODEL_PRICES } });
 const sFor = (actor: string, tid = t.tenantId): Session => env.session(tid, actor, extra());
 const ownerS = () => sFor(t.ownerId);
 const png = () => rgbaPng(shade++ % 250 + 1, 2);
@@ -181,6 +184,15 @@ function operations(s: Session, actorId: string = randomUUID()) {
       draftOrderReply: () => s.draftOrderReply({ contactId: t.contactId, orderNumber: "1001" }, k()),
       discardReply: async () => s.discardReply(await ownDraft(), {}, k()),
       listThreads: () => s.listThreads({}),
+      agreeCompanion: async () => {
+        await env.service((tx) => tx.query("INSERT INTO agent_settings (tenant_id,agent_kind,config,enabled,updated_at) VALUES ($1,'companion','{}',true,$2) "
+          + "ON CONFLICT (tenant_id,agent_kind) DO UPDATE SET enabled=true", [t.tenantId, NOW]));
+        return s.agreeCompanion({ provider: "fake", wordingVersion: COMPANION_WORDING_VERSION }, k()); },
+      revokeCompanion: () => s.revokeCompanion(k()),
+      reportCompanion: async () => { const id = k();
+        await env.service((tx) => tx.query("INSERT INTO agent_model_calls (tenant_id,id,call_key,agent_kind,lane,model,cost_micros,outcome,subject_id,created_at) "
+          + "VALUES ($1,$2,$2::uuid::text,'companion','personal_data','fake',1,'ok',$2,$3)", [t.tenantId, id, NOW]));
+        return s.reportCompanion({ reportId: id, reason: "other" }, k()); },
       homeBriefing: () => s.homeBriefing({}), openBriefing: () => s.openBriefing({ asOf: NOW }, k()),
       getThread: async () => { await ownDraft(); return s.getThread(`c_${t.contactId}`); },
       getFollowUpStatus: () => s.getFollowUpStatus(), killFollowUp: () => s.killFollowUp({ note: "Stop" }, k()),
@@ -308,7 +320,7 @@ describe("permission map and session matrix", () => {
       ...sourceHandlers, ...topUpHandlers, ...planHandlers, ...testerCodeHandlers, ...calendarHandlers, ...connectionHandlers, ...siteHandlers, ...agentHandlers,
       ...templateHandlers, ...templatedKindHandlers, ...browserHandlers, ...businessHandlers, ...imageHandlers, ...enrichmentHandlers,
       ...outreachHandlers, ...documentIntakeHandlers, ...setupHandlers, ...agentTaskHandlers, ...agentStopHandlers,
-      ...alertHandlers, ...exportHandlers, ...briefingHandlers,
+      ...alertHandlers, ...exportHandlers, ...briefingHandlers, ...companionHandlers,
     }).filter((a) => !excluded.has(a)).sort();
     expect([...PAYLOAD_PERMISSION_ACTIONS].sort()).toEqual(["approval.request", "approval.revoke", "source.observe"]);
     expect(Object.keys(ACTION_PERMISSIONS).sort()).toEqual(registered);
