@@ -82,7 +82,7 @@ export const signedDispatch = (config: SignedDispatchConfig, offMessage: string)
 };
 
 export function connectionsInternalRoutes(config: SignedDispatchConfig & {
-  readonly worker: Pick<ConnectionsWorker, "link" | "complete" | "cancel" | "run" | "disconnect" | "orderLookup" | "takeNonce"> | null;
+  readonly worker: Pick<ConnectionsWorker, "link" | "complete" | "cancel" | "run" | "disconnect" | "orderLookup" | "orderBuyer" | "takeNonce"> | null;
   readonly native?: ShopifyWorkerOps | null;
 }) {
   const app = new Hono().use("*", responseHeaders);

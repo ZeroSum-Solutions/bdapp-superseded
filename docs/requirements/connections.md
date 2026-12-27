@@ -1,12 +1,18 @@
 # Connections: one place a business connects its outside accounts
 
-Status: revision 7 (2026-12-27). Built: the managed tier and the native Shopify tier (C-18 to
-C-30), and order replies of revisions 5 and 7 (C-31 to C-34, C-43; matrix: `conformance.md`), which ship switched off;
+Status: revision 8 (2026-12-27). Built: the managed tier and the native Shopify tier (C-18 to
+C-30), and order replies of revisions 5, 7 and 8 (C-31 to C-34, C-43, C-44; matrix: `conformance.md`), which ship switched off;
 the Etsy, Klaviyo, Shippo and Faire connections of revision 6 (C-35 to C-42), each off until its keys are set. The App Store listing was submitted on 2026-11-08
 and was awaiting review on 2026-11-20. Code follows this file; a change to a
 numbered rule needs a new revision of this file first. Extends `hub-access.md` (H-1..H-12):
 connection reads are new `/mcp` tools behind a new scope, under the same token guard,
 limits and usage rules. Reuses the connect shapes of `google-calendar.md` (G-1, G-2, G-4).
+
+Revision 8 (2026-12-27, part of ZSB-85): order replies can answer for Faire. Faire gives no buyer email, so neither the address
+match nor a one-time code can work there. Added: C-44, after C-43: an owner ties one customer to one Faire retailer, after seeing which
+retailer an order belongs to. **This changes C-31's rule** that a member's word counts for nothing, for Faire only, so it has a switch of
+its own, off by default, which stays off until the owner of this product accepts the change. Changed with it: C-31 (that exception), C-34
+(what the link holds, and its erasure), C-40 (one more Faire scope and path), C-42 (the switch) and C-43 (which stores are asked). Nothing changes for Shopify or Etsy.
 
 Revision 7 (2026-12-27, part of ZSB-85): order replies also answer for Etsy. Added: C-43, after C-42. Changed: C-32 (Shopify's
 part only; what holds for every store moved to C-43 in words, not in meaning), C-33 (it asks every store that can answer), C-34 (a disconnect
@@ -1177,7 +1183,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   - **What counts for nothing.** The number they quote, a name, a phone, an amount, a postcode, the
     address typed on a request (`submitted_email`, which can differ from the contact's after an owner
     links it), the text of the message, or a member saying "it is them". No screen, token or model can
-    state that a requester matched.
+    state that a requester matched. The one exception is the owner's link for Faire (C-44, revision 8), behind its own switch.
   - **What the match proves.** A website request carries a typed address, so a match does not prove who
     typed it. It proves that the answer can reach only the buyer's own mailbox: a stranger who types the
     buyer's address gets nothing, and the buyer gets an email about their own order. Inbound mail (`inbound-email.md`)
@@ -1339,6 +1345,9 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
       tenant's `oauth` Etsy connections, moves their `updated_at` and erases that buyer's replies, so a lookup in flight drafts nothing. It has a dry run, and never
       prints or records the address or a number: only how many replies.
     - The withdrawn proposal's note says which it was.
+  - **Faire (C-44).** Beside the places above, the hub holds the link: the retailer's ID and name and the customer's address (`buyer_links`), and the link's ID on
+    the reply. The actions that make and end a link hold only our own IDs. A link that has ended keeps none of the three. Disconnecting Faire erases the replies as for Etsy and ends
+    every link of that connection in the same transaction. `db:hosted-order-erase --toolkit faire` erases a buyer's replies as for Etsy, and with an email also ends the links made for that address.
   - **Agent tasks are not covered yet.** A task of type `order_reply` (`agents.md` G-27) would keep the contact, the connection and
     Shopify's order ID in its row, its actions and their events. Nothing queues or works one today, and no agent or seat may draft an
     order reply. Whoever turns that on extends this erasure first. It takes a migration: the service role may only read `agent_tasks`, its guard
@@ -1416,7 +1425,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
 - **C-40 Read-only, by a fixed list.** Each provider has a list of `GET` paths in code. A path outside
   the list cannot be built, and nothing but the token, revoke and those paths is ever called.
   - Scopes asked: Etsy `shops_r transactions_r`; Klaviyo `accounts:read campaigns:read lists:read metrics:read`; Faire
-    `READ_BRAND READ_ORDERS READ_SHIPMENTS`. **Shippo has one scope, `*`, which also allows buying labels.** Our list is what keeps
+    `READ_BRAND READ_ORDERS READ_SHIPMENTS READ_RETAILER` (the last since revision 8: the public name of a retailer, C-44). **Shippo has one scope, `*`, which also allows buying labels.** Our list is what keeps
     that token read-only, so a test proves that no write can be built.
   - Hosts are fixed. A redirect is not followed. Time is bounded as in C-10. An answer over 4 MiB, or a token answer over
     64 KiB, is refused.
@@ -1442,6 +1451,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   - A toolkit opens on production after its pilot run on a real account and, for Etsy and Faire, the
     provider's approval of the app.
   - The worker of this tier reads `ORDER_REPLIES` too, the same variable as C-32 with the same default.
+  - `ORDER_REPLY_LINKS` (`on` or `off`, default `off`), in this worker and in the API: C-44. It does nothing without `ORDER_REPLIES`.
 - **C-43 Order replies from Etsy, and from more than one store (added 2026-12-27).** C-31, C-33 and C-34 hold as they stand.
   - **The operation.** `order_lookup` on the connections worker (`POST /internal/connections/order_lookup`), body
     `{tenantId, toolkit: "etsy", orderNumber, replyEmail}`, signed like the others. It gives the answers of C-32, with the same bounds. Off by default:
@@ -1463,8 +1473,8 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
     and no shipment, `no_shipping_needed`; marked shipped, `shipped`; a shipment on an order not marked shipped, or a full refund, `unknown`; a physical item,
     `not_shipped`; otherwise `unknown`. Each Etsy shipment is one shipment with at most one parcel (carrier and tracking number, C-32's bounds) and is `shipped` when Etsy gives the
     time it told the buyer, or when the order is marked shipped, else `unknown`. Etsy gives no tracking link, so none is made up.
-  - **More than one store.** The API asks each store that the business has connected and that can answer: Shopify on the native tier, and Etsy where `CONNECTIONS_OAUTH_TOOLKITS` has it. A row in
-    `reauthorize` counts. One request is charged once, however many stores it asks, and they are asked side by side.
+  - **More than one store.** The API asks each store that the business has connected and that can answer: Shopify on the native tier, Etsy where `CONNECTIONS_OAUTH_TOOLKITS` has it, and Faire
+    under C-44's conditions. A row in `reauthorize` counts. One request is charged once, however many stores it asks, and they are asked side by side.
     - Exactly one match is the answer, whatever the other store said: only the buyer's own mailbox gets it.
     - Two matches are no match, as two orders with one name are (C-31).
     - With no match, one store that could not be read makes the whole request fail (C-33), since the order may be there. When several
@@ -1474,6 +1484,36 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   - **Logs.** One `order_lookup` line as in C-32, with the toolkit. Etsy's 404 for the receipt gets no line of its own, so the log does not tell
     an unknown number from another buyer's order. Every other failed call has its line.
   - Deploy order: the workers first, then the API. A worker from before this revision has no such route, which reads as a store that does not answer (503).
+- **C-44 Order replies from Faire, by an owner's link (added 2026-12-27, revision 8).** Faire's API gives no email or other contact detail of a buyer, only a retailer's ID. So C-31's
+  match cannot be made, and there is no address to send a one-time code to. What stands in for the match is a *link* that an owner made earlier: this customer, at this address, buys for this retailer.
+  - **Off by default, twice.** Faire is asked only where `ORDER_REPLIES` and `ORDER_REPLY_LINKS` are both on, in the worker and in the API, and `CONNECTIONS_OAUTH_TOOLKITS` has `faire`. With the links
+    switched off the routes below are 404 and order replies are exactly those of C-43. Turning it on needs the owner's yes to the change of C-31, Faire's approval of the app with `READ_RETAILER`, and a pilot.
+  - **The link** (`buyer_links`) holds the contact, the connection, the retailer's ID and name, the contact's address at that moment, who made it and when, and its end: 12 months later. A contact has at most
+    one that has not ended. It is *live* while it has not ended or expired, its connection is still connected (one that needs connecting again counts, as in C-43), and the contact's address is still the one it was made for.
+  - **Making it** takes permission `integrations`, which only owners have, and two steps. No automation token or agent has a way to it, and it can never be a proposal.
+    - `POST /v1/contacts/:id/buyer-link/preview {orderNumber}` reads one Faire order and the public profile of its retailer, and answers `{buyer: {id, name}, email}`. It writes nothing.
+    - `POST /v1/contacts/:id/buyer-link {orderNumber, buyerId, email}` with an `Idempotency-Key` reads both again. It is refused (409 `concurrent_update`) unless the order's retailer and the contact's address are still
+      those that the owner was shown. Then, in one transaction, it locks the connection as C-33 does, ends an expired link, and writes the new one. An unexpired one is 409 `already_linked`.
+    - A number that is no order of this shop is 409 `order_not_found`: an owner may know that. The other refusals and the two buckets are those of C-33.
+    - The action's payload, result and event have our own IDs only: no number, retailer or address.
+  - **Seeing and ending it.** `GET /v1/contacts/:id/buyer-link` and `POST /v1/contacts/:id/buyer-link/end`, same permission. Ending it withdraws every open or given approval of the replies drafted through it, also
+    on a plan that is read-only. A send that was queued finds its approval gone (`delivery.md` D-6).
+  - **The operations.** On the connections worker, signed like the others. `order_lookup` takes `{tenantId, toolkit: "faire", orderNumber, buyerId}` in place of `replyEmail`. `order_buyer` takes `{tenantId, toolkit: "faire",
+    orderNumber}` and answers `matched {connectionId, buyerId, buyerName}` or one of C-32's other answers. Both load and re-read the connection as in C-43.
+  - **The number.** Faire shows an order's `display_id` in capitals; its API ID is `bo_` and the same in small letters. 1 to 40 letters and digits; any other number cannot be a Faire order: `not_matched`, with no call.
+  - **`not_matched` needs a complete answer.** It is said when the order was read and its `retailer_id` is another one, or when Faire answers 404 and a read of the brand's own profile then succeeds and is the
+    connected brand. An order whose ID or shown number is not what was asked for, or that has no usable retailer or date, is `unavailable`.
+  - **Compare in the worker.** The order's retailer is compared there, exactly. An answer to `order_lookup` never has it, nor does a log.
+  - **When the API asks Faire.** Only for a contact with a live link. For any other contact Faire is not asked, and its connection does not count as a store that could answer: the member and the customer hear what
+    C-43 says without it. A match counts only when its connection is the link's.
+  - **The draft** is C-33's, with one more check in its transaction: after the connection it locks the link and requires it to be live and the one the lookup used (409 `concurrent_update`). The reply keeps the link's ID.
+    A proposal, an approval and a send of that reply need the link to be live still. When it is not they are refused with 409 `order_reply_address`, and the way forward is a new lookup.
+  - **The order in our words.** `placedAt` is `created_at`. `CANCELED` is `cancelled`, with progress `unknown`. `NEW`, `BACKORDERED` and `PENDING_RETAILER_CONFIRMATION` are `not_shipped` and `PROCESSING` is `preparing`, each
+    `unknown` when there is a shipment all the same. `PRE_TRANSIT` is `unknown`: a label is no shipment. `IN_TRANSIT` and `DELIVERED` are `shipped`. Any other state is `unknown`. Faire has no state per
+    shipment, so each says `delivered` or `shipped` when the order does, else `unknown`. It has at most one parcel, and no tracking link, since Faire gives none.
+  - **Export.** The owner's export (`data-export.md`) has no links: a reply drafted through one appears like any other.
+  - **Logs.** One `order_lookup` or `order_buyer` line as in C-43: never the number, the retailer or the address.
+  - Deploy order: the migration, the workers, then the API. A worker from before this revision refuses both requests, which reads as a store that does not answer (503).
 
 ## Acceptance
 
@@ -1491,6 +1531,15 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   hub, shows its status and a hub link; the stored token row shows a 90 day refresh token and
   an hour access token, a forced refresh rotates both; uninstall wipes the tokens and flips the
   connection; the three compliance webhooks and a bad HMAC behave as C-24; every C-27 case passes.
+
+## Known limits (revision 8)
+
+- **A link is an owner's judgement, not a proof.** If the owner ties the wrong customer to a retailer, that customer can be told about the retailer's orders until the link ends. Each reply still waits for an owner's approval.
+- When the buyer leaves the retailer, nothing tells us. The link ends after 12 months, when an owner ends it, or when the contact's address changes.
+- Never tried against a live Faire account. That the shown number is the API ID without `bo_` comes from the examples in Faire's reference. Were it wrong, the order would not be found.
+- A connection made before `READ_RETAILER` was asked for cannot read a retailer's name: the preview says 409 `order_access_denied` until the owner connects Faire again.
+- An expired link keeps its data until it is ended or replaced, or Faire is disconnected.
+- There is no screen for the link yet.
 
 ## Known limits (revision 7)
 
@@ -1605,9 +1654,11 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   `CONNECTIONS_INTERNAL_PREVIOUS_SECRET` (optional), `CONNECTIONS_DATABASE_URL`,
   `CONNECTIONS_SHOPIFY_AUTH_CONFIG_ID`, `CONNECTIONS_CALLBACK_URL`,
   `CONNECTIONS_CRON_SCHEDULE`.
-  Revision 6 adds the names in C-42, each optional. Revision 7 adds `ORDER_REPLIES` (optional, C-43; a project that runs both workers sets it once).
+  Revision 6 adds the names in C-42, each optional. Revision 7 adds `ORDER_REPLIES` (optional, C-43; a project that runs both workers sets it once), and revision 8
+  `ORDER_REPLY_LINKS` (optional, C-44).
 - API project: `CONNECTIONS_WORKER_URL`, `CONNECTIONS_ENV`, `CONNECTIONS_INTERNAL_SECRET`,
   `CONNECTIONS_INTERNAL_PREVIOUS_SECRET` (optional), `CONNECTIONS_STATE_SECRET`,
-  `CONNECTIONS_STATE_PREVIOUS_SECRET` (optional), `CONNECTIONS_RETURN_URL`, `ORDER_REPLIES` (optional, C-32). The four secrets,
+  `CONNECTIONS_STATE_PREVIOUS_SECRET` (optional), `CONNECTIONS_RETURN_URL`, `ORDER_REPLIES` (optional, C-32),
+  `ORDER_REPLY_LINKS` (optional, C-44). The four secrets,
   previous ones included, must all differ; the API refuses to start otherwise.
 - Dashboard project: nothing new beyond its existing API address.

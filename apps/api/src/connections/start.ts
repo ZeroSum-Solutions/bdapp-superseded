@@ -22,7 +22,7 @@ export const connectionsWorkerReporter = (log: Logger) => (event: ConnectionsWor
   if (event.kind === "run")
     log.info("Connections run", { tenantId: event.tenantId, connectionId: event.connectionId,
       tool: event.tool, code: event.code, ms: event.ms });
-  else if (event.kind === "order_lookup") log[event.code === "failed" ? "warn" : "info"]("Connections order lookup", event);
+  else if (event.kind === "order_lookup" || event.kind === "order_buyer") log[event.code === "failed" ? "warn" : "info"]("Connections order lookup", event);
   else if (NOTEWORTHY.has(event.kind)) log.warn("Connections worker", event);
 };
 export const shopifyNativeReporter = (log: Logger) => (event: ShopifyNativeReport): void => {
@@ -62,7 +62,7 @@ export const startConnectionsWorker = (
       ...(native === null ? {} : {
         native: { run: native.run, finishDisconnect: native.finishDisconnect, pass: native.pass },
       }),
-      oauth, orderReplies: env.orderReplies,
+      oauth, orderReplies: env.orderReplies, orderReplyLinks: env.orderReplyLinks,
       report,
     });
     return { worker, native };

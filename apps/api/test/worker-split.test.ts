@@ -78,7 +78,7 @@ describe("worker-only list, bundles & build-vercel.mjs (R-9, S-8, G-3, W-14, G-1
     const { dir, config, functions } = await buildOut("worker", allSchedules);
     const all = [
       ...["activepieces", "approval-alerts", "billing", "calendar", "connections", "delivery", "followup", "intake-sweep", "outreach"].map((n) => `cron/${n}`),
-      ...["cancel", "complete", "disconnect", "link", "order_lookup", "run"].map((n) => `internal/connections/${n}`),
+      ...["cancel", "complete", "disconnect", "link", "order_buyer", "order_lookup", "run"].map((n) => `internal/connections/${n}`),
       ...["open", "create_hub", "redeem_claim", "sign_in", "claim_start", "claim_status", "claim_cancel", "claim_confirm", "orders", "order_lookup"]
         .map((n) => `internal/shopify/${n}`),
       "webhooks/shopify", "internal/sign-up/start", "internal/sign-up/complete",
@@ -113,6 +113,6 @@ describe("worker-only list, bundles & build-vercel.mjs (R-9, S-8, G-3, W-14, G-1
       await readFile(join(nonEmpty, "keep.txt"), "utf8"), await readFile(join(nonEmpty, "sub", "deep.txt"), "utf8"),
       asFile.status !== 0, asFile.stderr.includes("not a directory"), await readFile(join(fileParent, "file"), "utf8"),
       missing.status, (await stat(join(fileParent, "new", "out", "config.json"))).isFile()])
-      .toEqual([28, undefined, true, true, true, "mine", "mine too", true, true, "x", 0, true]);
+      .toEqual([29, undefined, true, true, true, "mine", "mine too", true, true, "x", 0, true]);
   }, 180_000);
 });

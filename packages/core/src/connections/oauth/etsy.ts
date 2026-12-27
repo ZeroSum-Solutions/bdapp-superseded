@@ -1,7 +1,7 @@
 // Connections C-37..C-41: Etsy Open API v3 (developers.etsy.com, read 2026-12-26).
 import { z } from "zod";
 import {
-  ETSY_TOOLKIT, ORDER_MAX_SHIPMENTS, etsyGetOrderInputSchema, etsyListOrdersInputSchema, orderStatusSchema, trackingCarrierSchema,
+  ETSY_TOOLKIT, ORDER_MAX_SHIPMENTS, contactEmailInputSchema, etsyGetOrderInputSchema, etsyListOrdersInputSchema, orderStatusSchema, trackingCarrierSchema,
   trackingNumberSchema, type OrderStatus,
 } from "@zs/contracts";
 import { asObj } from "../../common.js";
@@ -103,7 +103,11 @@ export const etsy: OauthProvider = {
     isAccount: (data, shop) => String(asObj(data)?.["shop_id"]) === shop,
     read(data, number) {
       const p = placedOrder.safeParse(data), order = p.success && p.data.receipt_id === number ? orderStatusOf(p.data) : undefined;
-      return order && { email: p.data!.buyer_email, orderId: number, order };
+      return order && { placedBy: p.data!.buyer_email, orderId: number, order };
+    },
+    same(placedBy, asked) {
+      const buyer = contactEmailInputSchema.safeParse(placedBy), wanted = contactEmailInputSchema.safeParse(asked);
+      return buyer.success && wanted.success && buyer.data === wanted.data;
     },
   },
   tools: [

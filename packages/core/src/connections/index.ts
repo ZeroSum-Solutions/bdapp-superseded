@@ -1,3 +1,4 @@
+export { createBuyerLinkSession } from "./buyer-link-session.js";
 export * from "./catalog.js";
 export * from "./composio.js";
 export * from "./edge.js";

@@ -8,7 +8,7 @@ import {
 } from "@zs/contracts";
 import {
   apiErrorBody, AuthUnavailable, authenticate, ConnectionsRefused, createBookingLinkProvider, createBrowserSession,
-  createConnectionsSession, createDocumentIntakeSession, createEnrichmentSession, createExportSession, createFollowUpAgent,
+  createBuyerLinkSession, createConnectionsSession, createDocumentIntakeSession, createEnrichmentSession, createExportSession, createFollowUpAgent,
   createOutreachSession, createShopifyClaimsSession, createTemplateSession, createTemplatedAgents, createTranscriptionSession, DatabaseUnavailable,
   mapError, SiteStoreUnavailable, type AutomationEdgeConfig, type DocumentIntakeConfig, type EnrichmentConfigInput,
   type FollowUpAgentConfig, type ImageDependencies, type OutreachAccessInput, type Session, type SessionCheck,
@@ -19,7 +19,7 @@ import { Unauthenticated, type TokenVerifier } from "./auth.js";
 import { responseHeaders } from "./response-headers.js";
 import { CORE_V1_ROUTES, MEDIA_UPLOAD_PATH, SITE_BLOB_PATH, mediaRoutes, siteRoutes } from "./routes/core.js";
 import {
-  AUTOMATION_SITES_PREFIX, activepiecesRoutes, agentKindRoutes, agentStopRoutes, automationSiteRoutes, connectionsRoutes,
+  AUTOMATION_SITES_PREFIX, activepiecesRoutes, agentKindRoutes, agentStopRoutes, automationSiteRoutes, buyerLinkRoutes, connectionsRoutes,
   enrichmentRoutes, exportRoutes, followUpRoutes, outreachRoutes, shopifyClaimsRoutes,
 } from "./routes/features.js";
 import {
@@ -131,7 +131,7 @@ export function createApp(deps: AppDependencies) {
     ...(conn ? { connections: {
       connector: conn.connector, stateSecrets: conn.stateSecrets, limiter: conn.limiter ?? limiter(),
       ...(conn.reportQuota ? { report: conn.reportQuota } : {}), ...(conn.shopify ? { shopify: conn.shopify } : {}),
-      orderReplies: conn.orderReplies, ...(conn.oauthToolkits ? { oauthToolkits: conn.oauthToolkits } : {}),
+      orderReplies: conn.orderReplies, orderReplyLinks: conn.orderReplyLinks === true, ...(conn.oauthToolkits ? { oauthToolkits: conn.oauthToolkits } : {}),
     } } : {}),
     ...(sites ? { sites } : {}), ...(images ? { images } : {}), ...(outreach ? { outreach } : {}),
     ...(deps.alerts ? { alerts: deps.alerts } : {}),
@@ -195,6 +195,7 @@ export function createApp(deps: AppDependencies) {
   if (sites) app.route("/v1/sites", siteRoutes);
   if (images) app.route("/v1/media", mediaRoutes);
   if (outreach) app.route("/v1/outreach", outreachRoutes((c) => createOutreachSession(requestEdge(c), c.var.session.principal)));
+  if (conn) app.route("/v1/contacts", buyerLinkRoutes((c) => createBuyerLinkSession(requestEdge(c), c.var.session.principal)));
   if (conn) app.route("/v1/connections", connectionsRoutes((c) => createConnectionsSession(requestEdge(c), c.var.session.principal)));
   if (conn?.shopify) app.route("/v1/shopify/claims", shopifyClaimsRoutes((c) => createShopifyClaimsSession(requestEdge(c), c.var.session.principal)));
   if (activepieces) app.route("/v1/integrations/activepieces", activepiecesRoutes(activepieces, requestEdge));

@@ -81,6 +81,7 @@ export interface EdgeDependencies {
     readonly limiter: conn.ConnectionLimiter; readonly report?: (e: conn.ConnectionsQuotaReport) => void; readonly shopify?: ShopifyPort;
     /** connections.md C-32: `ORDER_REPLIES`, off when absent. The worker has the same switch. */
     readonly orderReplies?: boolean;
+    /** C-44: `ORDER_REPLY_LINKS`, for Faire. Does nothing without `orderReplies`. */ readonly orderReplyLinks?: boolean;
   };
   readonly sites?: { readonly store: C.SiteObjectStore; readonly compiler: SiteCompiler; readonly syncTimeoutMs?: number };
   /** approvals.md A-18: absent when this server sends no alerts. */
@@ -127,7 +128,7 @@ export const ACTION_PERMISSIONS: Readonly<Record<string, C.Permission>> = Object
       "media.variant.approve", "media.variant.reject", "calendar.google.connect", "calendar.google.disconnect",
       "catalog.intake.upload", "catalog.intake.apply", "catalog.intake.discard"]],
     ["billing", ["wallet.topup.create", C.PLAN_CHECKOUT_CREATE_ACTION, C.TESTER_CODE_REDEEM_ACTION]],
-    ["integrations", ["connection.connect", "connection.disconnect"]],
+    ["integrations", ["connection.connect", "connection.disconnect", ...C.BUYER_LINK_ACTIONS]],
     ["business", ["business.profile.update", C.TEMPLATE_APPLY_ACTION, C.BOOKING_PAGE_SET_PUBLISHED_ACTION,
       C.BOOKING_PAGE_UPDATE_ACTION]],
     ["enrich", ["enrichment.request", "contact.enrichment.unblock", "contact.region.attest", "contact.profile.apply"]],
@@ -203,9 +204,9 @@ export const directDispatch = (
     resolveApproval: async (_tx, ref) => ref.tenantId === tenantId && ref.id === cmd.approvalReference.id ? approved : null, authorize,
   }, cmd);
 };
-export const memberDispatch = (deps: EdgeDependencies, principal: Principal) => {
+export const memberDispatch = (deps: EdgeDependencies, principal: Principal, config?: DispatchConfig) => {
   const { tenantId, actorId } = parsePrincipal(principal);
-  return directDispatch(deps, tenantId, actorId, memberAuthorize(tenantId, actorId));
+  return directDispatch(deps, tenantId, actorId, memberAuthorize(tenantId, actorId), config);
 };
 export function trimTrailingSlashes(url: string): string {
   let end = url.length;

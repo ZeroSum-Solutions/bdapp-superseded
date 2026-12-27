@@ -3,17 +3,17 @@
 // leases (no tx across I/O), ownership check before uninstall/delete. Logs carry IDs/codes/timings only.
 import { z } from "zod";
 import {
-  CONNECTION_RESULT_MAX_BYTES, isOauthToolkit, normalizeAccountLabel, type ConnectorCompleteResponse, type ConnectorRunResponse, type OrderLookupAnswer,
+  CONNECTION_RESULT_MAX_BYTES, FAIRE_TOOLKIT, isOauthToolkit, normalizeAccountLabel, type ConnectorCompleteResponse, type ConnectorRunResponse, type OrderBuyerAnswer, type OrderLookupAnswer,
 } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
 import { asObj, nextMark, pgErrCode, qFirst, qHit, safeReport } from "../common.js";
 import type { NativeConnectionRow, NativeRunResult } from "../shopify/native-worker.js";
-import { askStore, type OrderQuestion } from "./order-lookup.js";
+import { askStore } from "./order-lookup.js";
 import { OVERRIDE_KEYS, catalogTool, catalogToolkit } from "./catalog.js";
 import { ComposioError, completeDecision, liveDecision, type ComposioAccount, type ComposioClient } from "./composio.js";
 import { oauthProvider, oauthTool } from "./oauth/index.js";
-import { OAUTH_CONNECTION_FIELDS, type OauthConnectionRow, type OauthWorker, type OauthWorkerReport } from "./oauth/worker.js";
-import type { ConnectorLinkResult } from "./port.js";
+import { OAUTH_CONNECTION_FIELDS, type OauthConnectionRow, type OauthOrderResult, type OauthWorker, type OauthWorkerReport } from "./oauth/worker.js";
+import type { ConnectorLinkResult, ConnectorOrderBuyerRequest, ConnectorOrderLookupRequest } from "./port.js";
 import { HOUR, MINUTE, PassLimit, SECOND, createWorkerStore, sqlCols, withDeadline, type PassContext } from "./shared.js";
 import type { ConnectorEnv } from "./signing.js";
 import { CONNECT_ATTEMPT_LIFETIME_MS } from "./tokens.js";
@@ -39,7 +39,7 @@ type AttemptRef = { readonly tenantId: string; readonly attemptId: string };
 export type ConnectionsWorkerReport =
   | (ConnRef & { readonly kind: "run"; readonly tool: string; readonly code: string; readonly ms: number })
   /** C-43: `code` never tells a match from no match. */
-  | { readonly kind: "order_lookup"; readonly tenantId: string; readonly connectionId: string | null; readonly toolkit: string; readonly code: string; readonly ms: number }
+  | { readonly kind: "order_lookup" | "order_buyer"; readonly tenantId: string; readonly connectionId: string | null; readonly toolkit: string; readonly code: string; readonly ms: number }
   | (ConnRef & { readonly kind: "reauthorize"; readonly reason: "provider_status" | "auth_error" })
   | (ConnRef & { readonly kind: "restored" })
   | (ConnRef & { readonly kind: "disconnected"; readonly revokeFailed: boolean })
@@ -68,6 +68,7 @@ export interface ConnectionsWorkerDeps {
   /** C-35: Etsy, Klaviyo, Shippo and Faire. Their rows and attempts never reach Composio. */
   readonly oauth?: OauthWorker;
   /** C-43. Off by default. */ readonly orderReplies?: boolean;
+  /** C-44: Faire, by an owner's link. Does nothing without `orderReplies`. Off by default. */ readonly orderReplyLinks?: boolean;
 }
 export interface ConnectionsPassResult {
   readonly disconnected: number; readonly swept: number; readonly checked: number; readonly composioCalls: number;
@@ -468,23 +469,40 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
     if (status !== "active" && status !== "reauthorize") return "gone"; // disconnected meanwhile
     return stands || status !== "active" ? "reconnect" : "renewed";
   }
-  /** C-43: one order of a store on the `oauth` tier, told only to the address that placed it. */
-  function orderLookup(input: OrderQuestion & { readonly toolkit: string }, signal?: AbortSignal): Promise<OrderLookupAnswer> {
-    const { tenantId, toolkit, orderNumber, replyEmail } = input;
-    return askStore({
-      enabled: deps.orderReplies === true, nowMs, known: oauthProvider(toolkit)?.orderLookup?.known(orderNumber) ?? true,
+  /** C-43: what both questions about an order of the `oauth` tier have in common. */
+  function askOauth<A extends { readonly outcome: string }>(
+    kind: "order_lookup" | "order_buyer", { tenantId, toolkit, orderNumber }: ConnectorOrderBuyerRequest | ConnectorOrderLookupRequest,
+    look: (oauth: OauthWorker, row: ConnectionRow) => Promise<{ readonly kind: "matched"; readonly answer: A }
+      | Exclude<OauthOrderResult, { kind: "matched" }>>,
+  ) {
+    return askStore<ConnectionRow, A>({
+      enabled: deps.orderReplies === true && (toolkit !== FAIRE_TOOLKIT || deps.orderReplyLinks === true), nowMs, known: oauthProvider(toolkit)?.orderLookup?.known(orderNumber) ?? true,
       connectionOf: () => db.qRow<ConnectionRow>(`SELECT ${CONNECTION_COLUMNS} FROM connections
         WHERE tenant_id=$1 AND toolkit=$2 AND tier='oauth' AND status IN ('active','reauthorize')`, [tenantId, toolkit]),
       look: async (row) => {
-        const out = deps.oauth ? await deps.oauth.orderLookup(row, orderNumber, replyEmail, signal) : { kind: "unavailable" as const };
-        if (out.kind === "matched") return { outcome: "matched", connectionId: row.id, orderId: out.orderId, order: out.order };
+        const out = deps.oauth ? await look(deps.oauth, row) : { kind: "unavailable" as const };
+        if (out.kind === "matched") return out.answer;
         if (out.kind !== "refused") return { outcome: out.kind };
         const now = await afterRefusal(row, out.generation);
         return { outcome: now === "gone" ? "not_connected" : now === "reconnect" ? "needs_reconnect" : "unavailable" };
       },
-      report: (e) => report({ kind: "order_lookup", tenantId, toolkit, ...e }),
+      report: (e) => report({ kind, tenantId, toolkit, ...e }),
     });
   }
+  type Matched<A> = Extract<A, { outcome: "matched" }>;
+  /** C-43, C-44: one order, told only to the address that placed it, or for the buyer that an owner tied to the customer. */
+  const orderLookup = (input: ConnectorOrderLookupRequest, signal?: AbortSignal): Promise<OrderLookupAnswer> =>
+    askOauth<Matched<OrderLookupAnswer>>("order_lookup", input, async (oauth, row) => {
+      const out = await oauth.orderLookup(row, input.orderNumber, input.toolkit === FAIRE_TOOLKIT ? input.buyerId : input.replyEmail, signal);
+      return out.kind === "matched" ? { kind: "matched", answer: { outcome: "matched", connectionId: row.id, orderId: out.orderId, order: out.order } } : out;
+    });
+  /** C-44: whose order it is, for an owner who is about to link that buyer to a customer. */
+  const orderBuyer = (input: ConnectorOrderBuyerRequest, signal?: AbortSignal): Promise<OrderBuyerAnswer> =>
+    askOauth<Matched<OrderBuyerAnswer>>("order_buyer", input, async (oauth, row) => {
+      const out = await oauth.orderBuyer(row, input.orderNumber, signal);
+      return out.kind === "matched"
+        ? { kind: "matched", answer: { outcome: "matched", connectionId: row.id, buyerId: out.buyerId, buyerName: out.buyerName } } : out;
+    });
 
   async function run(
     input: { tenantId: string; connectionId: string; tool: string; arguments: Record<string, unknown> }, signal?: AbortSignal,
@@ -765,6 +783,6 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
     return { ...result, composioCalls: ctx.calls, failed: failedItems - failedBefore, succeeded: Math.max(0, succeeded), stopped };
   }
 
-  return { link, complete, cancel, run, disconnect, orderLookup, pass, takeNonce, config };
+  return { link, complete, cancel, run, disconnect, orderLookup, orderBuyer, pass, takeNonce, config };
 }
 export type ConnectionsWorker = ReturnType<typeof createConnectionsWorker>;

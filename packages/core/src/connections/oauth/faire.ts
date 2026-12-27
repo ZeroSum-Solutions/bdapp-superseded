@@ -1,11 +1,14 @@
 // Connections C-37..C-41: Faire external API v2 (developers.faire.com, read 2026-12-26). Read-only wholesale orders.
 import { z } from "zod";
-import { FAIRE_TOOLKIT, faireGetOrderInputSchema, faireListOrdersInputSchema } from "@zs/contracts";
+import {
+  FAIRE_TOOLKIT, ORDER_MAX_SHIPMENTS, faireBuyerIdSchema, faireGetOrderInputSchema, faireListOrdersInputSchema, normalizeAccountLabel, orderStatusSchema,
+  trackingCarrierSchema, trackingNumberSchema, type OrderStatus,
+} from "@zs/contracts";
 import { asObj } from "../../common.js";
 import { count, each, idText, limitOf, listOf, lower, readTokens, text } from "./fields.js";
 import { jsonPost, type OauthProvider } from "./provider.js";
 
-const SCOPES = ["READ_BRAND", "READ_ORDERS", "READ_SHIPMENTS"] as const;
+const SCOPES = ["READ_BRAND", "READ_ORDERS", "READ_SHIPMENTS", "READ_RETAILER"] as const;
 const OAUTH = "https://www.faire.com/api/external-api-oauth2";
 const PAGE = 50, RECENT_MS = 30 * 86_400_000;
 const price = z.object({ amount_minor: z.number().int(), currency: text })
@@ -20,6 +23,35 @@ const order = z.object({
   id: v.id, number: v.display_id, status: v.state, createdAt: v.created_at, updatedAt: v.updated_at, shipAfter: v.ship_after,
   expectedShipDate: v.expected_ship_date, retailerId: v.retailer_id, items: each(item, v.items, 250), shipments: each(parcel, v.shipments, 50),
 }));
+
+// C-44. What is not named here is dropped at once.
+const placedOrder = z.object({
+  id: z.string(), display_id: z.string(), retailer_id: faireBuyerIdSchema, state: lower,
+  created_at: z.iso.datetime({ offset: true }).transform((v) => new Date(v).toISOString()),
+  shipments: z.array(z.object({
+    carrier: trackingCarrierSchema.nullable().catch(null), tracking_code: trackingNumberSchema.nullable().catch(null),
+  })).nullish(),
+});
+const PROGRESS: Readonly<Record<string, OrderStatus["progress"]>> = {
+  new: "not_shipped", backordered: "not_shipped", pending_retailer_confirmation: "not_shipped", processing: "preparing",
+  in_transit: "shipped", delivered: "shipped",
+};
+function orderStatusOf(o: z.infer<typeof placedOrder>): OrderStatus | undefined {
+  const shipments = o.shipments ?? [], state = o.state ?? "", known = Object.hasOwn(PROGRESS, state) ? PROGRESS[state]! : "unknown";
+  const p = orderStatusSchema.safeParse({
+    name: `#${o.display_id.toUpperCase()}`, placedAt: o.created_at, cancelled: state === "canceled",
+    // A shipment beside a state that says nothing has left yet: we do not know which of the two is behind.
+    progress: known !== "shipped" && shipments.length > 0 ? "unknown" : known,
+    shipments: shipments.slice(0, ORDER_MAX_SHIPMENTS).map((s) => ({
+      status: state === "delivered" ? "delivered" : state === "in_transit" ? "shipped" : "unknown",
+      parcels: s.carrier === null && s.tracking_code === null ? [] : [{ carrier: s.carrier, trackingNumber: s.tracking_code, trackingUrl: null }],
+    })),
+    truncated: shipments.length > ORDER_MAX_SHIPMENTS,
+  });
+  return p.success ? p.data : undefined;
+}
+const PROFILE = { path: "/external-api/v2/brands/profile" } as const;
+const orderIdOf = (number: string) => `bo_${number.toLowerCase()}`;
 
 export const faire: OauthProvider = {
   toolkit: FAIRE_TOOLKIT,
@@ -45,14 +77,35 @@ export const faire: OauthProvider = {
     }),
     confirms: (data) => [true, "true"].includes(asObj(data)?.["success"] as string | boolean),
   },
-  api: { origin: "https://www.faire.com", paths: [/^\/external-api\/v2\/brands\/profile$/, /^\/external-api\/v2\/orders(?:\/bo_[a-z0-9]{1,40})?$/] },
+  api: { origin: "https://www.faire.com", paths: [
+    /^\/external-api\/v2\/brands\/profile$/, /^\/external-api\/v2\/orders(?:\/bo_[a-z0-9]{1,40})?$/, /^\/external-api\/v2\/retailers\/public\/r_[A-Za-z0-9]{1,62}$/,
+  ] },
   headers: ({ client, access }) => ({
     "X-FAIRE-APP-CREDENTIALS": Buffer.from(`${client.id}:${client.secret}`).toString("base64"), "X-FAIRE-OAUTH-ACCESS-TOKEN": access,
   }),
   async identity(read) {
     const p = z.object({ brand_id: z.string().regex(/^b_[A-Za-z0-9]{1,60}$/), name: z.string().min(1).max(500) })
-      .safeParse(await read({ path: "/external-api/v2/brands/profile" }));
+      .safeParse(await read(PROFILE));
     return p.success ? { externalAccountId: p.data.brand_id, name: p.data.name, domain: "faire.com" } : undefined;
+  },
+  orderLookup: {
+    known: (number) => /^[A-Z0-9]{1,40}$/.test(number),
+    order: (number) => ({ path: `/external-api/v2/orders/${orderIdOf(number)}` }),
+    account: () => PROFILE,
+    isAccount: (data, brand) => asObj(data)?.["brand_id"] === brand,
+    read(data, number) {
+      const p = placedOrder.safeParse(data), id = orderIdOf(number);
+      const order = p.success && p.data.id === id && p.data.display_id.toUpperCase() === number ? orderStatusOf(p.data) : undefined;
+      return order && { placedBy: p.data!.retailer_id, orderId: id, order };
+    },
+    same: (placedBy, asked) => placedBy === asked,
+    buyer: {
+      read: (id) => ({ path: `/external-api/v2/retailers/public/${id}` }),
+      name(data, id) {
+        const p = z.object({ retailer_id: z.literal(id), name: z.string().max(2000) }).safeParse(data);
+        return (p.success ? normalizeAccountLabel(p.data.name) : null) ?? undefined;
+      },
+    },
   },
   tools: [
     {

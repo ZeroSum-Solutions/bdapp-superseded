@@ -23,7 +23,7 @@ const OUR_FNS = [
   "booking_page_disclosures_append_only()", "booking_pages_disclosure_versioned()", "booking_resources_time_zone_known()",
   "booking_weekly_valid(jsonb)", "booking_windows_valid(jsonb)", "business_fact_mark_valid(jsonb)", "business_fact_marks_valid(jsonb)",
   "business_hours_valid(jsonb)", "business_policies_valid(jsonb)", "business_profiles_create()", "business_profiles_fact_marks_guard()",
-  "business_profiles_sync_name()", "business_profiles_tenant_name()", "business_profiles_time_zone_known()",
+  "business_profiles_sync_name()", "business_profiles_tenant_name()", "business_profiles_time_zone_known()", "buyer_links_guard()",
   "calendar_connections_runtime_guard()", "catalog_attributes_valid(jsonb)", "catalog_revision_step()", "connections_guard()",
   "connections_native_guard()", "connections_org_budget(timestamp with time zone,text,text)", "connections_take_attempt()", "connections_take_oauth_attempt()",
   "crm_contacts_clear_region_attest()", "crm_deals_stage_live()", "crm_deals_won_at()", "crm_stages_archive_empty()",

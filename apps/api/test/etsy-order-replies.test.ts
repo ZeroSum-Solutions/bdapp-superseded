@@ -150,8 +150,8 @@ describe("db:hosted-order-erase (C-34)", () => {
     for (const [argv, re] of [
       [["--email", BUYER.email, dry], /--tenant <uuid>/], [["--tenant", "x", "--email", BUYER.email, dry], /--tenant <uuid>/],
       [[...T, dry], /--email <address>, --order/], [[...T, "--email", "", dry], /not an email/], [[...T, "--email", "ada-at-home", dry], /not an email/],
-      [[...T, "--order", "", dry], /not an Etsy order number/], [[...T, "--order", "A-77", dry], /not an Etsy order number/],
-      [[...T, "--order", "4001", "--order", "0", dry], /not an Etsy order number/],
+      [[...T, "--order", "", dry], /not an order number of etsy/], [[...T, "--order", "A-77", dry], /not an order number of etsy/],
+      [[...T, "--order", "4001", "--order", "0", dry], /not an order number of etsy/],
       [[...T, "4002", dry], /an argument is unknown/], [[...T, "--mail", BUYER.email, dry], /an argument is unknown/], [[...T, "--mail=ada@example.com", dry], /an argument is unknown/],
       [[...T, dry, "--order"], /an argument is unknown/],
       [[...T, "--order", "4001"], /exactly one of --dry-run or --apply/], [[...T, "--order", "4001", "--apply", "--receipt", "r"], /--backup <file>/],

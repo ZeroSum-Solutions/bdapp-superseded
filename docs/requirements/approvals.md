@@ -104,7 +104,7 @@ expiresInMinutes` with the dispatcher's clock, so a replay rebuilds the same com
 requester must be a member holding the action's request permission (A-9). The proposed
 action type must be registered in `ACTION_PERMISSIONS`, must not be an `approval.*` or `site.*`
 action, and must not be in `NEVER_APPROVED_ACTIONS` (`packages/core/src/approvals/policy.ts`: actions with
-their own route, `inbox.order-reply.draft` among them); otherwise `ValidationFailed`. The target tenant is the caller's tenant. The handler
+their own route, `inbox.order-reply.draft` and the two `connection.buyer-link.*` among them); otherwise `ValidationFailed`. The target tenant is the caller's tenant. The handler
 records `requested_by = actor`. Payloads are not validated against the proposed action's
 schema here; the action's own handler validates them when the approval runs (A-7).
 

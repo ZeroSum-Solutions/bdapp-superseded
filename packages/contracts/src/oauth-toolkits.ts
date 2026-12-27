@@ -68,7 +68,7 @@ export const OAUTH_TOOLKIT_INFO = Object.freeze([
     ]),
   }),
   Object.freeze({
-    toolkit: FAIRE_TOOLKIT, displayName: "Faire", providerScopes: Object.freeze(["READ_BRAND", "READ_ORDERS", "READ_SHIPMENTS"]),
+    toolkit: FAIRE_TOOLKIT, displayName: "Faire", providerScopes: Object.freeze(["READ_BRAND", "READ_ORDERS", "READ_SHIPMENTS", "READ_RETAILER"]),
     tools: Object.freeze([
       tool("faire_list_orders", faireListOrdersInputSchema,
         "List up to 50 wholesale orders of the connected Faire brand created since createdAfter (by default the last 30 days). "
@@ -90,5 +90,6 @@ export const OAUTH_RETENTION_LINES: Readonly<Record<OauthToolkit, string>> = Obj
   klaviyo: "We read campaigns, lists and metrics only. Disconnecting asks Klaviyo to end our access and deletes our key to your account.",
   shippo: "Shippo has one permission for every app, so its screen also mentions buying labels. We only read shipments and tracking. "
     + "Disconnecting deletes our key; to end the app's access at Shippo, remove it in your Shippo settings.",
-  faire: "We read your brand's wholesale orders only. Disconnecting asks Faire to end our access and deletes our key to your brand.",
+  faire: "We read your brand's wholesale orders and the public name of the shop behind one, nothing else. Disconnecting asks Faire to end our access "
+    + "and deletes our key to your brand, any reply drafted from its orders and any link between a customer and a shop.",
 });

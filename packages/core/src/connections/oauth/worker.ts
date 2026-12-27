@@ -1,16 +1,17 @@
 // Connections C-35..C-40: the worker side of the `oauth` tier. It alone opens tokens and calls the four
 // providers. No transaction is held across a provider call. Reports carry IDs, codes and statuses only.
 import { createHash, randomBytes } from "node:crypto";
-import { contactEmailInputSchema, normalizeAccountLabel, type ConnectorCompleteResponse, type OauthToolkit, type OrderStatus } from "@zs/contracts";
+import { normalizeAccountLabel, type ConnectorCompleteResponse, type OauthToolkit, type OrderStatus } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
 import { asObj, qFirst, safeReport } from "../../common.js";
+import { endLinksOfConnection } from "../link-state.js";
 import { SHOP_DISCONNECTED, eraseOrderReplies } from "../../shopify/order-erasure.js";
 import { SealError, openToken, sealToken, type SealKeys, type Sealed } from "../../shopify/seal.js";
 import type { ConnectorLinkResult } from "../port.js";
 import { HOUR, MINUTE, PassLimit, SECOND, createWorkerStore, fetchBounded, sqlCols, type PassContext } from "../shared.js";
 import { CONNECT_ATTEMPT_LIFETIME_MS } from "../tokens.js";
 import { oauthProvider, oauthTool } from "./index.js";
-import { readUrl, type OauthClient, type OauthPost, type OauthProvider, type OauthRead, type OauthTokens } from "./provider.js";
+import { readUrl, type OauthClient, type OauthOrderLookup, type OauthPost, type OauthProvider, type OauthRead, type OauthTokens } from "./provider.js";
 
 const CALL_TIMEOUT_MS = 6 * SECOND, CODE_LEASE_MS = 8 * SECOND, ROW_LEASE_MS = MINUTE, LOCK_MS = 15 * SECOND;
 const REFRESH_AHEAD_MS = 5 * MINUTE, REVOKE_GIVE_UP_MS = 24 * HOUR, BUSY_POLL_MS = 250, BUSY_POLLS = 20, RESEAL_MAX = 100;
@@ -68,10 +69,10 @@ export type OauthRunResult =
     | "provider_rate_limited" | "provider_permission_denied" | "provider_unavailable" }
   /** `generation`: the stored tokens that were refused. Newer ones may have replaced them meanwhile. */
   | { readonly kind: "refused"; readonly generation: string };
-export type OauthOrderResult =
-  | { readonly kind: "matched"; readonly orderId: string; readonly order: OrderStatus }
-  | { readonly kind: "not_matched" | "permission_denied" | "rate_limited" | "unavailable" }
+type NoOrder = { readonly kind: "not_matched" | "permission_denied" | "rate_limited" | "unavailable" }
   | { readonly kind: "refused"; readonly generation: string };
+export type OauthOrderResult = { readonly kind: "matched"; readonly orderId: string; readonly order: OrderStatus } | NoOrder;
+export type OauthBuyerResult = { readonly kind: "matched"; readonly buyerId: string; readonly buyerName: string } | NoOrder;
 export type OauthCancelResult = { readonly outcome: "cancelled"; readonly revokeFailed: boolean }
   | { readonly outcome: "not_found" | "unavailable" } | { readonly outcome: "in_progress"; readonly retryAfterSeconds: number };
 export type OauthCheck = "ok" | "forbidden" | "rate_limited" | "unavailable" | "not_configured" | { readonly refused: string };
@@ -446,26 +447,43 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
     return projected === undefined ? { kind: "error", code: "provider_unavailable" } : { kind: "ok", projected };
   }
 
-  /** C-43: the buyer email is compared here and goes no further: no answer, report or error has it. */
-  async function orderLookup(row: OauthConnectionRow, number: string, replyEmail: string, signal?: AbortSignal): Promise<OauthOrderResult> {
+  /** C-43: reads one order and hands it to `use`. An order that is not there is told only once the account itself has answered. */
+  async function withOrder<T>(
+    row: OauthConnectionRow, number: string, signal: AbortSignal | undefined,
+    use: (found: NonNullable<ReturnType<OauthOrderLookup["read"]>>, find: OauthOrderLookup, call: (read: OauthRead) => Promise<unknown>) => Promise<T> | T,
+  ): Promise<T | NoOrder> {
     const s = setup(row.toolkit), find = s?.provider.orderLookup, account = row.external_account_id;
     if (!s) report({ kind: "oauth_not_configured", toolkit: row.toolkit });
     if (!s || !find) return { kind: "unavailable" };
     const out = await withAccess(row, s, async (call) => {
-      try { return find.read(await call(find.order(number, account), true), number); } catch (e) {
+      let data: unknown;
+      try { data = await call(find.order(number, account), true); } catch (e) {
         if (!(e instanceof CallFailed) || e.code !== "not_found") throw e;
-        return find.isAccount(await call(find.account(account)), account) ? "none" as const : undefined;
+        return { kind: find.isAccount(await call(find.account(account)), account) ? "not_matched" as const : "unavailable" as const };
       }
+      const found = find.read(data, number);
+      return found ? use(found, find, call) : { kind: "unavailable" as const };
     }, undefined, signal);
     if (out.kind === "refused") return out;
     if (out.kind === "failed") return { kind: out.code === "forbidden" ? "permission_denied" : out.code === "rate_limited" ? "rate_limited" : "unavailable" };
-    if (out.value === "none") return { kind: "not_matched" };
-    if (!out.value) return { kind: "unavailable" };
-    const { email, orderId, order } = out.value;
-    if (email === null) return { kind: "permission_denied" };
-    const buyer = contactEmailInputSchema.safeParse(email), asked = contactEmailInputSchema.safeParse(replyEmail);
-    return buyer.success && asked.success && buyer.data === asked.data ? { kind: "matched", orderId, order } : { kind: "not_matched" };
+    return out.value;
   }
+  /** C-43, C-44: who placed the order is compared here and goes no further: no answer, report or error has it. */
+  const orderLookup = (row: OauthConnectionRow, number: string, asked: string, signal?: AbortSignal): Promise<OauthOrderResult> =>
+    withOrder<OauthOrderResult>(row, number, signal, ({ placedBy, orderId, order }, find) => {
+      if (placedBy === null) return { kind: "permission_denied" };
+      return find.same(placedBy, asked) ? { kind: "matched", orderId, order } : { kind: "not_matched" };
+    });
+  /** C-44: whose order it is, for an owner. */
+  const orderBuyer = (row: OauthConnectionRow, number: string, signal?: AbortSignal): Promise<OauthBuyerResult> =>
+    withOrder<OauthBuyerResult>(row, number, signal, async ({ placedBy }, { buyer }, call) => {
+      if (placedBy === null || !buyer) return { kind: "permission_denied" };
+      let data: unknown;
+      // A retailer without a public profile is not an order that is not there.
+      try { data = await call(buyer.read(placedBy)); } catch (e) { if (e instanceof CallFailed && e.code === "not_found") return { kind: "unavailable" }; throw e; }
+      const name = buyer.name(data, placedBy);
+      return name === undefined ? { kind: "unavailable" } : { kind: "matched", buyerId: placedBy, buyerName: name };
+    });
 
   /** C-39: the daily check. It also keeps a 90-day refresh token in use. */
   async function check(row: OauthConnectionRow, pass: PassContext, signal?: AbortSignal): Promise<OauthCheck> {
@@ -489,6 +507,7 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
           [row.tenant_id, row.id, outcome, outcome === "failed" ? "revoke_failed" : null, now()]);
         // C-34: what we drafted from its orders goes with it.
         if (ended.rowCount === 1) await eraseOrderReplies(tx, { connections: [row], customer: null, note: SHOP_DISCONNECTED }, now());
+        await endLinksOfConnection(tx, row.tenant_id, row.id, now()); // C-44
       });
       return outcome;
     };
@@ -545,6 +564,6 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
     }
   }
 
-  return { has, link, hasAttempt, complete, cancel, run, orderLookup, check, finishDisconnect, sweep, reseal };
+  return { has, link, hasAttempt, complete, cancel, run, orderLookup, orderBuyer, check, finishDisconnect, sweep, reseal };
 }
 export type OauthWorker = ReturnType<typeof createOauthWorker>;

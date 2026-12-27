@@ -26,8 +26,12 @@ export interface OauthOrderLookup {
   /** Read when the order is not there: an account that is gone gives the same answer as an unknown order. */
   readonly account: (externalAccountId: string) => OauthRead;
   readonly isAccount: (data: unknown, externalAccountId: string) => boolean;
-  /** Undefined: not a usable answer about this order. `email: null`: the provider hides it from us. */
-  readonly read: (data: unknown, number: string) => { readonly email: string | null; readonly orderId: string; readonly order: OrderStatus } | undefined;
+  /** Undefined: not a usable answer about this order. `placedBy: null`: the provider hides it from us. */
+  readonly read: (data: unknown, number: string) => { readonly placedBy: string | null; readonly orderId: string; readonly order: OrderStatus } | undefined;
+  /** Whether who placed it is who was asked about: an address, or Faire's own ID of the buyer (C-44). */
+  readonly same: (placedBy: string, asked: string) => boolean;
+  /** C-44: the public name behind `placedBy`, for an owner to recognise. */
+  readonly buyer?: { readonly read: (id: string) => OauthRead; readonly name: (data: unknown, id: string) => string | undefined };
 }
 export interface OauthProvider {
   readonly toolkit: OauthToolkit;

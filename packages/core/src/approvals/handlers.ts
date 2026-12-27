@@ -28,16 +28,16 @@ export const requestApprovalHandler: ActionHandler = {
     if (await loadApproval(tx, target.tenantId, target.id)) throw idInUse("approval");
     return { tenantId: target.tenantId, type: "approval", id: target.id };
   },
-  async handle({ tx, command, binding: { tenantId: t, actorId }, now }) {
+  async handle({ tx, command, binding: { tenantId: t, actorId }, now, clock }) {
     await requireMember(tx, t, actorId, null);
     const { payload: p } = parseOrFail(C.requestApprovalCommandSchema, command), { action } = p;
     if (cannotBeApproved(action.actionType) || action.actionType === PUBLIC_REQUEST_ACTION)
       throw new C.ValidationFailed("That action cannot be approved");
     const aboutReply = action.target.type === "inbox_reply";
-    if (aboutReply) await holdOrderReply(tx, t, action.target.id);
+    if (aboutReply) await holdOrderReply(tx, t, action.target.id, clock());
     // A-16: bind server-read destination address; requester cannot name one.
     const proposed = action.actionType === SEND_REPLY_ACTION && aboutReply
-      ? await replySendPayload(tx, t, action.target.id) : action.payload;
+      ? await replySendPayload(tx, t, action.target.id, clock()) : action.payload;
     await insertApproval(tx, t, actorId, now, { ...p, action: { ...action, payload: proposed } });
     return result(tx, t, p.approvalId, now, "requested", "requestedBy", actorId);
   },
@@ -53,7 +53,7 @@ const transition = (
   status: "approved" | "rejected" | "revoked", schema: DecisionParser,
   perm: C.Permission | null, cols: string, actorKey: string, postLockClock: boolean,
   guard: (row: ApprovalRowNonNull, access: Awaited<ReturnType<typeof requireMember>>, actorId: string, now: Date) => void,
-  check?: (tx: Transaction, tId: string, row: ApprovalRowNonNull) => Promise<unknown>,
+  check?: (tx: Transaction, tId: string, row: ApprovalRowNonNull, now: Date) => Promise<unknown>,
 ): ActionHandler => ({
   resolveTarget: resolveExisting,
   async handle({ tx, command, binding: { tenantId: t, actorId }, now: initial, clock }) {
@@ -62,7 +62,7 @@ const transition = (
     const row = (await loadApproval(tx, t, p.approvalId, "update"))!;
     const now = postLockClock ? clock() : initial; // A-3: post-lock read counts lock wait toward expiry.
     guard(row, access, actorId, now);
-    await check?.(tx, t, row);
+    await check?.(tx, t, row, now);
     await tx.query(`UPDATE approvals SET status=$3,${cols} WHERE tenant_id=$1 AND id=$2`,
       [t, p.approvalId, status, actorId, now, p.note ?? null]);
     return result(tx, t, p.approvalId, now, status, actorKey, actorId);
@@ -77,9 +77,9 @@ const decide = (status: "approved" | "rejected", schema: DecisionParser, check?:
 export const approveApprovalHandler = decide("approved", C.approveApprovalCommandSchema,
   // Refused before it is marked approved: an order reply whose customer has another address now (connections.md C-33), and an
   // agent's draft while the agents are stopped (agents.md G-28).
-  async (tx, t, row) => {
+  async (tx, t, row, now) => {
     if (row.action_type !== SEND_REPLY_ACTION || row.target_type !== "inbox_reply") return;
-    await replySendPayload(tx, t, row.target_id);
+    await replySendPayload(tx, t, row.target_id, now);
     await requireReplyRunning(tx, t, row.target_id);
   });
 export const rejectApprovalHandler = decide("rejected", C.rejectApprovalCommandSchema);

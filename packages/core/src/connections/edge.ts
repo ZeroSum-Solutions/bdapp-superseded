@@ -33,7 +33,7 @@ const isComposioError = (e: unknown): boolean => e instanceof ComposioError;
 
 /** Deferred body-read error thrown only after the `integrations` permission check (C-2 ordering). */
 export class UnreadBody { constructor(readonly error: unknown) {} }
-const bodyOf = (body: unknown): unknown => { if (body instanceof UnreadBody) throw body.error; return body; };
+export const bodyOf = (body: unknown): unknown => { if (body instanceof UnreadBody) throw body.error; return body; };
 
 export function createConnectionsSession(deps: EdgeDependencies, principal: Principal) {
   const tenantId = uuidSchema.parse(principal.tenantId), actorId = uuidSchema.parse(principal.actorId);

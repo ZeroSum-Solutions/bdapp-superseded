@@ -35,7 +35,7 @@ const BY_PERM: Record<string, string[]> = {
     "site.release.publish", "site.release.activate", "calendar.google.connect", "calendar.google.disconnect",
     "catalog.intake.apply", "catalog.intake.discard", "catalog.intake.upload"],
   billing: ["wallet.topup.create", "plan.checkout.create", "plan.tester_code.redeem"],
-  integrations: ["connection.connect", "connection.disconnect"],
+  integrations: ["connection.connect", "connection.disconnect", "connection.buyer-link.create", "connection.buyer-link.end"],
   agents: ["agent.settings.update", "agent.tenant.resume", "agent.resume", "agent.kind.settings.update", "agent.kind.resume", "template.revision.create",
     "template.standing.grant", "browser.resume", "browser.run.request", "browser.settings.update", "browser.target.save"],
   business: ["business.profile.update", "tenant.template.apply", "booking.page.set_published", "booking.page.update"],

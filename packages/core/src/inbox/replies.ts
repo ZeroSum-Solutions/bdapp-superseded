@@ -8,6 +8,7 @@ import type { Transaction } from "@zs/db";
 import { requireReplyRunning } from "../agents/stop.js";
 import { pgErrCode, qFirst, readLocked } from "../common.js";
 import { actionHandler, createTarget, idInUse, ownedTarget, rowOwned } from "../crm/rows.js";
+import { replyLinkStands } from "../connections/link-state.js";
 import { channelDestination } from "../delivery/policy.js";
 import { orderReplyApprovalId } from "../edge/ids.js";
 import { loadReply } from "../reads/inbox.js";
@@ -27,32 +28,43 @@ export async function requireEmail(tx: Transaction, t: string, contactId: string
   if (email === null) throw new Conflict("The customer has no email address to reply to", { reason: "no_email" });
   return email;
 }
-type OrderReplyLock = { readonly destination: string | null } | undefined;
+type OrderReplyLock = { readonly destination: string | null; /** C-44. */ readonly linkStands: boolean } | undefined;
 /** `hold` keeps an erasure of the order (C-34) waiting until this transaction ends, or this one until the erasure has. */
-export const orderReplyLock = (tx: Transaction, t: string, replyId: string, hold = false): Promise<OrderReplyLock> => {
+export const orderReplyLock = async (tx: Transaction, t: string, replyId: string, now: Date, hold = false): Promise<OrderReplyLock> => {
   const read = () => qFirst<{ destination: string | null }>(tx,
     `SELECT payload->>'destination' AS destination FROM approvals WHERE tenant_id=$1 AND id=$2${hold ? " FOR SHARE" : ""}`,
     [t, orderReplyApprovalId(t, replyId)]);
-  return hold ? readLocked(read) : read();
+  const lock = await (hold ? readLocked(read) : read());
+  // A read of its own, after any wait: whoever ends a link holds this proposal while they do, so what is read here is what they left.
+  return lock && { ...lock, linkStands: await replyLinkStands(tx, t, replyId, now) };
 };
-/** C-33, the address lock: refuses an order reply for any address but the one its order was placed from. Any other reply passes. */
+/** C-33, the address lock: refuses an order reply for any address but the one its order was placed from, and (C-44) one whose link no longer
+ *  stands. Any other reply passes. */
 export function assertOrderReplyAddress(lock: OrderReplyLock, address: string | null): void {
-  if (lock && (address === null || lock.destination !== address))
+  if (lock && (address === null || lock.destination !== address || !lock.linkStands))
     throw new Conflict("This order reply can go only to the address the order was placed from; look the order up again",
       { reason: "order_reply_address" });
 }
 /** connections.md C-34: a proposal about an order reply waits for an erasure or holds it off, and is refused once the reply has ended. */
-export async function holdOrderReply(tx: Transaction, t: string, replyId: string) {
-  if (!(await orderReplyLock(tx, t, replyId, true))) return;
+export async function holdOrderReply(tx: Transaction, t: string, replyId: string, now: Date) {
+  if (!(await orderReplyLock(tx, t, replyId, now, true))) return;
   const r = await qFirst<{ status: ReplyStatus }>(tx, "SELECT status FROM inbox_replies WHERE tenant_id=$1 AND id=$2", [t, replyId]);
   if (r?.status !== "draft") throw new Conflict("The reply is no longer a draft", { reason: "not_draft", status: r?.status ?? null });
 }
+/** Locks every proposal about these replies. One that was committed while this waited is not in the list it read, so it reads again until
+ *  it has locked them all; no other can start, because a new one reads the first one's row under a lock (`holdOrderReply`). */
+export async function lockReplyProposals(tx: Transaction, t: string, replyIds: readonly string[]) {
+  for (let before = -1, locked = 0; locked !== before;) {
+    before = locked;
+    locked = (await tx.query("SELECT 1 FROM approvals WHERE tenant_id=$1 AND target_type='inbox_reply' AND target_id=ANY($2::uuid[]) ORDER BY id FOR UPDATE", [t, replyIds])).rows.length;
+  }
+}
 /** A-16: approval payload binds the customer's address alongside the reply's fixed text. */
-export async function replySendPayload(tx: Transaction, t: string, replyId: string) {
+export async function replySendPayload(tx: Transaction, t: string, replyId: string, now: Date) {
   const r = await qFirst<{ contact_id: string }>(tx,
     "SELECT contact_id FROM inbox_replies WHERE tenant_id=$1 AND id=$2", [t, replyId]);
   const destination = r ? await currentEmail(tx, t, r.contact_id) : null;
-  assertOrderReplyAddress(await orderReplyLock(tx, t, replyId), destination);
+  assertOrderReplyAddress(await orderReplyLock(tx, t, replyId, now), destination);
   return { replyId, destination };
 }
 export const destinationChanged = (destination: string | null, details: Record<string, unknown> = {}) =>
@@ -99,7 +111,7 @@ export const sendReplyHandler = draftActionHandler(sendReplyCommandSchema, async
   await requireReplyRunning(tx, t, p.replyId);
   // A-16 / D-6: verify current email still matches the approved destination.
   const destination = await currentEmail(tx, t, draft.contact_id);
-  assertOrderReplyAddress(await orderReplyLock(tx, t, p.replyId), destination);
+  assertOrderReplyAddress(await orderReplyLock(tx, t, p.replyId, now), destination);
   if (destination === null && !p.destination) await requireEmail(tx, t, draft.contact_id);
   if (!p.destination || p.destination !== destination) throw destinationChanged(destination);
   await tx.query("UPDATE inbox_replies SET status='approved', approved_by=$3, approved_at=$4 WHERE tenant_id=$1 AND id=$2",

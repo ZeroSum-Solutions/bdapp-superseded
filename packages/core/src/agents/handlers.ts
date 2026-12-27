@@ -222,7 +222,7 @@ export const agentHandlers: Readonly<Record<string, ActionHandler>> = Object.fre
       await tx.query(
         `INSERT INTO approvals (tenant_id,id,action_type,target_type,target_id,payload,summary,requested_by,requested_at,expires_at)
          VALUES ($1,$2,$3,'inbox_reply',$4,$5,$6,$7,$8,$9)`,
-        [tid, p.approvalId, SEND_REPLY_ACTION, p.replyId, JSON.stringify(await replySendPayload(tx, tid, p.replyId)),
+        [tid, p.approvalId, SEND_REPLY_ACTION, p.replyId, JSON.stringify(await replySendPayload(tx, tid, p.replyId, now)),
           `Send the follow-up "${p.subject}"`.slice(0, 500), binding.actorId, now,
           new Date(now.getTime() + APPROVAL_DEFAULT_MINUTES * 60_000)]);
       await tx.query(

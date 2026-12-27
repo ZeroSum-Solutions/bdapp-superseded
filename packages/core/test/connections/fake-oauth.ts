@@ -71,6 +71,7 @@ export class FakeOauth {
     "/external-api/v2/brands/profile": { brand_id: "b_brand1", name: "Hatchery Wholesale" },
     "/external-api/v2/orders": { orders: [faireOrder] },
     "/external-api/v2/orders/bo_abc123": faireOrder,
+    "/external-api/v2/retailers/public/r_77": { retailer_id: "r_77", name: "Corner Shop", city: "Lisbon" },
   };
   /** Runs before an answer is made: a test can cancel, disconnect or wait here. */
   gate: ((step: FakeStep) => Promise<void>) | null = null;

@@ -4,7 +4,7 @@ import type { Transaction } from "../src/scoped.js";
 interface TenantTable { name: string; rls: boolean; forced: boolean; policy: boolean; public_grants: boolean }
 const q = (n: string) => `"${n.replaceAll('"', '""')}"`;
 export const RUNTIME_INSERTED = new Set(["inbound_emails", "agent_tasks", "agent_stops", "agent_send_holds", "alert_devices", "approval_alerts",
-  "home_briefings"]);
+  "home_briefings", "buyer_links"]);
 export interface DeferredRow { readonly sql: string; readonly params: unknown[] }
 
 export async function catalogTenantTables(tx: Transaction): Promise<TenantTable[]> {
@@ -32,6 +32,7 @@ const OVER: Record<string, () => Record<string, unknown>> = {
     composio_account_id: `ca_${randomUUID()}` }),
   connection_oauth_attempts: () => ({ browser_hash: "a".repeat(43), state_hash: "b".repeat(43) }),
   connection_credentials: () => ({ access_sealed: "s".repeat(64) }),
+  buyer_links: () => ({ buyer_id: "r_fixture", buyer_name: "fixture", contact_email: "fixture@example.com" }),
   outreach_mailboxes: () => ({ email: `fixture-${randomUUID()}@example.com`, status: "disconnected" }),
   outreach_campaigns: () => ({ window_start_min: 480, window_end_min: 630, content_digest: "a".repeat(64) }),
   outreach_campaign_steps: () => ({ step_number: 1, subject: "fixture", delay_business_days: 0 }),

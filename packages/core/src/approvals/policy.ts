@@ -13,7 +13,7 @@ export const isSiteAction = (t: string) => t.startsWith("site.");
 export const NEVER_APPROVED_ACTIONS: ReadonlySet<string> = new Set([
   "inbox.reply.rebind", // A-16: only the by-ID approve runs it.
   "calendar.google.connect", "wallet.topup.create", "plan.checkout.create", C.TESTER_CODE_REDEEM_ACTION, "connection.connect",
-  "connection.disconnect",
+  "connection.disconnect", ...C.BUYER_LINK_ACTIONS,
   "catalog.intake.upload", "media.asset.upload", "media.variant.generate", "media.variant.stage", "media.variant.fail",
   "media.variant.reject", "tenant.template.apply", C.OUTREACH_CAMPAIGN_CREATE_ACTION, C.OUTREACH_PROSPECTS_IMPORT_ACTION,
   C.OUTREACH_CAMPAIGN_PAUSE_ACTION, C.OUTREACH_PROSPECT_STOP_ACTION, C.OUTREACH_MAILBOX_CONNECT_ACTION,

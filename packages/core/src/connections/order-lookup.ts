@@ -2,21 +2,22 @@
 // switched off, gone or changed, and the log says how it ended, never what was asked.
 import type { OrderLookupAnswer } from "@zs/contracts";
 
+type NoAnswer = Exclude<OrderLookupAnswer, { outcome: "matched" }>;
 export interface OrderQuestion { readonly tenantId: string; readonly orderNumber: string; readonly replyEmail: string }
 interface StoreRow { readonly id: string; readonly status: string; readonly external_account_id: string | null }
-export async function askStore<Row extends StoreRow>(deps: {
+export async function askStore<Row extends StoreRow, A extends { readonly outcome: string } = OrderLookupAnswer>(deps: {
   readonly enabled: boolean;
   /** The tenant's live connection to this kind of store, read by tenant. */
   readonly connectionOf: () => Promise<Row | null>;
   /** False: no order of this kind of store can have that number, so nothing is read. */ readonly known?: boolean;
-  readonly look: (row: Row) => Promise<OrderLookupAnswer>;
+  readonly look: (row: Row) => Promise<A | NoAnswer>;
   readonly report: (e: { readonly connectionId: string | null; readonly code: string; readonly ms: number }) => void;
   readonly nowMs: () => number;
-}): Promise<OrderLookupAnswer> {
+}): Promise<A | NoAnswer> {
   const started = deps.nowMs();
   let connectionId: string | null = null;
   const report = (code: string) => deps.report({ connectionId, code, ms: Math.max(0, deps.nowMs() - started) });
-  const answer = async (): Promise<OrderLookupAnswer> => {
+  const answer = async (): Promise<A | NoAnswer> => {
     if (!deps.enabled) return { outcome: "off" };
     const row = await deps.connectionOf();
     connectionId = row?.id ?? null;

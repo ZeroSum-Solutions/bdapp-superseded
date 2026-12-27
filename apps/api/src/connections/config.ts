@@ -20,6 +20,7 @@ const schema = z.object({
   CONNECTIONS_DATABASE_URL: z.string({ error: REQ }).min(1, REQ), DATABASE_CA_CERT: caCertSchema,
   CONNECTIONS_SHOPIFY_AUTH_CONFIG_ID: z.string({ error: REQ }).regex(/^[A-Za-z0-9_-]{1,128}$/, "must be a Composio auth config ID"),
   CONNECTIONS_CALLBACK_URL: secureUrlVariable("CONNECTIONS_CALLBACK_URL", REQ), ORDER_REPLIES: switchSchema,
+  ORDER_REPLY_LINKS: switchSchema,
 });
 const nativeSchema = z.object({
   SHOPIFY_CLIENT_ID: z.string({ error: SREQ }).regex(/^[a-f0-9]{32}$/, "must be the app's client ID (32 hex characters)"),
@@ -69,6 +70,7 @@ export interface ConnectionsWorkerRuntimeEnv {
   readonly authConfigIds: Readonly<Record<string, string>>; readonly callbackUrl: string;
   readonly shopify: ShopifyNativeRuntimeEnv | null; readonly oauth: OauthRuntimeEnv | null;
   /** C-43: the switch of C-32, for the `oauth` tier. */ readonly orderReplies: boolean;
+  /** C-44: the second one, for Faire. */ readonly orderReplyLinks: boolean;
 }
 interface ConnectionsEnv { readonly worker: ConnectionsWorkerRuntimeEnv | null; readonly cronSecret: string | null }
 
@@ -148,6 +150,7 @@ export function parseConnectionsEnv(env: Readonly<Record<string, string | undefi
       serviceDatabaseUrl: d.CONNECTIONS_DATABASE_URL, databaseCaCert: d.DATABASE_CA_CERT,
       authConfigIds: { shopify: d.CONNECTIONS_SHOPIFY_AUTH_CONFIG_ID }, callbackUrl: d.CONNECTIONS_CALLBACK_URL,
       shopify: parseShopifyNativeEnv(env), oauth: parseOauthEnv(env), orderReplies: d.ORDER_REPLIES === "on",
+      orderReplyLinks: d.ORDER_REPLY_LINKS === "on",
     },
   };
 }

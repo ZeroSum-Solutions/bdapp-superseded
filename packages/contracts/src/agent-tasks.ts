@@ -3,6 +3,7 @@ import { followUpRunStatusSchema, followUpStopReasonSchema, type AgentKind, type
 import {
   actionOutSchema, idSchema, instantSchema, int, intRange, nonnegInt, obj, targetCmd,
 } from "./primitives.js";
+import { storeOrderIdSchema } from "./shopify.js";
 
 /** Seats and durable tasks (agents.md G-23..G-27). */
 export const SEATS = ["chief_of_staff", "assistant", "sales", "front_desk", "marketer", "bookkeeper"] as const;
@@ -50,7 +51,7 @@ export const TASK_CATALOG: Readonly<Record<AgentTaskType, {
     contactId: idSchema, intakeItemId: idSchema.optional(), bookingId: idSchema.optional(),
   }).refine((v) => v.intakeItemId ?? v.bookingId, "Name the request or the booking to answer") },
   order_reply: { seat: "assistant", queuedBy: "chief_of_staff", result: replyTaskResult, input: obj({
-    contactId: idSchema, connectionId: idSchema, orderId: z.string().regex(/^[0-9]{1,20}$/) }) },
+    contactId: idSchema, connectionId: idSchema, orderId: storeOrderIdSchema }) },
   inquiry_followup_run: { seat: "assistant", queuedBy: "assistant", input: obj({ runId: idSchema }), result: obj({
     status: followUpRunStatusSchema, drafted: nonnegInt, skipped: nonnegInt, stopReason: followUpStopReasonSchema.nullable() }) },
 };

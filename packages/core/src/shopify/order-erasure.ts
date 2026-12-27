@@ -1,10 +1,11 @@
 // Connections C-34: finds and erases the order data that drafted order replies left in the hub. Runs as the service role.
-import { MESSAGE_SEND_REQUESTED, ORDER_REPLY_DRAFT_ACTION, contactEmailInputSchema } from "@zs/contracts";
+import { ETSY_TOOLKIT, FAIRE_TOOLKIT, MESSAGE_SEND_REQUESTED, ORDER_REPLY_DRAFT_ACTION, contactEmailInputSchema } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
 import { asObj, nextMark, qAll } from "../common.js";
 import { ORDER_REPLY_SUMMARY } from "../connections/order-replies.js";
 import { serviceActor } from "../edge/dispatch-util.js";
-import { SEND_REPLY_ACTION } from "../inbox/replies.js";
+import { SEND_REPLY_ACTION, lockReplyProposals } from "../inbox/replies.js";
+import { endLinksOfAddress } from "../connections/link-state.js";
 
 export const ERASED = "[erased]";
 const eraserActor = serviceActor("shopify-order-erasure");
@@ -60,12 +61,8 @@ export async function eraseOrderReplies(tx: Transaction, scope: OrderScope, now:
   for (const { tenantId: t, replies } of held) {
     const ids = replies.map((r) => r.id);
     // Lock order everywhere: approval, event, delivery, reply. Whoever decides, sends or proposes now commits first and is then found
-    // below; nobody can start after this (a new proposal reads the first one's row under a lock, approvals/handlers.ts). A proposal that
-    // was committed while this waited is not in the list it read, so it reads again until it has locked them all.
-    for (let before = -1, locked = 0; locked !== before;) {
-      before = locked;
-      locked = (await tx.query("SELECT 1 FROM approvals WHERE tenant_id=$1 AND target_type='inbox_reply' AND target_id=ANY($2::uuid[]) ORDER BY id FOR UPDATE", [t, ids])).rows.length;
-    }
+    // below; nobody can start after this.
+    await lockReplyProposals(tx, t, ids);
     // The worker reads the approval before every attempt (delivery.md D-6), so no later one sends.
     await tx.query(
       `UPDATE approvals SET status='revoked', revoked_by=$3, revoked_at=$4, revoke_note=$5
@@ -118,17 +115,18 @@ export async function eraseOrderReplies(tx: Transaction, scope: OrderScope, now:
 }
 
 /**
- * C-34: Etsy sends no privacy event, so an operator erases one buyer. The mark moves first, as in `customers/redact`: an answer that
- * is on its way is then not drafted. Answers how many replies were erased,
- * and how many shops were marked.
+ * C-34: Etsy and Faire send no privacy event, so an operator erases one buyer. The mark moves first, as in `customers/redact`: an answer
+ * that is on its way is then not drafted. Answers how many replies were erased, how many shops were marked, and how many links to a
+ * retailer were ended (C-44): the ones for the buyer's address, when it was given.
  */
-export async function eraseEtsyBuyer(tx: Transaction, tenantId: string, customer: OrderCustomer, now: Date): Promise<{ replies: number; shops: number }> {
+export async function eraseStoreBuyer(tx: Transaction, tenantId: string, toolkit: typeof ETSY_TOOLKIT | typeof FAIRE_TOOLKIT, customer: OrderCustomer, now: Date) {
   const connections = await qAll<{ tenant_id: string; id: string }>(tx,
-    "SELECT tenant_id, id FROM connections WHERE tenant_id=$1 AND tier='oauth' AND toolkit='etsy' ORDER BY id FOR UPDATE", [tenantId]);
+    "SELECT tenant_id, id FROM connections WHERE tenant_id=$1 AND tier='oauth' AND toolkit=$2 ORDER BY id FOR UPDATE", [tenantId, toolkit]);
   const marked = await tx.query(`UPDATE connections SET ${nextMark("$2")}
-    WHERE tenant_id=$1 AND tier='oauth' AND toolkit='etsy' AND status='active'`, [tenantId, now]);
+    WHERE tenant_id=$1 AND tier='oauth' AND toolkit=$3 AND status='active'`, [tenantId, now, toolkit]);
   const erased = await eraseOrderReplies(tx, { connections, customer, note: BUYER_ASKED }, now);
-  return { replies: erased.reduce((n, h) => n + h.replies.length, 0), shops: marked.rowCount ?? 0 };
+  const links = toolkit === FAIRE_TOOLKIT && customer.email !== null ? await endLinksOfAddress(tx, tenantId, customer.email, now) : 0;
+  return { replies: erased.reduce((n, h) => n + h.replies.length, 0), shops: marked.rowCount ?? 0, links };
 }
 
 const ORDER_ID = /^(?:gid:\/\/shopify\/Order\/)?([0-9]{1,20})$/;

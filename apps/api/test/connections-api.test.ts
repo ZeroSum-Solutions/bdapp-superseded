@@ -341,7 +341,7 @@ describe("connections HTTP, callback, MCP & env (C-2..C-30, H-8..H-9)", () => {
       pa({ ...vals, CONNECTIONS_STATE_PREVIOUS_SECRET: stP })?.stateSecrets,
       pa({ ...vals, CONNECTIONS_INTERNAL_PREVIOUS_SECRET: intP })?.internalSecret]).toEqual([null, null,
       { workerUrl: vals.CONNECTIONS_WORKER_URL, env: "preview", internalSecret: INTERNAL,
-        stateSecrets: { current: STATE }, returnUrl: RETURN_URL, embeddedAddressSecret: null, orderReplies: false, oauthToolkits: [] },
+        stateSecrets: { current: STATE }, returnUrl: RETURN_URL, embeddedAddressSecret: null, orderReplies: false, orderReplyLinks: false, oauthToolkits: [] },
       addr, { current: STATE, previous: stP }, INTERNAL,]);
     // C-32: the switch of order replies. Alone it turns nothing on, and it is not one of the all-or-none variables.
     expect([pa({ ORDER_REPLIES: "on" }), ...["", "off", "on"].map((v) => pa({ ...vals, ORDER_REPLIES: v })?.orderReplies)]).toEqual([null, false, false, true]);

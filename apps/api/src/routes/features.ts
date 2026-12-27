@@ -2,7 +2,7 @@ import { CONNECT_ATTEMPT_HEADER, CONNECT_GRANT_HEADER, SITE_BLOB_MAX_BYTES } fro
 import {
   apiErrorBody, createAutomationAdmin, createAutomationInbound, createAutomationSites, type AutomationEdgeConfig,
   type AutomationKeySecrets, type EdgeDependencies, type EnrichmentSession, type ExportSession, type FollowUpAgent,
-  type TemplateSession, type TemplatedAgents, type createConnectionsSession, type createOutreachSession, type createShopifyClaimsSession,
+  type TemplateSession, type TemplatedAgents, type createBuyerLinkSession, type createConnectionsSession, type createOutreachSession, type createShopifyClaimsSession,
 } from "@zs/core";
 import { takeTokenLimit } from "../mcp/routes.js";
 import type { RateLimit, RateLimiter } from "../public/limiter.js";
@@ -90,6 +90,14 @@ export const connectionsRoutes = (session: (c: AppContext) => ReturnType<typeof 
   c.header(CONNECT_ATTEMPT_HEADER, attempt);
   return c.json({ authorizeUrl }, 200);
 }));
+
+/** connections.md C-44. */
+export const buyerLinkRoutes = (session: (c: AppContext) => ReturnType<typeof createBuyerLinkSession>) => routes([
+  ["get", "/:id/buyer-link", (c) => session(c).get(pid(c))],
+  ["post", "/:id/buyer-link/preview", async (c) => session(c).preview(pid(c), await deferredJsonBody(c), c.var.signal)],
+  ["post", "/:id/buyer-link", async (c) => session(c).create(pid(c), await deferredJsonBody(c), key(c), c.var.signal), 201],
+  ["post", "/:id/buyer-link/end", (c) => session(c).end(pid(c), key(c))],
+], noStoreApp());
 
 export const enrichmentRoutes = (sessionFor: (c: AppContext) => EnrichmentSession) => routes([
   ["post", "/enrichment/requests", async (c) => sessionFor(c).requestEnrichment(await body(c), key(c)), 201],

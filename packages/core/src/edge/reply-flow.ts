@@ -70,7 +70,7 @@ export function createReplyMethods(host: ReplyFlowHost) {
           ? await loadReply(tx, tenantId, copyId) : null;
         const copyOpen = copy ? await openSendApproval(tx, tenantId, copyId, now) : null;
         const current = reply ? await currentEmail(tx, tenantId, reply.contactId) : null;
-        const lock = await orderReplyLock(tx, tenantId, id);
+        const lock = await orderReplyLock(tx, tenantId, id, now);
         const open = await openSendApproval(tx, tenantId, id, now);
         const previous = open ? null : (await qFirst<{ destination: string | null }>(tx,
           SQL_PREV, [tenantId, SEND_REPLY_ACTION, id])) ?? null;

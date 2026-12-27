@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { shopDomainSchema } from "./connections.js";
+import { accountLabelSchema, shopDomainSchema } from "./connections.js";
 import { contactEmailInputSchema } from "./crm.js";
-import { ETSY_TOOLKIT } from "./oauth-toolkits.js";
+import { ETSY_TOOLKIT, FAIRE_TOOLKIT } from "./oauth-toolkits.js";
 import { actionOutSchema, httpsUrl, idSchema, instantSchema, intRange, obj, str, targetCmd } from "./primitives.js";
 
 /** Native Shopify tier (connections.md C-21..C-33). */
@@ -135,21 +135,36 @@ export type OrderStatus = z.infer<typeof orderStatusSchema>;
 export const shopifyOrderLookupRequestSchema = obj({
   tenantId: idSchema, orderNumber: orderNumberSchema, replyEmail: contactEmailInputSchema,
 });
-/** Strict: `not_matched` can carry nothing, and no answer has room for the buyer's email. */
+/** The store's own ID of an order: digits, or Faire's `bo_…` (C-44). */
+export const storeOrderIdSchema = z.string().regex(/^(?:[0-9]{1,20}|bo_[a-z0-9]{1,40})$/);
+const noAnswer = obj({
+  outcome: z.enum(["off", "not_connected", "needs_reconnect", "permission_denied", "rate_limited", "busy", "unavailable"]),
+});
+/** Strict: `not_matched` can carry nothing, and no answer has room for who placed the order. */
 export const shopifyOrderLookupResponseSchema = z.discriminatedUnion("outcome", [
   obj({
-    outcome: z.literal("matched"), connectionId: idSchema, orderId: z.string().regex(/^[0-9]{1,20}$/), order: orderStatusSchema,
+    outcome: z.literal("matched"), connectionId: idSchema, orderId: storeOrderIdSchema, order: orderStatusSchema,
   }),
   obj({ outcome: z.literal("not_matched") }),
-  obj({
-    outcome: z.enum(["off", "not_connected", "needs_reconnect", "permission_denied", "rate_limited", "busy", "unavailable"]),
-  }),
+  noAnswer,
 ]);
 export type ShopifyOrderLookupResponse = z.infer<typeof shopifyOrderLookupResponseSchema>;
 /** C-43: the same question to a store of the `oauth` tier, over the connections worker, with the same answers. */
-export const connectorOrderLookupRequestSchema = obj({ ...shopifyOrderLookupRequestSchema.shape, toolkit: z.enum([ETSY_TOOLKIT]) });
+export const faireBuyerIdSchema = z.string().regex(/^r_[A-Za-z0-9]{1,62}$/);
+/** C-44: Faire names no address, so it is asked about the retailer that an owner tied to the customer. */
+export const connectorOrderLookupRequestSchema = z.discriminatedUnion("toolkit", [
+  obj({ ...shopifyOrderLookupRequestSchema.shape, toolkit: z.literal(ETSY_TOOLKIT) }),
+  obj({ tenantId: idSchema, toolkit: z.literal(FAIRE_TOOLKIT), orderNumber: orderNumberSchema, buyerId: faireBuyerIdSchema }),
+]);
 export const connectorOrderLookupResponseSchema = shopifyOrderLookupResponseSchema;
 export type OrderLookupAnswer = ShopifyOrderLookupResponse;
+/** C-44: whose order it is, asked only for an owner who is about to link that retailer to a customer. */
+export const connectorOrderBuyerRequestSchema = obj({ tenantId: idSchema, toolkit: z.literal(FAIRE_TOOLKIT), orderNumber: orderNumberSchema });
+export const connectorOrderBuyerResponseSchema = z.discriminatedUnion("outcome", [
+  obj({ outcome: z.literal("matched"), connectionId: idSchema, buyerId: faireBuyerIdSchema, buyerName: accountLabelSchema }),
+  obj({ outcome: z.literal("not_matched") }), noAnswer,
+]);
+export type OrderBuyerAnswer = z.infer<typeof connectorOrderBuyerResponseSchema>;
 
 /** C-33: the drafted order reply. The stored action holds IDs, the number asked for and the outcome, never the order. */
 export const ORDER_REPLY_DRAFT_ACTION = "inbox.order-reply.draft";
@@ -157,7 +172,7 @@ export const draftOrderReplyRequestSchema = obj({ contactId: idSchema, orderNumb
 export const draftOrderReplyCommandSchema = targetCmd("inbox_reply", "replyId")(
   ORDER_REPLY_DRAFT_ACTION, obj({ replyId: idSchema, ...draftOrderReplyRequestSchema.shape }));
 export const draftOrderReplyOutputSchema = actionOutSchema(obj({
-  replyId: idSchema, approvalId: idSchema, matched: z.boolean(), connectionId: idSchema.nullable(), orderId: z.string().max(20).nullable(),
+  replyId: idSchema, approvalId: idSchema, matched: z.boolean(), connectionId: idSchema.nullable(), orderId: storeOrderIdSchema.nullable(),
 }));
 export const SHOPIFY_EMBEDDED_ADDRESS_HEADER = "x-zs-embedded-address";
 export const SHOPIFY_EMBEDDED_ADDRESS_SIGNATURE_HEADER = "x-zs-embedded-address-signature";

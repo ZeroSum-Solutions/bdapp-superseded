@@ -12,6 +12,7 @@ import { parseOrFail } from "../crm/rows.js";
 import { findMembership } from "../members/access.js";
 import { catalogToolkit } from "./catalog.js";
 import { oauthProvider } from "./oauth/index.js";
+import { buyerLinkHandlers } from "./buyer-links.js";
 import { draftOrderReplyHandler } from "./order-replies.js";
 import { requireNotConnected } from "./shared.js";
 import { connectIdempotencyKey } from "./tokens.js";
@@ -123,5 +124,5 @@ export const disconnectConnectionHandler: ActionHandler = {
 
 export const connectionHandlers: Readonly<Record<string, ActionHandler>> = Object.freeze({
   [CONNECTION_CONNECT_ACTION]: connectConnectionHandler, [CONNECTION_DISCONNECT_ACTION]: disconnectConnectionHandler,
-  [ORDER_REPLY_DRAFT_ACTION]: draftOrderReplyHandler,
+  [ORDER_REPLY_DRAFT_ACTION]: draftOrderReplyHandler, ...buyerLinkHandlers,
 });

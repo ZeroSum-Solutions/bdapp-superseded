@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { OrderLookupAnswer, OrderStatus } from "@zs/contracts";
 import {
-  browserBindingFor, createConnectionsCallback, createConnectionsSession, createLocalConnectorPort, createOauthWorker, eraseEtsyBuyer, oneAnswer,
+  browserBindingFor, createConnectionsCallback, createConnectionsSession, createLocalConnectorPort, createOauthWorker, eraseStoreBuyer, oneAnswer,
   type ConnectionsWorkerReport, type EdgeDependencies, type ShopifyPort,
 } from "../../src/index.js";
 import { parseSealKeys } from "../../src/shopify/seal.js";
@@ -273,13 +273,13 @@ describe("erasing Etsy order replies (C-34)", () => {
   it("erases one buyer by address or number, in one tenant, and a lookup in flight then drafts nothing", async () => {
     const w = await business(), other = await business(), id = await connect(w); await connect(other);
     const contactId = await customer(w), erase = (t: string, c: { orderIds: string[]; email: string | null }) =>
-      env.service((tx) => eraseEtsyBuyer(tx, t, c, env.clock.now()));
+      env.service((tx) => eraseStoreBuyer(tx, t, "etsy", c, env.clock.now()));
     const one = (await draft(w, contactId)).result, theirs = (await draft(other, await customer(other))).result;
-    expect(await erase(w.tenantId, { orderIds: ["9"], email: "someone@example.com" })).toEqual({ replies: 0, shops: 1 });
-    expect(await erase(w.tenantId, { orderIds: [], email: BUYER.email })).toEqual({ replies: 1, shops: 1 });
+    expect(await erase(w.tenantId, { orderIds: ["9"], email: "someone@example.com" })).toEqual({ replies: 0, shops: 1, links: 0 });
+    expect(await erase(w.tenantId, { orderIds: [], email: BUYER.email })).toEqual({ replies: 1, shops: 1, links: 0 });
     expect(await proposal(one.replyId)).toEqual({ status: "revoked", revoke_note: "The buyer asked us to erase this order" });
     const two = (await draft(w, contactId)).result;
-    expect(await erase(w.tenantId, { orderIds: ["4001"], email: null })).toEqual({ replies: 1, shops: 1 });
+    expect(await erase(w.tenantId, { orderIds: ["4001"], email: null })).toEqual({ replies: 1, shops: 1, links: 0 });
     expect(await bodyOf(two.replyId)).not.toContain("9400100");
     expect(await bodyOf(theirs.replyId)).toContain("9400100");
     // Whatever else writes to the connection afterwards, in the same instant, must not set the mark back.

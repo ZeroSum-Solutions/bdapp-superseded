@@ -36,6 +36,7 @@ export * from "./calendar.js";
 export * from "./connections.js";
 export * from "./oauth-toolkits.js";
 export * from "./shopify.js";
+export * from "./buyer-links.js";
 export * from "./automation.js";
 export * from "./browser.js";
 export * from "./voice.js";

@@ -11,7 +11,7 @@ const CRON_ENTRIES = [
   "delivery", "billing", "calendar", "activepieces", "followup", "connections", "outreach", "intake-sweep", "approval-alerts",
 ].map((n) => ({ path: `/cron/${n}`, entry: `../src/vercel-${n}.ts`, scheduleVar: `${n.toUpperCase().replace("-", "_")}_CRON_SCHEDULE` }));
 const INTERNAL_ENTRIES = [
-  ...["link", "complete", "cancel", "run", "disconnect", "order_lookup"].map((op) => `/internal/connections/${op}`),
+  ...["link", "complete", "cancel", "run", "disconnect", "order_lookup", "order_buyer"].map((op) => `/internal/connections/${op}`),
   ...["open", "create_hub", "redeem_claim", "sign_in", "claim_start", "claim_status", "claim_cancel", "claim_confirm", "orders", "order_lookup"]
     .map((op) => `/internal/shopify/${op}`),
   "/webhooks/shopify",

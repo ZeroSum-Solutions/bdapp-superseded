@@ -20,7 +20,7 @@ export const rebindReplyHandler = actionHandler(
     if (reply.status !== "draft") throw new C.Conflict("The reply is no longer a draft", { reason: "not_draft", status: reply.status });
     if (stale.status !== "pending" && stale.status !== "approved")
       throw new C.Conflict("The approval was already decided", { reason: "approval_not_pending" });
-    const next = await replySendPayload(tx, t, p.replyId);
+    const next = await replySendPayload(tx, t, p.replyId, clock());
     if (((stale.payload as { destination?: string | null }).destination ?? null) === next.destination)
       throw new C.Conflict("The customer's address is the one this approval names", { reason: "destination_unchanged" });
     const now = clock(); // After the locks, so that waiting for them does not shorten the new request.

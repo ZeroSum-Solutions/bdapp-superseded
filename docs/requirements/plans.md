@@ -185,7 +185,7 @@ text), the stops (`agent.tenant.stop`, `agent.send.discard`, `agent.kill`, `agen
 `agent.run.finish`, `agent.run.stall`, `agent.kind.run.finish`, `agent.cost.warn`, the closing steps of
 an open task (`agent.task.expire`, `.complete`, `.fail`, `.wait`, `.settle`, `.cancel`),
 `outreach.campaign.pause`, `outreach.prospect.stop`) and the
-removals (`member.remove`, `connection.disconnect`, `calendar.google.disconnect`,
+removals (`member.remove`, `connection.disconnect`, `connection.buyer-link.end`, `calendar.google.disconnect`,
 `automation.token.revoke`, `approval.reject`, `approval.revoke`, `inbox.reply.discard`,
 `outreach.mailbox.disconnect`, `alert.device.remove`), the customer's own cancel (`booking.self_cancel`) and the owner's
 export (`tenant.export`, data-export.md EX-9). The list is `READ_ONLY_ALLOWED_ACTIONS` in
