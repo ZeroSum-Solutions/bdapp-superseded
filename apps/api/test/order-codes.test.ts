@@ -104,6 +104,7 @@ describe("the switch (C-46)", () => {
 
   it("turns codes on in the worker only when it says exactly `on`, with order replies, and with all that a code needs", () => {
     expect(Buffer.from(codes({})!.key).toString("base64")).toBe(KEY);
+    expect(codes({ RESEND_BASE_URL: "https://mail.example.com" })!.resend.baseUrl).toBe("https://mail.example.com");
     for (const off of [{ ORDER_REPLY_CODES: "off" }, { ORDER_REPLY_CODES: "" }, { ORDER_REPLIES: "off" }]) expect(codes(off)).toBeNull();
     for (const name of ["ORDER_CODE_KEY", "RESEND_API_KEY", "RESEND_FROM"]) expect(() => codes({ [name]: "" }), name).toThrow(name);
     expect(() => codes({ ORDER_REPLY_CODES: "true" })).toThrow("ORDER_REPLY_CODES");

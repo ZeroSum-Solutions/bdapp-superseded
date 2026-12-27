@@ -1530,7 +1530,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   - **Logs.** One `order_lookup` or `order_buyer` line as in C-43: never the number, the retailer or the address.
   - Deploy order: the migration, the workers, then the API. A worker from before this revision refuses both requests, which reads as a store that does not answer (503). To roll back, turn both switches off, then the API, then the workers: an API from before this revision knows no links, and only the newer delivery worker still checks them.
 - **C-45 The screens (added 2026-12-27, revision 9).** Until now a member could ask for an order reply through the API only.
-  - **The read.** `GET /v1/inbox/order-replies?contactId=<id>`, permission `inbox.drafts`, answers `{offered}`, and `codes` too where C-46 is on. `offered` is `true` when order replies are on, the customer has an email address and at least one store
+  - **The read.** `GET /v1/inbox/order-replies?contactId=<id>`, permission `inbox.drafts`, answers `{offered}`, and `codes` too when asked with `&include=codes` where C-46 is on. `offered` is `true` when order replies are on, the customer has an email address and at least one store
     would be asked for this customer (C-43, C-44: Faire only through a live link). It asks no store, is charged to no bucket, and never says which store or why not. Another business's customer is 403.
     It is a hint for the screen: the draft checks everything again.
   - **In a conversation** with a customer, in the dashboard and in the owner app, a member with `inbox.drafts` gets a place for the order number when `offered` is `true`, and nothing at all otherwise. When the offer ends after a lookup,
@@ -1569,8 +1569,10 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
     - The code is in no action, event, log or error.
   - **The operations.** `order_code_send {tenantId, codeId}` and `order_code_check {tenantId, codeId, code}` on the Shopify worker, and the same with `toolkit: "etsy"` on the connections worker, signed like the others. The first
     answers `done` or one of C-32's failures, the second as `order_lookup` does. The worker reads the number from the row, not from the caller. Logs: as C-32, and one warning when the mail service refused or failed, with no address.
-  - **The offer.** C-45's read has `codes: {open}` as well when codes are on and a store that can have one is connected. `open` is the customer's latest code that can still be used, `{codeId, orderNumber, expiresAt}`, or null.
-  - **Deploy order:** the migration, the workers, then the API. The switch goes on in the worker first and off in the API first.
+  - **The offer.** C-45's read, asked with `include=codes`, has `codes: {open}` as well when codes are on and a store that can have one is connected. Without it the answer is as before, so an app from before codes keeps working. `open` is the
+    customer's latest code that is unused and has not ended, `{codeId, orderNumber, expiresAt}`, or null. It can be one that was tried too often or whose mail failed, which the API cannot tell: a screen offers a new code next to it.
+  - **Deploy order:** the migration, the workers, then the API. The switch goes on in the worker first and off in the API first. A worker from before codes deletes none of them:
+    before going back to one, wait a day after switching off, or empty `order_codes` by hand. The table stays: this worker's cleanup needs it.
 
 ## Acceptance
 

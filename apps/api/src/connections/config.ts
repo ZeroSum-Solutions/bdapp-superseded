@@ -26,6 +26,7 @@ const CREQ = "is required when ORDER_REPLIES and ORDER_REPLY_CODES are on";
 /** C-46. A new key ends the codes that are out, so it has no previous one. */
 const codesSchema = z.object({
   ORDER_CODE_KEY: sealKey("ORDER_CODE_KEY", CREQ), RESEND_API_KEY: z.string({ error: CREQ }), RESEND_FROM: z.string({ error: CREQ }),
+  RESEND_BASE_URL: z.string().optional(),
 });
 export interface OrderCodesRuntimeEnv { readonly key: Uint8Array; readonly resend: ResendConfig }
 function parseOrderCodesEnv(vars: Readonly<Record<string, string | undefined>>): OrderCodesRuntimeEnv {

@@ -192,13 +192,13 @@ export const createOrderRepliesOffer = ({ deps, tenantId, read }: {
   readonly deps: EdgeDependencies; readonly tenantId: string;
   readonly read: <T>(p: Permission, work: (tx: Transaction) => Promise<T>) => Promise<T>;
 }) => (query: unknown): Promise<OrderRepliesOffer> => {
-  const { contactId } = parseInput(orderRepliesQuerySchema, query, "query");
+  const { contactId, include } = parseInput(orderRepliesQuerySchema, query, "query");
   return read("inbox.drafts", async (tx) => {
     await requireContact(tx, tenantId, contactId);
     const offer = offeredStores(deps.connections), email = offer && await currentEmail(tx, tenantId, contactId);
     if (!offer || !email) return { offered: false };
     const now = new Date(readClock(deps.clock)), { stores } = await storesFor(tx, tenantId, contactId, email, offer, now);
-    const withCodes = codeStores(deps.connections);
+    const withCodes = include === "codes" ? codeStores(deps.connections) : null;
     if (!withCodes || !stores.some((s) => withCodes.includes(s.toolkit))) return { offered: stores.length > 0 };
     const open = await qFirst<{ id: string; order_number: string; expires_at: Date }>(tx, `SELECT id, order_number, expires_at FROM order_codes
       WHERE tenant_id=$1 AND contact_id=$2 AND reply_email=$3 AND used_at IS NULL AND expires_at > $4 ORDER BY created_at DESC, id LIMIT 1`, [tenantId, contactId, email, now]);

@@ -189,8 +189,9 @@ export const draftOrderReplyOutputSchema = actionOutSchema(obj({
   replyId: idSchema, approvalId: idSchema, matched: z.boolean(), connectionId: idSchema.nullable(), orderId: storeOrderIdSchema.nullable(),
 }));
 /** C-45: whether a member can ask for such a draft for this customer now. It never says which store, or why not. */
-export const orderRepliesQuerySchema = obj({ contactId: idSchema });
-/** C-46: `codes` is there only when a code can be sent. `open` is the customer's latest one that can still be used. */
+export const orderRepliesQuerySchema = obj({ contactId: idSchema, include: z.literal("codes").optional() });
+/** C-46: `codes` is there only when it was asked for (an older app refuses a field it does not know) and a code can be sent.
+ * `open` is the customer's latest unused one. It may have been tried too often: runtime cannot see that. */
 export const orderRepliesOfferSchema = obj({
   offered: z.boolean(),
   codes: obj({ open: obj({ codeId: idSchema, orderNumber: orderNumberSchema, expiresAt: instantSchema }).nullable() }).optional(),

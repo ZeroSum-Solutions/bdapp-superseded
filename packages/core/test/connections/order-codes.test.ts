@@ -89,7 +89,7 @@ describe("sending a code (C-46)", () => {
     expect(mails).toHaveLength(1);
     const mail = mails[0]!, code = codeIn(mail);
     expect([mail.to, mail.idempotencyKey, charged]).toEqual([BUYER.email, `${out.result.codeId}-${connectionId}`, 1]);
-    expect(`${mail.subject}${mail.text}`).not.toMatch(/4001|Enamel|9400100|Ada|ada\.work/);
+    expect(`${mail.subject}${mail.text}`.replace(code, "")).not.toMatch(/4001|Enamel|9400100|Ada|ada\.work/);
     // Neither the code nor the buyer's address is in the answer, a report or any table.
     const all = `${await everywhere(w.tenantId)}${JSON.stringify([out, reports])}`;
     for (const secret of [BUYER.email, code, code.replace(" ", "")]) expect(all).not.toContain(secret);
@@ -106,6 +106,26 @@ describe("sending a code (C-46)", () => {
     expect(await send(w, contactId)).toMatchObject(shape);
     expect(mails).toEqual([]);
     expect(JSON.stringify(reports)).not.toContain("@");
+  });
+
+  it("reads an address as it is stored elsewhere: capitals do not get past the suppression list or the customer's own address", async () => {
+    const { w, contactId } = await setUp(), own = await customer(w, BUYER.email);
+    const placedBy = (buyer_email: string) => { fake.reads[RECEIPT] = { ...(fake.reads[RECEIPT] as object), buyer_email }; };
+    placedBy(` ${BUYER.email.toUpperCase()} `);
+    await send(w, own);
+    expect(mails).toEqual([]);
+    const { result } = await send(w, contactId);
+    expect(mails.map((m) => m.to)).toEqual([BUYER.email]);
+    placedBy(BUYER.email);
+    expect((await draft(w, contactId, result.codeId, codeIn(mails[0]))).result.matched).toBe(true);
+    await env.service((tx) => tx.query("INSERT INTO suppressions (tenant_id,channel,address,reason,source,created_at) VALUES ($1,'email',$2,'unsubscribe','link',$3)",
+      [w.tenantId, BUYER.email, env.clock.now()]));
+    placedBy(BUYER.email.toUpperCase());
+    env.advance(DAY + MINUTE); // Past the daily limit.
+    await send(w, contactId);
+    placedBy("no address");
+    await send(w, contactId);
+    expect(mails).toHaveLength(1);
   });
 
   it("does not tell a refused address, and tells a mail service that failed without naming anyone", async () => {
@@ -178,7 +198,8 @@ describe("sending a code (C-46)", () => {
 describe("using a code (C-46)", () => {
   it("drafts the order for the address that the customer writes from, through to the send", async () => {
     const { w, connectionId, contactId } = await setUp(), { result: { codeId } } = await send(w, contactId), code = codeIn(mails[0]);
-    const offer = async () => (await s(w).orderRepliesOffer({ contactId })) as unknown;
+    const offer = async () => (await s(w).orderRepliesOffer({ contactId, include: "codes" })) as unknown;
+    expect(await s(w).orderRepliesOffer({ contactId })).toEqual({ offered: true }); // An app that does not know codes.
     expect(await offer()).toEqual({ offered: true, codes: { open: { codeId, orderNumber: "4001", expiresAt: "2026-12-02T09:00:00.000Z" } } });
     const { result } = await draft(w, contactId, codeId, code);
     expect(result).toMatchObject({ matched: true, connectionId, orderId: "4001" });
@@ -268,7 +289,7 @@ describe("using a code (C-46)", () => {
     fake.clearOverrides();
     expect((await draft(w, contactId, codeId, code)).result.matched).toBe(true);
     await expectErr(draft(w, contactId, codeId, code, "4001", randomUUID(), { codes: false }), "NotFound");
-    expect(await s(w, { codes: false }).orderRepliesOffer({ contactId })).toEqual({ offered: true });
+    expect(await s(w, { codes: false }).orderRepliesOffer({ contactId, include: "codes" })).toEqual({ offered: true });
   });
 
   it("asks every store: one that has the order is enough to use it, one that failed is told when sending", async () => {
