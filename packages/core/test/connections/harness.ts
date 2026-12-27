@@ -62,7 +62,8 @@ export async function startAttempt(w: ReturnType<typeof makeWorker>,
   const linked = await w.link({ tenantId: i.tenantId, toolkit: "shopify", attemptId, connectionId,
     shopDomain: i.shop ?? "testshop.myshopify.com", createdBy: i.createdBy, browserHash: i.browserHash ?? "b".repeat(43) });
   if (linked.outcome !== "linked") throw new Error(`link refused: ${linked.code}`);
-  return { attemptId, connectionId, accountId: linked.composioAccountId, linked };
+  const accountId = linked.composioAccountId; if (!accountId) throw new Error("a Composio attempt has an account");
+  return { attemptId, connectionId, accountId, linked: { ...linked, composioAccountId: accountId } };
 }
 export const exhaustOrgBudget = (db: TestDatabase) => db.pool.query(
   "INSERT INTO rate_limit_buckets (key, window_start, expires_at, count) VALUES " +

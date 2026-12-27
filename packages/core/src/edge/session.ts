@@ -77,6 +77,7 @@ export interface EdgeDependencies {
   };
   readonly connections?: {
     readonly connector: conn.ConnectorPort; readonly stateSecrets: conn.ConnectionStateSecrets;
+    /** C-42: the oauth toolkits offered here. */ readonly oauthToolkits?: readonly C.OauthToolkit[];
     readonly limiter: conn.ConnectionLimiter; readonly report?: (e: conn.ConnectionsQuotaReport) => void; readonly shopify?: ShopifyPort;
     /** connections.md C-32: `ORDER_REPLIES`, off when absent. The worker has the same switch. */
     readonly orderReplies?: boolean;

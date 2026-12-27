@@ -3,14 +3,19 @@ import {
   b64url43Schema, cmdSchema, emptyObjectSchema, httpsUrl, idSchema, instantSchema, intRange, listResponseSchema,
   nonnegInt, obj, str,
 } from "./primitives.js";
+import { OAUTH_RETENTION_LINES, OAUTH_TOOLKIT_INFO, isOauthAccountDomain, isOauthToolkit, oauthToolkitSchema } from "./oauth-toolkits.js";
 
-/** Managed-tier connections (connections.md C-1..C-18); no provider IDs leave core. */
+/** Connections of every tier (connections.md); no provider IDs leave core. */
 export const CONNECTION_CONNECT_ACTION = "connection.connect";
 export const CONNECTION_DISCONNECT_ACTION = "connection.disconnect";
 export const CONNECTION_DISCONNECT_REQUESTED_EVENT = "connection.disconnect_requested";
 export const CONNECTION_CONNECTED_EVENT = "connection.connected";
 export const toolkitSchema = z.string().regex(/^[a-z0-9_-]{1,40}$/);
 export const shopDomainSchema = z.string().max(200).trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{0,59}\.myshopify\.com$/);
+/** The account address a connection carries: a store's domain, or the one C-37 names for the toolkit. */
+export const accountDomainSchema = z.string().max(253).regex(/^[a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)+$/);
+export const isAccountDomain = (toolkit: string, domain: string): boolean =>
+  isOauthToolkit(toolkit) ? isOauthAccountDomain(toolkit, domain) : shopDomainSchema.safeParse(domain).success;
 export const accountLabelSchema = z.string().max(480)
   .refine((v) => [...v].length >= 1 && [...v].length <= 120, "A label is 1 to 120 characters");
 export const CONNECT_ATTEMPT_HEADER = "x-zs-connect-attempt";
@@ -24,10 +29,11 @@ export const CONNECT_ERROR_REASONS = Object.freeze([
 export const connectErrorReasonSchema = z.enum(CONNECT_ERROR_REASONS);
 export type ConnectErrorReason = z.infer<typeof connectErrorReasonSchema>;
 
-export const connectConnectionRequestSchema = obj({ shopDomain: shopDomainSchema, browserBinding: b64url43Schema });
+// C-4, C-36: Shopify names its store; an oauth toolkit names none (core checks which).
+export const connectConnectionRequestSchema = obj({ shopDomain: shopDomainSchema.optional(), browserBinding: b64url43Schema });
 export const connectConnectionResponseSchema = obj({ authorizeUrl: httpsUrl() });
 export const pendingConnectionSchema = obj({
-  grantId: b64url43Schema, toolkit: toolkitSchema, shopDomain: shopDomainSchema,
+  grantId: b64url43Schema, toolkit: toolkitSchema, shopDomain: accountDomainSchema,
   accountLabel: accountLabelSchema, expiresAt: instantSchema, tokensWithAccess: nonnegInt,
 });
 export type PendingConnection = z.infer<typeof pendingConnectionSchema>;
@@ -45,14 +51,14 @@ export function normalizeAccountLabel(raw: string): string | null {
 
 export const connectConnectionInputSchema = obj({
   connectionId: idSchema, toolkit: toolkitSchema, externalAccountId: str(1, 64),
-  accountDomain: shopDomainSchema, accountLabel: accountLabelSchema,
+  accountDomain: accountDomainSchema, accountLabel: accountLabelSchema,
 });
 export const connectConnectionCommandSchema = cmdSchema(CONNECTION_CONNECT_ACTION, "connection", connectConnectionInputSchema);
 export const disconnectConnectionInputSchema = obj({ connectionId: idSchema });
 export const disconnectConnectionCommandSchema = cmdSchema(CONNECTION_DISCONNECT_ACTION, "connection", disconnectConnectionInputSchema);
 export const connectionStatusSchema = z.enum(["active", "reauthorize", "disconnecting", "disconnected"]);
 export const connectionReauthorizeReasonSchema = z.enum(["provider_status", "auth_error"]);
-export const connectionTierSchema = z.enum(["native", "composio"]);
+export const connectionTierSchema = z.enum(["native", "composio", "oauth"]);
 export type ConnectionTier = z.infer<typeof connectionTierSchema>;
 export const connectionSchema = obj({
   id: idSchema, toolkit: toolkitSchema, accountLabel: z.string().nullable(), accountDomain: z.string(),
@@ -92,11 +98,16 @@ export const CONNECTION_TOOLKITS: readonly ConnectionToolkitInfo[] = Object.free
     Object.freeze({ name: SHOPIFY_GET_ORDER_TOOL, inputSchema: shopifyGetOrderInputSchema,
       description: "Read one order from the connected Shopify store by its numeric ID. Read only." }),
   ]),
-})]);
+}), ...OAUTH_TOOLKIT_INFO]);
+/** C-42: the oauth toolkits this environment offers. Shopify is not listed: it is always offered. */
+export const offeredToolkitsSchema = obj({ toolkits: z.array(oauthToolkitSchema).max(16) });
+export type OfferedToolkits = z.infer<typeof offeredToolkitsSchema>;
 export const connectionToolkit = (toolkit: string) => CONNECTION_TOOLKITS.find((e) => e.toolkit === toolkit);
 export const CONNECTION_RETENTION_LINE =
   "Composio, our connection provider, keeps a log of what the agent asks for and what comes back for up to one year. "
   + "Disconnecting stops our access and asks Shopify to remove the app's access.";
+export const connectionRetentionLine = (toolkit: string): string =>
+  isOauthToolkit(toolkit) ? OAUTH_RETENTION_LINES[toolkit] : CONNECTION_RETENTION_LINE;
 
 export const CONNECTION_TOOL_ERROR_CODES = Object.freeze([
   "not_found", "invalid_arguments", "connection_needs_reconnect", "provider_rate_limited",
@@ -117,21 +128,28 @@ export const connectionToolResultSchema = obj({ data: z.unknown(), truncated: z.
 // C-3: signed internal worker operations.
 export const connectorLinkRequestSchema = obj({
   tenantId: idSchema, toolkit: toolkitSchema, attemptId: idSchema, connectionId: idSchema,
-  shopDomain: shopDomainSchema, createdBy: idSchema, browserHash: b64url43Schema,
+  shopDomain: shopDomainSchema.optional(), createdBy: idSchema, browserHash: b64url43Schema,
 });
 export const connectorLinkResponseSchema = obj({
   outcome: z.literal("linked"), redirectUrl: httpsUrl(),
-  composioAccountId: str(1, 128), authConfigId: str(1, 128), expiresAt: instantSchema,
+  // C-36: both null on the oauth tier.
+  composioAccountId: str(1, 128).nullable(), authConfigId: str(1, 128).nullable(), expiresAt: instantSchema,
 }).or(obj({
   outcome: z.literal("refused"), code: z.enum(["provider_unavailable", "provider_rate_limited", "not_found"]),
   retryAfterSeconds: retryAfter,
 }));
 export type ConnectorLinkResponse = z.infer<typeof connectorLinkResponseSchema>;
-export const connectorCompleteRequestSchema = obj({ tenantId: idSchema, attemptId: idSchema, sessionUri: str(1, 2048).nullable() });
+/** C-36: what the provider sends back to the callback. */
+export const connectorOauthSchema = obj({ code: str(1, 2048), state: b64url43Schema });
+export const connectorCompleteRequestSchema = obj({
+  tenantId: idSchema, attemptId: idSchema, sessionUri: str(1, 2048).nullable(),
+  // C-36: the oauth tier's callback values. The key is sent for that tier only.
+  oauth: connectorOauthSchema.optional(),
+});
 export const connectorCompleteResponseSchema = z.discriminatedUnion("outcome", [
   obj({
-    outcome: z.literal("verified"), composioAccountId: str(1, 128), externalAccountId: str(1, 64),
-    accountDomain: shopDomainSchema, accountLabel: accountLabelSchema,
+    outcome: z.literal("verified"), composioAccountId: str(1, 128).nullable(), externalAccountId: str(1, 64),
+    accountDomain: accountDomainSchema, accountLabel: accountLabelSchema,
   }),
   obj({ outcome: z.literal("pending") }),
   obj({ outcome: z.literal("refused"), reason: connectErrorReasonSchema }),

@@ -85,7 +85,8 @@ export const READ_SCOPE_DISCLOSURES: Readonly<Record<ReadScope, string>> = Objec
   "inbox:read": "Website requests and replies with customer identities and message text, and the names and emails of staff who replied.",
   "results:read": "Lead, booking and revenue totals by source.",
   "business:read": "The business profile (name, contact details, address, currency, zone, opening hours, tone of voice and policies).",
-  "connections:read": "Orders from every store the business connects, now or later: customer names and emails, line items and totals.",
+  "connections:read": "Every account the business connects, now or later: store orders with customer names and emails, items and totals; "
+    + "marketplace and wholesale orders; shipments and tracking; email campaigns, lists and metrics.",
 });
 export const SITE_SCOPE_DISCLOSURES: Readonly<Record<(typeof SITE_SCOPES)[number], string>> = Object.freeze({
   "sites:publish": "Publish and roll back the named sites. Cannot read customers.",

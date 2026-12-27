@@ -1,4 +1,4 @@
-// Connections C-22: AES-256-GCM sealed Shopify tokens bound via AAD to shopId, column, and keyId.
+// Connections C-22, C-38: AES-256-GCM sealed provider tokens bound via AAD to their owner, column, and keyId.
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { B64_32_RE } from "../connections/shared.js";
 
@@ -7,7 +7,7 @@ export interface SealKeys {
   readonly current: { readonly id: string; readonly key: Buffer };
   readonly previous?: { readonly id: string; readonly key: Buffer };
 }
-export interface SealContext { readonly shopId: string; readonly column: "access" | "refresh" }
+export interface SealContext { readonly shopId: string; readonly column: "access" | "refresh" | "verifier" }
 export interface Sealed { readonly text: string; readonly keyId: string }
 
 const VERSION = "zss1", KEY_ID_RE = /^[A-Za-z0-9_-]{1,32}$/;

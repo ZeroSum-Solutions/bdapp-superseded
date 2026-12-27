@@ -1,6 +1,6 @@
 // Connections C-4, C-5: stateless HMAC-signed attempt (zca1) and grant (zcg1) tokens (prefix inside MAC).
 import { createHash, createHmac } from "node:crypto";
-import { normalizeAccountLabel, shopDomainSchema, toolkitSchema } from "@zs/contracts";
+import { isAccountDomain, isOauthToolkit, normalizeAccountLabel, toolkitSchema } from "@zs/contracts";
 import { browserKeyMatches, type OAuthStateSecrets } from "../calendar/oauth-state.js";
 import { tryJson } from "../common.js";
 import { KEY_32_RE, MINUTE, UUID_RE, verifyHmacTags } from "./shared.js";
@@ -10,7 +10,7 @@ const ATTEMPT_PREFIX = "zca1.", GRANT_PREFIX = "zcg1.", MAX_ATTEMPT_LENGTH = 180
 export const CONNECT_ATTEMPT_LIFETIME_MS = 10 * MINUTE, CONNECT_GRANT_LIFETIME_MS = 10 * MINUTE, MAX_CONNECT_GRANT_LENGTH = 3500;
 export interface ConnectAttempt {
   readonly tenantId: string; readonly actorId: string; readonly toolkit: string; readonly attemptId: string;
-  readonly connectionId: string; readonly composioAccountId: string; readonly authConfigId: string;
+  readonly connectionId: string; readonly composioAccountId: string | null; readonly authConfigId: string | null;
   readonly browserHash: string; readonly expiresAt: number;
 }
 export interface ConnectGrant extends ConnectAttempt {
@@ -36,15 +36,18 @@ const attemptBase = (a: ConnectAttempt) =>
   [a.tenantId, a.actorId, a.toolkit, a.attemptId, a.connectionId, a.composioAccountId, a.authConfigId, a.browserHash];
 function parseBase(f: readonly unknown[], expiresAt: unknown, now: Date): ConnectAttempt | null {
   const [tenantId, actorId, toolkit, attemptId, connectionId, composioAccountId, authConfigId, browserHash] = f;
-  if (![tenantId, actorId, attemptId, connectionId].every(isUuid) || !isText(composioAccountId, 128) || !isText(authConfigId, 128)) {
-    return null;
-  }
+  if (![tenantId, actorId, attemptId, connectionId].every(isUuid)) return null;
   if (typeof toolkit !== "string" || !toolkitSchema.safeParse(toolkit).success) return null;
+  // C-36: an oauth attempt carries neither Composio ID; every other attempt carries both.
+  const composio = isText(composioAccountId, 128) && isText(authConfigId, 128) ? { composioAccountId, authConfigId } : null;
+  const none = composioAccountId === null && authConfigId === null ? { composioAccountId, authConfigId } : null;
+  const ids = isOauthToolkit(toolkit) ? none : composio;
+  if (!ids) return null;
   if (typeof browserHash !== "string" || !KEY_32_RE.test(browserHash)) return null;
   if (typeof expiresAt !== "number" || !Number.isSafeInteger(expiresAt) || expiresAt <= now.getTime()) return null;
   return {
     tenantId: tenantId as string, actorId: actorId as string, toolkit, attemptId: attemptId as string,
-    connectionId: connectionId as string, composioAccountId, authConfigId, browserHash, expiresAt,
+    connectionId: connectionId as string, ...ids, browserHash, expiresAt,
   };
 }
 export const signConnectAttempt = (secret: string, attempt: ConnectAttempt): string =>
@@ -66,7 +69,7 @@ export function verifyConnectGrant(secrets: OAuthStateSecrets, token: string | u
   const base = f?.length === 12 ? parseBase(f, f[11], now) : null;
   const [, , , , , , , , accountDomain, externalAccountId, accountLabel] = f ?? [];
   if (!base || !isText(externalAccountId, 64) || !isText(accountLabel, 120)) return null;
-  if (typeof accountDomain !== "string" || !shopDomainSchema.safeParse(accountDomain).success) return null;
+  if (typeof accountDomain !== "string" || !isAccountDomain(base.toolkit, accountDomain)) return null;
   return normalizeAccountLabel(accountLabel) === accountLabel ? { ...base, accountDomain, externalAccountId, accountLabel } : null;
 }
 export const connectGrantId = (token: string): string => createHash("sha256").update(token, "utf8").digest("base64url");

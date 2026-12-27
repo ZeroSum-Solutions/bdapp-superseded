@@ -30,6 +30,8 @@ const OVER: Record<string, () => Record<string, unknown>> = {
   shopify_claims: () => ({ code_hash: randomUUID().replaceAll("-", "") + randomUUID().replaceAll("-", "") }),
   connection_attempts: () => ({ browser_hash: "a".repeat(43), account_domain: "fixture.myshopify.com",
     composio_account_id: `ca_${randomUUID()}` }),
+  connection_oauth_attempts: () => ({ browser_hash: "a".repeat(43), state_hash: "b".repeat(43) }),
+  connection_credentials: () => ({ access_sealed: "s".repeat(64) }),
   outreach_mailboxes: () => ({ email: `fixture-${randomUUID()}@example.com`, status: "disconnected" }),
   outreach_campaigns: () => ({ window_start_min: 480, window_end_min: 630, content_digest: "a".repeat(64) }),
   outreach_campaign_steps: () => ({ step_number: 1, subject: "fixture", delay_business_days: 0 }),

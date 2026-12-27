@@ -1,9 +1,9 @@
 // Connections C-4, C-5, C-10, C-13: API-side edge (session, anonymous OAuth callback, /mcp tools).
 import {
   BindingMismatch, CONNECTION_CONNECT_ACTION, CONNECTION_DISCONNECT_ACTION, Conflict, IdempotencyConflict, NotFound, TenantDenied,
-  confirmConnectionRequestSchema, connectConnectionRequestSchema, connectConnectionResponseSchema, connectionListSchema,
+  ValidationFailed, confirmConnectionRequestSchema, isOauthToolkit, connectConnectionRequestSchema, connectConnectionResponseSchema, connectionListSchema, connectorOauthSchema,
   connectionSchema, connectionToolkit, idempotencyKeySchema, pendingConnectionSchema, toolkitSchema, uuidSchema,
-  type ConnectErrorReason, type Connection, type ConnectionList, type ConnectionToolErrorCode, type PendingConnection,
+  type ConnectErrorReason, type Connection, type ConnectionList, type ConnectionToolErrorCode, type OfferedToolkits, type PendingConnection,
 } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
 import { z } from "zod";
@@ -15,6 +15,7 @@ import { memberDispatch, parseInput, type EdgeDependencies, type Principal } fro
 import { requireMember } from "../members/access.js";
 import { OVERRIDE_KEYS, catalogTool, catalogToolkit } from "./catalog.js";
 import { ComposioError } from "./composio.js";
+import { oauthTool } from "./oauth/index.js";
 import { countTokensWithAccess, getConnection, listConnections, listLiveConnections } from "./handlers.js";
 import {
   callbackCharges, callbackStatusCharges, connectCharges, connectRefundCharges, runCharges, type ConnectionsQuotaReport,
@@ -58,6 +59,12 @@ export function createConnectionsSession(deps: EdgeDependencies, principal: Prin
       configOf(deps);
       return parseInput(connectionListSchema, { items: await read((tx) => listConnections(tx, tenantId)) }, "result");
     },
+    /** C-42: which oauth toolkits an owner can connect here. */
+    async offered(): Promise<OfferedToolkits> {
+      const connections = configOf(deps);
+      await read(async () => undefined);
+      return { toolkits: [...(connections.oauthToolkits ?? [])] };
+    },
     async start(
       toolkitParam: unknown, body: unknown, signal?: AbortSignal,
     ): Promise<{ readonly authorizeUrl: string; readonly attempt: string }> {
@@ -65,8 +72,13 @@ export function createConnectionsSession(deps: EdgeDependencies, principal: Prin
       const { toolkit, request, memberId } = await deps.db.tenant(tenantId, async (tx) => {
         const member = await requireMember(tx, tenantId, actorId, "integrations");
         const named = typeof toolkitParam === "string" && toolkitSchema.safeParse(toolkitParam).success ? toolkitParam : undefined;
-        if (!named || !catalogToolkit(named)) throw new NotFound();
+        const oauth = named !== undefined && isOauthToolkit(named);
+        // C-35: an oauth toolkit this environment does not offer looks like one that does not exist.
+        if (!named || !(oauth ? connections.oauthToolkits?.includes(named) : catalogToolkit(named))) throw new NotFound();
         const parsed = parseInput(connectConnectionRequestSchema, bodyOf(body));
+        if (oauth !== (parsed.shopDomain === undefined)) {
+          throw new ValidationFailed(oauth ? "This app takes no store address" : "A store address is required");
+        }
         await requireNotConnected(tx, tenantId, named);
         return { toolkit: named, request: parsed, memberId: member.memberId };
       });
@@ -87,7 +99,7 @@ export function createConnectionsSession(deps: EdgeDependencies, principal: Prin
       };
       const attemptId = deps.generateId().toLowerCase(), connectionId = deps.generateId().toLowerCase();
       const linked = await tryConnector(connections.connector.link({
-        tenantId, toolkit, attemptId, connectionId, shopDomain: request.shopDomain,
+        tenantId, toolkit, attemptId, connectionId, ...(request.shopDomain === undefined ? {} : { shopDomain: request.shopDomain }),
         createdBy: memberId.toLowerCase(), browserHash: request.browserBinding,
       }, withDeadline(signal)));
       if (linked.outcome === "refused") {
@@ -175,6 +187,8 @@ export function createConnectionsSession(deps: EdgeDependencies, principal: Prin
 export interface ConnectionsCallbackInput {
   readonly attempt?: string | undefined; readonly browserKey?: string | undefined;
   readonly accountId?: string | undefined; readonly sessionUri?: string | undefined;
+  /** C-36: what an oauth provider sends back. `error` is never shown or logged. */
+  readonly code?: string | undefined; readonly state?: string | undefined; readonly error?: string | undefined;
 }
 export type ConnectionsCallbackOutcome =
   | { readonly kind: "invalid" | "connected" | "pending" }
@@ -196,17 +210,23 @@ export function createConnectionsCallback(deps: EdgeDependencies) {
     catch (e) { if (e instanceof TenantDenied) return fail("forbidden"); throw e; }
     const charges = status ? callbackStatusCharges(a.tenantId, a.attemptId) : callbackCharges(a.tenantId);
     if (!(await connections.limiter.take(charges, signal ? { signal } : {})).ok) return fail("rate_limited");
-    const existing = await deps.db.tenant(a.tenantId, (tx) => qFirst<{ status: string; toolkit: string; composio_account_id: string }>(
+    const existing = await deps.db.tenant(a.tenantId, (tx) => qFirst<{ status: string; toolkit: string; composio_account_id: string | null }>(
       tx, "SELECT status, toolkit, composio_account_id FROM connections WHERE tenant_id=$1 AND id=$2", [a.tenantId, a.connectionId]));
     if (existing) {
       return existing.status === "active" && existing.toolkit === a.toolkit && existing.composio_account_id === a.composioAccountId
         ? { kind: "connected" } : fail("conflict");
     }
-    if (!status && !input.sessionUri) return fail("not_connected");
+    // C-36: the signed attempt says which tier this is; the query never does.
+    const oauthTier = isOauthToolkit(a.toolkit);
+    const answer = oauthTier ? connectorOauthSchema.safeParse({ code: input.code, state: input.state }).data : undefined;
+    if (!status && (oauthTier ? input.error !== undefined || !answer : !input.sessionUri)) return fail("not_connected");
     let ans;
     try {
       ans = await tryConnector(connections.connector.complete(
-        { tenantId: a.tenantId, attemptId: a.attemptId, sessionUri: status ? null : input.sessionUri! }, withDeadline(signal)));
+        {
+          tenantId: a.tenantId, attemptId: a.attemptId, sessionUri: status || oauthTier ? null : input.sessionUri!,
+          ...(status || !answer ? {} : { oauth: answer }),
+        }, withDeadline(signal)));
     } catch (e) { if (e instanceof ConnectionsRefused) return fail("provider_unavailable"); throw e; }
     if (ans.outcome === "pending") return { kind: "pending" };
     if (ans.outcome === "refused") return ans.reason === "invalid_attempt" ? { kind: "invalid" } : fail(ans.reason);
@@ -257,7 +277,7 @@ export function createConnectionsTools(deps: EdgeDependencies, tenantId: string)
       const connections = configOf(deps), found = await live(input.connectionId);
       if (!found || (found.status !== "active" && found.status !== "reauthorize")) return fail("not_found");
       if (found.status === "reauthorize") return fail("connection_needs_reconnect");
-      const tool = catalogTool(found.toolkit, input.tool);
+      const tool = isOauthToolkit(found.toolkit) ? oauthTool(found.toolkit, input.tool) : catalogTool(found.toolkit, input.tool);
       if (!tool) return fail("not_found");
       if (Object.keys(input.arguments).some((k) => OVERRIDE_KEYS.has(k)) || !tool.input.safeParse(input.arguments).success) {
         return fail("invalid_arguments");

@@ -4,7 +4,8 @@ import { testAdminUrl, withTestDatabase } from "../src/testing.js";
 import { denySql, expectCode, useTwoTenantDb, withTx } from "./helpers.js";
 import { catalogTenantTables, seedTenantTables } from "./tenant-tables.js";
 
-const WORKER_ONLY = new Set(["connection_attempts", "shopify_claims", "outreach_mailboxes", "inbound_emails"]);
+const WORKER_ONLY = new Set(["connection_attempts", "connection_oauth_attempts", "connection_credentials",
+  "shopify_claims", "outreach_mailboxes", "inbound_emails"]);
 const t = useTwoTenantDb();
 
 describe("tenant isolation under actual runtime and privileged roles", () => {

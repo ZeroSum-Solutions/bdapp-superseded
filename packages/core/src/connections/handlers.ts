@@ -2,7 +2,7 @@
 import {
   CONNECTION_CONNECT_ACTION, CONNECTION_CONNECTED_EVENT, CONNECTION_DISCONNECT_ACTION, CONNECTION_DISCONNECT_REQUESTED_EVENT,
   Conflict, NotFound, ORDER_REPLY_DRAFT_ACTION, TenantDenied, ValidationFailed, connectConnectionCommandSchema, connectionSchema,
-  disconnectConnectionCommandSchema, type Connection, type ConnectionTier, type Target,
+  disconnectConnectionCommandSchema, isAccountDomain, isOauthToolkit, type Connection, type ConnectionTier, type Target,
 } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
 import type { ActionHandler } from "../actions/dispatch.js";
@@ -11,6 +11,7 @@ import { pgErrCode, pgErrConstraint, qAll, qFirst, qHit } from "../common.js";
 import { parseOrFail } from "../crm/rows.js";
 import { findMembership } from "../members/access.js";
 import { catalogToolkit } from "./catalog.js";
+import { oauthProvider } from "./oauth/index.js";
 import { draftOrderReplyHandler } from "./order-replies.js";
 import { requireNotConnected } from "./shared.js";
 import { connectIdempotencyKey } from "./tokens.js";
@@ -75,7 +76,8 @@ export const connectConnectionHandler: ActionHandler = {
     assertTarget(command, payload.connectionId);
     if (command.idempotencyKey !== connectIdempotencyKey(payload.connectionId))
       throw new ValidationFailed("A connection is added only from the confirm step");
-    if (!catalogToolkit(payload.toolkit)) throw new ValidationFailed("Unknown toolkit");
+    if (!catalogToolkit(payload.toolkit) && !oauthProvider(payload.toolkit)) throw new ValidationFailed("Unknown toolkit");
+    if (!isAccountDomain(payload.toolkit, payload.accountDomain)) throw new ValidationFailed("The account address does not fit the toolkit");
     const member = await findMembership(tx, binding.tenantId, binding.actorId);
     if (!member) throw new TenantDenied();
     if (await qHit(tx, "SELECT 1 FROM connections WHERE tenant_id=$1 AND id=$2", [binding.tenantId, payload.connectionId]))
@@ -84,9 +86,9 @@ export const connectConnectionHandler: ActionHandler = {
     const row = (await qFirst<ConnectionRow>(tx,
       `INSERT INTO connections (tenant_id, id, tier, toolkit, external_account_id, account_domain, account_label,
          status, connected_by, last_checked_at, created_at, updated_at)
-       VALUES ($1,$2,'composio',$3,$4,$5,$6,'active',$7,$8,$8,$8) RETURNING ${COLUMNS}`,
+       VALUES ($1,$2,$9,$3,$4,$5,$6,'active',$7,$8,$8,$8) RETURNING ${COLUMNS}`,
       [binding.tenantId, payload.connectionId, payload.toolkit, payload.externalAccountId,
-        payload.accountDomain, payload.accountLabel, member.memberId, now]))!;
+        payload.accountDomain, payload.accountLabel, member.memberId, now, isOauthToolkit(payload.toolkit) ? "oauth" : "composio"]))!;
     const result = managedConnectionFromRow(row);
     return {
       result: { ...result },

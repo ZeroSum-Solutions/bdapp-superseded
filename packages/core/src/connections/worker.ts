@@ -1,15 +1,17 @@
-// Connections C-3, C-5, C-8, C-9, C-10, C-12, C-13: worker holding the only Composio client.
+// Connections C-3, C-5, C-8, C-9, C-10, C-12, C-13, C-35: worker holding the only Composio client; it picks the tier by the row.
 // Service role + explicit tenant_id, org budget, short conditional writes, MATERIALIZED SKIP LOCKED
 // leases (no tx across I/O), ownership check before uninstall/delete. Logs carry IDs/codes/timings only.
 import { z } from "zod";
 import {
-  CONNECTION_RESULT_MAX_BYTES, normalizeAccountLabel, type ConnectorCompleteResponse, type ConnectorRunResponse,
+  CONNECTION_RESULT_MAX_BYTES, isOauthToolkit, normalizeAccountLabel, type ConnectorCompleteResponse, type ConnectorRunResponse,
 } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
 import { asObj, pgErrCode, qFirst, qHit, safeReport } from "../common.js";
 import type { NativeConnectionRow, NativeRunResult } from "../shopify/native-worker.js";
 import { OVERRIDE_KEYS, catalogTool, catalogToolkit } from "./catalog.js";
 import { ComposioError, completeDecision, liveDecision, type ComposioAccount, type ComposioClient } from "./composio.js";
+import { oauthTool } from "./oauth/index.js";
+import { OAUTH_CONNECTION_FIELDS, type OauthConnectionRow, type OauthWorker, type OauthWorkerReport } from "./oauth/worker.js";
 import type { ConnectorLinkResult } from "./port.js";
 import { HOUR, MINUTE, PassLimit, SECOND, createWorkerStore, sqlCols, withDeadline, type PassContext } from "./shared.js";
 import type { ConnectorEnv } from "./signing.js";
@@ -48,7 +50,8 @@ export type ConnectionsWorkerReport =
   | { readonly kind: "key_refused"; readonly env: string; readonly status: number }
   | { readonly kind: "link_refused"; readonly env: string; readonly status: number;
     readonly errorClass: "provider_refused" | "transient" | "unknown"; readonly requestId?: string }
-  | { readonly kind: "database_error"; readonly op: "budget"; readonly code: string };
+  | { readonly kind: "database_error"; readonly op: "budget"; readonly code: string }
+  | OauthWorkerReport;
 export interface ConnectionsWorkerDeps {
   readonly service: <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>;
   readonly composio: ComposioClient; readonly clock: { now(): Date };
@@ -59,6 +62,8 @@ export interface ConnectionsWorkerDeps {
     finishDisconnect(row: NativeConnectionRow): Promise<"disconnected" | "pending">;
     pass(ctx: { readonly deadline: number }): Promise<{ refreshed: number }>;
   };
+  /** C-35: Etsy, Klaviyo, Shippo and Faire. Their rows and attempts never reach Composio. */
+  readonly oauth?: OauthWorker;
 }
 export interface ConnectionsPassResult {
   readonly disconnected: number; readonly swept: number; readonly checked: number; readonly composioCalls: number;
@@ -72,10 +77,10 @@ export type ConnectorCancelOutcome =
 
 type RevokeOutcome = "revoked" | "failed" | null;
 interface ConnectionRow {
-  tenant_id: string; id: string; tier: "composio" | "native"; toolkit: string; composio_account_id: string;
+  tenant_id: string; id: string; tier: "composio" | "native" | "oauth"; toolkit: string; composio_account_id: string;
   external_account_id: string; account_domain: string; status: "active" | "reauthorize" | "disconnecting" | "disconnected";
   reauthorize_reason: "provider_status" | "auth_error" | null; last_error_code: string | null;
-  revoke_outcome: RevokeOutcome; claimed_until: Date | null;
+  revoke_outcome: RevokeOutcome; claimed_until: Date | null; updated_at: Date;
 }
 interface AttemptRow {
   tenant_id: string; id: string; connection_id: string; toolkit: string; composio_account_id: string;
@@ -84,7 +89,7 @@ interface AttemptRow {
   revoke_outcome: RevokeOutcome; claimed_until: Date | null; expires_at: Date;
 }
 const CONNECTION_FIELDS = ["tenant_id", "id", "tier", "toolkit", "composio_account_id", "external_account_id", "account_domain",
-  "status", "reauthorize_reason", "last_error_code", "revoke_outcome", "claimed_until"] as const;
+  "status", "reauthorize_reason", "last_error_code", "revoke_outcome", "claimed_until", "updated_at"] as const;
 const ATTEMPT_FIELDS = ["tenant_id", "id", "connection_id", "toolkit", "composio_account_id", "auth_config_id", "account_domain",
   "status", "session_presented_at", "external_account_id", "last_error_code", "revoke_outcome", "claimed_until", "expires_at"] as const;
 const CONNECTION_COLUMNS = sqlCols(CONNECTION_FIELDS), ATTEMPT_COLUMNS = sqlCols(ATTEMPT_FIELDS);
@@ -242,12 +247,17 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
   async function link(
     input: {
       tenantId: string; toolkit: string; attemptId: string; connectionId: string;
-      shopDomain: string; createdBy: string; browserHash: string;
+      shopDomain?: string | undefined; createdBy: string; browserHash: string;
     }, signal?: AbortSignal,
   ): Promise<ConnectorLinkResult> {
+    if (isOauthToolkit(input.toolkit)) {
+      if (!deps.oauth || input.shopDomain !== undefined) return { outcome: "refused", code: "not_found", beforeProvider: true };
+      return deps.oauth.link(input);
+    }
+    const shopDomain = input.shopDomain;
     const authConfigId = config.authConfigIds[input.toolkit];
     // C-4, C-18: pre-provider refusals carry `beforeProvider: true`; native tier disables Composio Shopify link.
-    if (!catalogToolkit(input.toolkit) || !authConfigId || (input.toolkit === "shopify" && deps.native)) {
+    if (!catalogToolkit(input.toolkit) || !authConfigId || shopDomain === undefined || (input.toolkit === "shopify" && deps.native)) {
       return { outcome: "refused", code: "not_found", beforeProvider: true };
     }
     const started = now(), expiresAt = new Date(started.getTime() + config.attemptLifetimeMs);
@@ -256,7 +266,7 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
          account_domain,created_by,browser_hash,status,expires_at,created_at,updated_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12)`,
       [input.tenantId, input.attemptId, input.connectionId, input.toolkit, accountId, authConfigId,
-        input.shopDomain, input.createdBy, input.browserHash, status, expiresAt, started]);
+        shopDomain, input.createdBy, input.browserHash, status, expiresAt, started]);
     // B-7: delete orphan accounts not recorded anywhere; fallback to a `cancelling` attempt row, then alert operator.
     const compensate = async (accountId: string) => {
       const taken = await db.qHit(
@@ -297,8 +307,12 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
   }
 
   async function complete(
-    input: { tenantId: string; attemptId: string; sessionUri: string | null }, signal?: AbortSignal,
+    input: { tenantId: string; attemptId: string; sessionUri: string | null; oauth?: { code: string; state: string } | undefined },
+    signal?: AbortSignal,
   ): Promise<ConnectorCompleteResponse> {
+    if (deps.oauth && await deps.oauth.hasAttempt(input.tenantId, input.attemptId)) {
+      return deps.oauth.complete({ tenantId: input.tenantId, attemptId: input.attemptId, oauth: input.oauth ?? null }, signal);
+    }
     type Refused = Extract<ConnectorCompleteResponse, { outcome: "refused" }>;
     const refused = (reason: Refused["reason"]): Refused => ({ outcome: "refused", reason });
     let presentedBefore = false, leaseEnd: Date | null = null;
@@ -389,6 +403,13 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
 
   /** C-5, B-10: marks attempt `cancelling` under lock, leases it, then removes the account. */
   async function cancel(input: { tenantId: string; attemptId: string }, signal?: AbortSignal): Promise<ConnectorCancelOutcome> {
+    if (deps.oauth && await deps.oauth.hasAttempt(input.tenantId, input.attemptId)) {
+      const out = await deps.oauth.cancel(input, signal);
+      if (out.outcome === "in_progress") return { outcome: "refused", code: "in_progress", retryAfterSeconds: out.retryAfterSeconds };
+      // As on the Composio tier: the attempt stays `cancelling`, the caller hears "unavailable", the pass finishes it.
+      if (out.outcome === "unavailable") throw new ComposioError("unavailable");
+      return out.outcome === "cancelled" ? out : { outcome: "not_found" };
+    }
     type Gate = { kind: "answer"; answer: ConnectorCancelOutcome } | { kind: "work"; attempt: AttemptRow };
     const gate = await service(async (tx): Promise<Gate> => {
       const a = await loadAttempt(tx, input.tenantId, input.attemptId, true);
@@ -450,19 +471,19 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
     const row = await loadConnection(input.tenantId, input.connectionId);
     if (!row || (row.status !== "active" && row.status !== "reauthorize")) return fail("not_found");
     if (row.status === "reauthorize") return fail("connection_needs_reconnect");
-    const tool = catalogTool(row.toolkit, input.tool);
-    if (!tool) return fail("not_found");
-    const args = Object.keys(input.arguments).some((k) => OVERRIDE_KEYS.has(k)) ? null : tool.input.safeParse(input.arguments);
+    const tool = row.tier === "oauth" ? undefined : catalogTool(row.toolkit, input.tool);
+    const spec = tool ?? (row.tier === "oauth" ? oauthTool(row.toolkit, input.tool) : undefined);
+    if (!spec) return fail("not_found");
+    const args = Object.keys(input.arguments).some((k) => OVERRIDE_KEYS.has(k)) ? null : spec.input.safeParse(input.arguments);
     if (!args?.success) return fail("invalid_arguments");
-    // B-9: shared post-call guard, projection, size trim, and `provider_permission_denied` clear for both tiers.
-    const finalize = async (rawData: unknown, expectedAccountId: string | null): Promise<ConnectorRunResponse> => {
+    // B-9: shared post-call guard, projection, size trim, and `provider_permission_denied` clear for every tier.
+    const finalize = async (projected: unknown, expectedAccountId: string | null): Promise<ConnectorRunResponse> => {
       const after = await loadConnection(input.tenantId, input.connectionId);
       const gone = !after || (expectedAccountId !== null && after.composio_account_id !== expectedAccountId)
         || after.status === "disconnecting" || after.status === "disconnected";
       if (gone) return fail("not_found");
       if (after.status !== "active") return fail("connection_needs_reconnect");
-      const projected = tool.project(rawData);
-      const trimmed = projected === undefined ? null : trimToSize(projected, tool.listPath, CONNECTION_RESULT_MAX_BYTES);
+      const trimmed = projected === undefined ? null : trimToSize(projected, spec.listPath, CONNECTION_RESULT_MAX_BYTES);
       if (!trimmed) return fail("provider_unavailable");
       if (after.last_error_code === "provider_permission_denied") {
         const acctWhere = expectedAccountId === null ? "" : " AND composio_account_id=$4";
@@ -473,10 +494,21 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
       reportRun("ok");
       return { outcome: "ok", data: trimmed.data, truncated: trimmed.truncated };
     };
+    if (row.tier === "oauth") {
+      if (!deps.oauth) return fail("provider_unavailable");
+      const ans = await deps.oauth.run(row, input.tool, args.data, signal);
+      if (ans.kind === "ok") return finalize(ans.projected, null);
+      if (ans.code === "connection_needs_reconnect") await markReauthorize(row.tenant_id, row.id, "auth_error");
+      if (ans.code === "provider_permission_denied") {
+        await updConn(row.tenant_id, row.id, "last_error_code='provider_permission_denied', updated_at=$3", [now()], " AND status='active'");
+      }
+      return fail(ans.code, ans.retryAfterSeconds);
+    }
+    if (!tool) return fail("not_found");
     if (row.tier === "native") {
       if (!deps.native) return fail("provider_unavailable");
       const ans = await deps.native.run({ row: nativeRowOf(row), tool: input.tool, arguments: args.data }, signal);
-      return ans.kind === "error" ? fail(ans.code, ans.retryAfterSeconds) : finalize(ans.projected, null);
+      return ans.kind === "error" ? fail(ans.code, ans.retryAfterSeconds) : finalize(tool.project(ans.projected), null);
     }
     const authConfigId = config.authConfigIds[row.toolkit];
     if (!authConfigId) return fail("provider_unavailable");
@@ -502,7 +534,7 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
         if (out.reason === "rate_limited") { await cooldown(); return fail("provider_rate_limited", COOLDOWN_SECONDS); }
         return fail("provider_unavailable");
       }
-      return await finalize(out.data, row.composio_account_id);
+      return await finalize(tool.project(out.data), row.composio_account_id);
     } catch (e) {
       if (isRateLimit(e)) return fail("provider_rate_limited", retryAfterOf(e));
       if (e instanceof ComposioError) return fail("provider_unavailable");
@@ -525,6 +557,13 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
   async function finishDisconnect(
     row: ConnectionRow, pass: PassContext | undefined, signal?: AbortSignal,
   ): Promise<"disconnected" | "pending"> {
+    if (row.tier === "oauth") {
+      const ids = { tenantId: row.tenant_id, connectionId: row.id };
+      const out = deps.oauth ? await deps.oauth.finishDisconnect(row, pass, signal) : "pending";
+      report(out === "pending" ? { kind: "disconnect_retry", ...ids, code: deps.oauth ? "delete_failed" : "not_configured" }
+        : { kind: "disconnected", ...ids, revokeFailed: out === "failed" });
+      return out === "pending" ? "pending" : "disconnected";
+    }
     if (row.tier === "native") {
       if (!deps.native) return "pending";
       const out = await deps.native.finishDisconnect(nativeRowOf(row));
@@ -626,6 +665,35 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
        WHERE tenant_id=$1 AND id=$2 AND status IN ('active','reauthorize')`, [row.tenant_id, row.id, now(), TRANSIENT_CODES]);
   }
 
+  /** C-9, C-39: the same three steps for the oauth tier, outside the Composio budget. */
+  async function oauthPass(
+    ctx: PassContext, result: { disconnected: number; swept: number; checked: number }, signal: AbortSignal,
+  ): Promise<void> {
+    const oauth = deps.oauth;
+    if (!oauth) return;
+    await db.each<ConnectionRow>(ctx, "connections", CONNECTION_FIELDS, "tier='oauth' AND status='disconnecting'", "updated_at, id", [],
+      async (row) => { if ((await finishDisconnect(row, ctx, signal)) === "disconnected") result.disconnected += 1; });
+    const swept = await oauth.sweep(ctx, config.sweepGraceMs, signal);
+    result.swept += swept.swept; failedItems += swept.failed;
+    await db.each<OauthConnectionRow>(ctx, "connections", OAUTH_CONNECTION_FIELDS,
+      "tier='oauth' AND status='active' AND last_checked_at <= $4", "last_checked_at, id", [later(-config.healthIntervalMs)], async (row) => {
+        const ids = { tenantId: row.tenant_id, connectionId: row.id }, found = await oauth.check(row, ctx, signal);
+        result.checked += 1;
+        if (found === "reauthorize") return markReauthorize(row.tenant_id, row.id, "auth_error");
+        if (found === "ok") {
+          await updConn(row.tenant_id, row.id, `last_checked_at=$3, updated_at=$3,
+            last_error_code=CASE WHEN last_error_code=ANY($4::text[]) THEN NULL ELSE last_error_code END`, [now(), TRANSIENT_CODES], " AND status='active'");
+          return;
+        }
+        const code = found === "rate_limited" ? "provider_rate_limited" : found === "unavailable" ? "provider_unavailable"
+          : found === "forbidden" ? "provider_permission_denied" : found;
+        const stamp = found === "forbidden" || found === "not_configured" ? "last_checked_at=$4, " : "";
+        await updConn(row.tenant_id, row.id, `${stamp}updated_at=$4,
+          last_error_code=CASE WHEN last_error_code='provider_permission_denied' THEN last_error_code ELSE $3 END`, [code, now()], " AND status='active'");
+        report({ kind: "health_failed", ...ids, code });
+      });
+  }
+
   async function pass(callerSignal?: AbortSignal): Promise<ConnectionsPassResult> {
     const failedBefore = failedItems, failedChecksBefore = failedChecks;
     const ctx: PassContext = { deadline: nowMs() + config.passMs, calls: 0, maxCalls: config.passMaxCalls };
@@ -633,7 +701,7 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
     const result = { disconnected: 0, swept: 0, checked: 0 };
     let stopped: ConnectionsPassResult["stopped"] = null;
     try {
-      await db.each<ConnectionRow>(ctx, "connections", CONNECTION_FIELDS, "status='disconnecting'", "updated_at, id", [],
+      await db.each<ConnectionRow>(ctx, "connections", CONNECTION_FIELDS, "tier<>'oauth' AND status='disconnecting'", "updated_at, id", [],
         async (row) => { if ((await finishDisconnect(row, ctx, signal)) === "disconnected") result.disconnected += 1; });
       await db.each<AttemptRow>(ctx, "connection_attempts", ATTEMPT_FIELDS,
         "status='cancelling' OR (status IN ('started','verified') AND expires_at + ($4::bigint * interval '1 millisecond') <= $2)",
@@ -644,6 +712,10 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
         async (row) => { await healthCheck(row, ctx, signal); result.checked += 1; });
     } catch (e) { if (!(e instanceof PassLimit)) throw e; stopped = e.why; report({ kind: "pass_stopped", why: e.why }); }
     if (deps.native) { try { await deps.native.pass({ deadline: ctx.deadline }); } catch (e) { if (!(e instanceof PassLimit)) throw e; } }
+    try { await oauthPass({ deadline: ctx.deadline, calls: 0, maxCalls: config.passMaxCalls }, result, signal); } catch (e) {
+      if (!(e instanceof PassLimit)) throw e;
+      stopped ??= e.why; report({ kind: "pass_stopped", why: e.why });
+    }
     await db.q("DELETE FROM connector_request_nonces WHERE expires_at < $1", [now()]);
     const succeeded = result.disconnected + result.swept + result.checked - (failedChecks - failedChecksBefore);
     return { ...result, composioCalls: ctx.calls, failed: failedItems - failedBefore, succeeded: Math.max(0, succeeded), stopped };

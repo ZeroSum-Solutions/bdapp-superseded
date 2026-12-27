@@ -41,7 +41,9 @@ const withPort = (
 const sess = (tId: string, actorId: string, on = true) => createConnectionsSession(deps(on), { tenantId: tId, actorId });
 const owner = (who: { tenantId: string; owner: { userId: string } } = a, on = true) => sess(who.tenantId, who.owner.userId, on);
 const start = (who: { tenantId: string; owner: { userId: string } } = a, on = true) => owner(who, on).start("shopify", SHOP_BODY);
-const claimsOf = (attempt: string) => verifyConnectAttempt({ current: STATE }, attempt, clock.now())!;
+const claimsOf = (attempt: string) => { const c = verifyConnectAttempt({ current: STATE }, attempt, clock.now())!;
+  if (!c.composioAccountId) throw new Error("a Composio attempt has an account");
+  return { ...c, composioAccountId: c.composioAccountId }; };
 const untag = (o: ConnectionsCallbackReport): ConnectionsCallbackOutcome => { const { tenantId, connectionId, ...rest } = o;
   if (o.kind === "invalid") expect({ tenantId, connectionId }).toEqual({ tenantId: undefined, connectionId: undefined });
   else expect([typeof tenantId, typeof connectionId]).toEqual(["string", "string"]);
