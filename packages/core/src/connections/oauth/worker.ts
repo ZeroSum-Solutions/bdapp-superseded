@@ -55,6 +55,7 @@ export interface OauthWorkerDeps {
     readonly sealKeys: SealKeys | null;
     /** C-5: the one callback every provider has registered. */
     readonly callbackUrl: string;
+    /** C-44: both switches are on, so Faire is also asked for `READ_RETAILER`. Off by default. */ readonly buyerLinks?: boolean;
   };
   readonly fetch?: typeof fetch; readonly report?: (event: OauthWorkerReport) => void;
 }
@@ -161,7 +162,7 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
         sealed?.text ?? null, sealed?.keyId ?? null, expiresAt, at]);
     return {
       outcome: "linked", composioAccountId: null, authConfigId: null, expiresAt: expiresAt.toISOString(),
-      redirectUrl: s.provider.authorizeUrl({ client: s.client, redirectUri: config.callbackUrl, state, challenge: sha(verifier) }),
+      redirectUrl: s.provider.authorizeUrl({ client: s.client, redirectUri: config.callbackUrl, state, challenge: sha(verifier), buyerLinks: config.buyerLinks === true }),
     };
   }
 
@@ -246,7 +247,7 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
   ): Promise<string | Refused> {
     const verifier = s.provider.pkce ? unseal(a.tenant_id, a.connection_id, "verifier", a.verifier_sealed, a.verifier_key_id) : "";
     if (verifier === null) return refused("not_connected");
-    const ans = await send(a.toolkit, "exchange", s.provider.exchange({ client: s.client, redirectUri: config.callbackUrl, code, verifier }), signal);
+    const ans = await send(a.toolkit, "exchange", s.provider.exchange({ client: s.client, redirectUri: config.callbackUrl, code, verifier, buyerLinks: config.buyerLinks === true }), signal);
     if (ans.status !== 200) return refused(isTransient(ans.status) ? "provider_unavailable" : "not_connected");
     const tokens = s.provider.tokens(ans.data);
     if (!tokens) { report({ kind: "oauth_call_failed", toolkit: a.toolkit, step: "exchange", status: 200 }); return refused("provider_unavailable"); }

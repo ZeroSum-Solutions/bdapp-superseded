@@ -3,11 +3,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   browserBindingFor, createBuyerLinkSession, createConnectionsCallback, createConnectionsSession, createLocalConnectorPort, createOauthWorker,
-  eraseStoreBuyer, memberDispatch, type ConnectionsWorkerReport, type EdgeDependencies,
+  createFakeProvider, eraseStoreBuyer, memberDispatch, type ConnectionsWorkerReport, type EdgeDependencies,
 } from "../../src/index.js";
 import { NEVER_APPROVED_ACTIONS } from "../../src/approvals/policy.js";
 import { parseSealKeys } from "../../src/shopify/seal.js";
-import { createTestEnv, expectErr, mkCmd, type TestEnv } from "../kit.js";
+import { createTestEnv, expectErr, makeDeliveryWorker, mkCmd, type TestEnv } from "../kit.js";
 import { FakeComposio } from "./fake-composio.js";
 import { BUYER, FakeOauth, OAUTH_CLIENTS } from "./fake-oauth.js";
 import { CALLBACK_URL, NATIVE_TIER_STUB, makeWorker, type TestClock } from "./harness.js";
@@ -22,7 +22,7 @@ let env: TestEnv, fake: FakeOauth, reports: ConnectionsWorkerReport[], worker: R
 const build = (replies: boolean, links: boolean | undefined) => {
   const { clock } = env, report = (e: ConnectionsWorkerReport) => { reports.push(e); };
   const oauth = createOauthWorker({ service: (w) => env.service(w), newId: randomUUID, clock, sleep: async () => undefined, fetch: fake.fetch, report,
-    config: { clients: OAUTH_CLIENTS, sealKeys: KEYS, callbackUrl: CALLBACK_URL } });
+    config: { clients: OAUTH_CLIENTS, sealKeys: KEYS, callbackUrl: CALLBACK_URL, buyerLinks: replies && links === true } });
   return makeWorker(env.database, new FakeComposio(), clock as TestClock, {}, reports, NATIVE_TIER_STUB, oauth, replies, links);
 };
 type Switches = Partial<Pick<NonNullable<EdgeDependencies["connections"]>, "orderReplies" | "orderReplyLinks" | "oauthToolkits">>;
@@ -170,6 +170,15 @@ describe("making a link (C-44)", () => {
       expect(await worker.orderLookup({ tenantId: w.tenantId, toolkit: "faire", orderNumber: "ABC123", buyerId: "r_77" })).toEqual({ outcome: "off" });
     }
     expect(fake.calls.length).toBe(calls);
+  });
+
+  it("asks Faire for a retailer's name only where both switches are on (C-40)", async () => {
+    for (const [replies, on] of [[true, true], [true, false], [false, true]] as const) {
+      worker = build(replies, on);
+      const w = await business(), as = createConnectionsSession(env.deps({ connections: connections() }), { tenantId: w.tenantId, actorId: w.userId });
+      const { authorizeUrl } = await as.start("faire", { browserBinding: browserBindingFor(randomBytes(32).toString("base64url")) });
+      expect(new URL(authorizeUrl).searchParams.getAll("scope")).toEqual(["READ_BRAND", "READ_ORDERS", "READ_SHIPMENTS", ...(replies && on ? ["READ_RETAILER"] : [])]);
+    }
   });
 });
 
@@ -323,6 +332,22 @@ describe("a reply rests on its link until it is sent (C-44)", () => {
     }
   });
 
+  it("is not sent from the queue once the link has expired or its connection is being disconnected", async () => {
+    for (const [why, sent] of [["live", 1], ["expired", 0], ["disconnecting", 0]] as const) {
+      env.setNow(NOW);
+      const { w, connectionId, contactId } = await setUp(), provider = createFakeProvider({ clock: env.clock });
+      if (why === "expired") env.setNow("2027-12-01T08:59:00.000Z");
+      const { replyId } = (await draft(w, contactId)).result;
+      await s(w).approveReply(replyId, {}, randomUUID());
+      if (why === "disconnecting") await env.rows("UPDATE connections SET status='disconnecting' WHERE id=$1", [connectionId]);
+      env.advance(120_000);
+      await makeDeliveryWorker(env, provider, { settle: true, report: () => undefined }).runOnce();
+      expect(provider.calls.filter((c) => c.tenantId === w.tenantId).length, why).toBe(sent);
+      expect(await env.one("SELECT status, final_reason FROM message_deliveries WHERE message_id=$1", [replyId]), why)
+        .toMatchObject(sent ? { status: "sent" } : { status: "blocked", final_reason: "approval_revoked" });
+    }
+  });
+
   it("leaves no open proposal when a request and the end of the link meet", async () => {
     for (let i = 0; i < 6; i += 1) {
       const { w, contactId } = await setUp(), { replyId, approvalId } = (await draft(w, contactId)).result;
@@ -339,7 +364,8 @@ describe("a reply rests on its link until it is sent (C-44)", () => {
     await env.rows(`INSERT INTO tenant_plans (tenant_id,plan,plan_interval,status,read_only_after,created_at,updated_at) VALUES ($1,'studio','month','canceled',$2,$2,$2)
       ON CONFLICT (tenant_id) DO UPDATE SET status='canceled', read_only_after=$2`, [w.tenantId, env.clock.now()]);
     const calls = fake.calls.length;
-    await expect(link(w, bob, { email: "bob@example.com" })).rejects.toBeTruthy();
+    for (const refused of [() => link(w, bob, { email: "bob@example.com" }), () => links(w).preview(bob, { orderNumber: "ABC123" })])
+      await expectErr(refused(), "Conflict", { reason: "plan_read_only" });
     expect(fake.calls.length).toBe(calls);
     await links(w).end(contactId, randomUUID());
     expect(await linkRows(contactId)).toMatchObject([{ end_reason: "unlinked", buyer_id: null }]);
@@ -350,9 +376,11 @@ describe("erasing Faire orders and links (C-34)", () => {
   const LEFT = /1Z999|#ABC123|bo_abc123|r_77|Corner Shop/;
   it("takes both with the connection, and only this business's", async () => {
     const mine = await setUp(), theirs = await setUp();
+    await links(mine.w).end(mine.contactId, "end-r_77"); await link(mine.w, mine.contactId, {}, "link:r_77:#ABC123");
     await draft(mine.w, mine.contactId); const kept = (await draft(theirs.w, theirs.contactId)).result;
     await disconnect(mine.w, mine.connectionId);
-    expect(await linkRows(mine.contactId)).toMatchObject([{ buyer_id: null, buyer_name: null, contact_email: null, end_reason: "disconnected" }]);
+    expect(await linkRows(mine.contactId)).toMatchObject(["unlinked", "disconnected"].map((end_reason) => (
+      { buyer_id: null, buyer_name: null, contact_email: null, end_reason })));
     expect(await everywhere(mine.w.tenantId)).not.toMatch(LEFT);
     expect([await bodyOf(kept.replyId), (await links(theirs.w).get(theirs.contactId)).link?.status]).toEqual([expect.stringContaining(TRACK), "active"]);
   });
@@ -362,6 +390,7 @@ describe("erasing Faire orders and links (C-34)", () => {
     const erase = (c: { orderIds: string[]; email: string | null }) => env.service((tx) => eraseStoreBuyer(tx, w.tenantId, "faire", c, env.clock.now()));
     await draft(w, contactId);
     expect(await erase({ orderIds: ["bo_abc123"], email: null })).toEqual({ replies: 1, shops: 1, links: 0 });
+    await links(w).end(contactId, randomUUID()); await link(w, contactId, {}, `link-r_77-#ABC123-${ANN}`);
     await draft(w, contactId);
     env.advance(1000);
     expect(await erase({ orderIds: [], email: ANN })).toEqual({ replies: 1, shops: 1, links: 1 });

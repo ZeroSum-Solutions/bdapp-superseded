@@ -10,6 +10,7 @@ import { sendHold } from "../agents/stop.js";
 import { planCoversEmail } from "../billing/plan-gate.js";
 import { readClock } from "../booking/slots.js";
 import { pgErrCode, qFirst, qHit, safeReport, trimEndChar } from "../common.js";
+import { replyLinkStands } from "../connections/link-state.js";
 import { captureReservation, heldReservation, releaseReservation, reserveFunds } from "../wallet/index.js";
 import {
   boundedErr, createLeasedOps, LEASE_HALF_MSG, leasedWorkerConfigShape, leaseHalfRule,
@@ -223,6 +224,8 @@ export function createDeliveryWorker(deps: DeliveryWorkerDeps) {
     if (blocked) return { reason: blocked, address };
     const standing = await standingFor(tx, row);
     if (standing !== "approved") return { reason: approvalReason(standing), address };
+    // connections.md C-44: an approval of a Faire order reply is worth nothing once the owner's link is not live.
+    if (!(await replyLinkStands(tx, row.tenant_id, row.message_id, now()))) return { reason: "approval_revoked", address };
     return { reason: st.review_blocked ? "booking_not_completed" : null, address };
   }
   function buildContent(row: DeliveryRow): StoredRequest {

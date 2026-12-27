@@ -36,8 +36,8 @@ export interface OauthOrderLookup {
 export interface OauthProvider {
   readonly toolkit: OauthToolkit;
   readonly pkce: boolean;
-  readonly authorizeUrl: (input: { client: OauthClient; redirectUri: string; state: string; challenge: string }) => string;
-  readonly exchange: (input: { client: OauthClient; redirectUri: string; code: string; verifier: string }) => OauthPost;
+  readonly authorizeUrl: (input: { client: OauthClient; redirectUri: string; state: string; challenge: string; /** C-44. */ buyerLinks: boolean }) => string;
+  readonly exchange: (input: { client: OauthClient; redirectUri: string; code: string; verifier: string; buyerLinks: boolean }) => OauthPost;
   readonly tokens: (data: unknown) => OauthTokens | undefined;
   readonly refresh: ((input: { client: OauthClient; refresh: string }) => OauthPost) | null;
   readonly revoke: {

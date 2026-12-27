@@ -8,7 +8,8 @@ import { asObj } from "../../common.js";
 import { count, each, idText, limitOf, listOf, lower, readTokens, text } from "./fields.js";
 import { jsonPost, type OauthProvider } from "./provider.js";
 
-const SCOPES = ["READ_BRAND", "READ_ORDERS", "READ_SHIPMENTS", "READ_RETAILER"] as const;
+/** `READ_RETAILER` only where buyer links are on (C-44): nothing else needs it, and Faire has to approve it. */
+const scopesOf = (buyerLinks: boolean) => ["READ_BRAND", "READ_ORDERS", "READ_SHIPMENTS", ...(buyerLinks ? ["READ_RETAILER"] : [])];
 const OAUTH = "https://www.faire.com/api/external-api-oauth2";
 const PAGE = 50, RECENT_MS = 30 * 86_400_000;
 const price = z.object({ amount_minor: z.number().int(), currency: text })
@@ -56,17 +57,17 @@ const orderIdOf = (number: string) => `bo_${number.toLowerCase()}`;
 export const faire: OauthProvider = {
   toolkit: FAIRE_TOOLKIT,
   pkce: false,
-  authorizeUrl({ client, redirectUri, state }) {
+  authorizeUrl({ client, redirectUri, state, buyerLinks }) {
     const url = new URL("https://faire.com/oauth2/authorize");
     url.searchParams.set("applicationId", client.id);
     // Faire does not say how several scopes are written: one `scope` each (Known limits, revision 6).
-    for (const s of SCOPES) url.searchParams.append("scope", s);
+    for (const s of scopesOf(buyerLinks)) url.searchParams.append("scope", s);
     url.searchParams.set("state", state); url.searchParams.set("redirectUrl", redirectUri);
     return url.href;
   },
   // Snake case as in Faire's sample; its field table shows camel case (Known limits, revision 6).
-  exchange: ({ client, redirectUri, code }) => jsonPost(`${OAUTH}/token`, {
-    application_token: client.id, application_secret: client.secret, redirect_url: redirectUri, scope: SCOPES,
+  exchange: ({ client, redirectUri, code, buyerLinks }) => jsonPost(`${OAUTH}/token`, {
+    application_token: client.id, application_secret: client.secret, redirect_url: redirectUri, scope: scopesOf(buyerLinks),
     grant_type: "AUTHORIZATION_CODE", authorization_code: code,
   }),
   tokens: readTokens,

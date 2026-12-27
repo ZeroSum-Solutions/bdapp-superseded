@@ -53,7 +53,7 @@ export const startConnectionsWorker = (
     // Also without its settings: connections and attempts that are left still have to end (C-39).
     const oauth = createOauthWorker({
       service, newId: randomUUID, clock: deps.clock, sleep: (ms) => setTimeout(ms), ...fetchOpt, report,
-      config: { clients: env.oauth?.clients ?? {}, sealKeys: env.oauth?.sealKeys ?? null, callbackUrl: env.callbackUrl },
+      config: { clients: env.oauth?.clients ?? {}, sealKeys: env.oauth?.sealKeys ?? null, callbackUrl: env.callbackUrl, buyerLinks: env.orderReplies && env.orderReplyLinks },
     });
     const worker = createConnectionsWorker({
       service, clock: deps.clock,

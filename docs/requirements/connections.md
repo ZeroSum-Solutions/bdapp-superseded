@@ -1425,7 +1425,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
 - **C-40 Read-only, by a fixed list.** Each provider has a list of `GET` paths in code. A path outside
   the list cannot be built, and nothing but the token, revoke and those paths is ever called.
   - Scopes asked: Etsy `shops_r transactions_r`; Klaviyo `accounts:read campaigns:read lists:read metrics:read`; Faire
-    `READ_BRAND READ_ORDERS READ_SHIPMENTS READ_RETAILER` (the last since revision 8: the public name of a retailer, C-44). **Shippo has one scope, `*`, which also allows buying labels.** Our list is what keeps
+    `READ_BRAND READ_ORDERS READ_SHIPMENTS READ_RETAILER` (the last since revision 8, only where C-44's switches are on: the public name of a retailer). **Shippo has one scope, `*`, which also allows buying labels.** Our list is what keeps
     that token read-only, so a test proves that no write can be built.
   - Hosts are fixed. A redirect is not followed. Time is bounded as in C-10. An answer over 4 MiB, or a token answer over
     64 KiB, is refused.
@@ -1508,12 +1508,13 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
     C-43 says without it. A match counts only when its connection is the link's.
   - **The draft** is C-33's, with one more check in its transaction: after the connection it locks the link and requires it to be live and the one the lookup used (409 `concurrent_update`). The reply keeps the link's ID.
     A proposal, an approval and a send of that reply need the link to be live still. When it is not they are refused with 409 `order_reply_address`, and the way forward is a new lookup.
+  - **The send.** The delivery worker reads the link again before every attempt. If it is not live, nothing is sent and the reply ends `approval_revoked` (`delivery.md` D-6).
   - **The order in our words.** `placedAt` is `created_at`. `CANCELED` is `cancelled`, with progress `unknown`. `NEW`, `BACKORDERED` and `PENDING_RETAILER_CONFIRMATION` are `not_shipped` and `PROCESSING` is `preparing`, each
     `unknown` when there is a shipment all the same. `PRE_TRANSIT` is `unknown`: a label is no shipment. `IN_TRANSIT` and `DELIVERED` are `shipped`. Any other state is `unknown`. Faire has no state per
     shipment, so each says `delivered` or `shipped` when the order does, else `unknown`. It has at most one parcel, and no tracking link, since Faire gives none.
   - **Export.** The owner's export (`data-export.md`) has no links: a reply drafted through one appears like any other.
   - **Logs.** One `order_lookup` or `order_buyer` line as in C-43: never the number, the retailer or the address.
-  - Deploy order: the migration, the workers, then the API. A worker from before this revision refuses both requests, which reads as a store that does not answer (503).
+  - Deploy order: the migration, the workers, then the API. A worker from before this revision refuses both requests, which reads as a store that does not answer (503). To roll back, turn both switches off, then the API, then the workers: an API from before this revision knows no links, and only the newer delivery worker still checks them.
 
 ## Acceptance
 
@@ -1535,9 +1536,12 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
 ## Known limits (revision 8)
 
 - **A link is an owner's judgement, not a proof.** If the owner ties the wrong customer to a retailer, that customer can be told about the retailer's orders until the link ends. Each reply still waits for an owner's approval.
-- When the buyer leaves the retailer, nothing tells us. The link ends after 12 months, when an owner ends it, or when the contact's address changes.
+- A link is to a retailer, not to one person there: a linked customer can be told of an order that a colleague placed for the same shop.
+- When the buyer leaves the retailer, nothing tells us. The link ends after 12 months or when an owner ends it. It does not count while the customer has another address, and counts again if the old one comes back.
+- The preview is what our own screens show first. The API does not prove that an owner looked at it.
+- When Faire answers for an order but not for the brand's profile, a member gets a draft for another shop's order and a 503 for one that is not there. So a member can then tell that a number exists. A customer cannot.
 - Never tried against a live Faire account. That the shown number is the API ID without `bo_` comes from the examples in Faire's reference. Were it wrong, the order would not be found.
-- A connection made before `READ_RETAILER` was asked for cannot read a retailer's name: the preview says 409 `order_access_denied` until the owner connects Faire again.
+- A connection made while the switches were off has no `READ_RETAILER`, so it cannot read a retailer's name: the preview says 409 `order_access_denied` until the owner connects Faire again.
 - An expired link keeps its data until it is ended or replaced, or Faire is disconnected.
 - There is no screen for the link yet.
 
