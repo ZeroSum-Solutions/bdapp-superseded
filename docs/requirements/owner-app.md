@@ -1,6 +1,6 @@
 # Owner app: sign-in and the first screens on iOS and Android
 
-Status: contract, revision 4 (2026-12-27, ZSB-84). Revision 2 adds OA-11 and OA-12, revision 3 OA-13, revision 4 the companion on Home. Code follows this file; a change to a numbered rule needs a
+Status: contract, revision 7 (2026-12-27, ZSB-84). Revision 2 adds OA-11 and OA-12, revision 3 OA-13, revision 4 the companion on Home, revision 7 the customers (OA-14; 5 and 6 are the order replies). Code follows this file; a change to a numbered rule needs a
 new revision of this file first. ADR 0001 decides one Expo app for the owner; this file says how the
 first part of it works. The companion (ADR 0002) and store
 releases come in later revisions.
@@ -71,8 +71,8 @@ has answered it for good, so a lost answer never runs an action twice.
 **OA-10 Look.** `design/DESIGN.md` is the source. Its values are in one module (`apps/owner/src/ui/theme.ts`), and a test
 compares that module with the file.
 
-**OA-11 Screens.** Four tabs and one page: Home (the briefing, and the week's results for a member with the `reports`
-permission), Inbox, Approvals, Account, and a conversation. A member sees only the steps their permissions allow. When someone
+**OA-11 Screens.** Five tabs and their pages: Home (the briefing, and the week's results for a member with the `reports`
+permission), Inbox, Approvals, Customers (OA-14), Account, and a conversation. A member sees only the steps their permissions allow. When someone
 else acted on a reply first, the app says so and shows the thread as it now is. Everything else opens on the web.
 When the server says that the companion is on, Home also shows it (`companion.md` CP-11), and its answer takes the place of the
 briefing and the results. A card kind that this version of the app does not know is left out, and the answer's text still shows.
@@ -83,6 +83,19 @@ so a second tap cannot decide the card that moved up. The approvals in an answer
 **OA-13 Alerts.** `approvals.md` A-21 holds the rules. A tap on an alert opens Approvals with that approval first, also after
 a start of the app or a sign-in. One that no longer waits, or that this member cannot see, says so. The app takes an alert only
 in the exact form of A-19, and each one once: after a sign-in it leads again only if the owner had not seen where it led. Account turns alerts on and off, and Home says when they are off.
+
+**OA-14 Customers.** The tab lists the customers by name, a page at a time, and searches name, email and phone on the server.
+A customer's page shows the record: how to reach them, their deals with the stage of each, the appointments that are still to
+come, and what they said about marketing. Deals and appointments are read apart from the record, so one that this member may not
+see, or that fails, says so in its own card and hides nothing else. Each shows the first 20 and says when there are more.
+
+A member can add a customer with an email or a phone number. The server finds or creates the record (`crm.md` C-5 to C-7), and
+the app says which of the two it was. The save keeps one idempotency key until the server has answered it for good, so after a
+lost answer the same details give the same result, and a customer who was new is not called an existing one. A result that comes
+after the member left the form is said, and moves them nowhere. The app never records a marketing permission.
+
+The pipeline board, new deals, company details, past appointments and the link to a Faire retailer stay on the web: the board and
+the lookup need room or cost money, and the others are not daily work on a phone.
 
 ## Release steps
 
@@ -104,6 +117,7 @@ in the exact form of A-19, and each one once: after a sign-in it leads again onl
 | OA-11 | `apps/owner/test/api.test.ts`, `apps/owner/test/thread.test.ts`; the screens were checked by hand in the iOS simulator |
 | OA-11 (companion) | `apps/owner/test/companion.test.ts`; the screen was checked by hand in the iOS simulator |
 | OA-13 | `apps/owner/test/alerts.test.ts` |
+| OA-14 | `apps/owner/test/customers.test.ts`; the screens were checked by hand in the iOS simulator |
 | OA-12 | None yet: it is in the screen, checked by hand |
 
 ## Known limits

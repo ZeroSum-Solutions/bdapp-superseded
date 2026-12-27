@@ -45,7 +45,7 @@ export function DockItem({ icon: Glyph, label, count = 0, isFocused = false, ref
           </View>
         ) : null}
       </View>
-      <Txt type="meta" weight={700} tone={tone} numberOfLines={1} maxFontSizeMultiplier={1.3}>{label}</Txt>
+      <Txt type="meta" weight={700} tone={tone} numberOfLines={1} maxFontSizeMultiplier={1.3} adjustsFontSizeToFit minimumFontScale={0.7} style={{ paddingHorizontal: 2 }}>{label}</Txt>
     </Pressable>
   );
 }

@@ -1,3 +1,4 @@
+import { normalizePhone, toUpsertContactRequest, type NewContact } from "@zs/client";
 import type * as C from "@zs/contracts";
 
 export type {
@@ -31,7 +32,7 @@ export interface BookingListQuery {
   status?: "confirmed" | "cancelled" | "all"; limit?: number;
 }
 export type NewDeal = C.CreateDealRequest;
-export interface NewContact { displayName: string | null; email: string | null; phone: string | null }
+export { normalizePhone, toUpsertContactRequest, type NewContact };
 export interface ContactWriteResult { contact: C.ContactRecord; created: boolean }
 export type DealDetailsChange = Omit<C.SetDealDetailsRequest, "value"> & { dealId: string; value: C.DealValue | null };
 export interface NewReply { contactId: string; subject: string | null; body: string }
@@ -182,13 +183,6 @@ export type EnrichmentApi = Pick<
   ZsApi, "getContactEnrichment" | "requestEnrichment" | "listEnrichmentProposals" | "decideEnrichmentProposal"
 >;
 
-/** Strip formatting people type into phone fields; the API expects E.164. */
-export const normalizePhone = (phone: string): string => phone.replace(/[\s().-]/g, "");
-export const toUpsertContactRequest = (input: NewContact): C.UpsertContactRequest => ({
-  displayName: input.displayName, email: input.email,
-  phone: input.phone === null ? null : normalizePhone(input.phone),
-  mode: "interactive", consent: { email: null, sms: null },
-});
 export const matchesSearch = (c: C.ContactRecord, search: string | undefined): boolean => {
   const needle = search?.trim().toLowerCase() ?? "";
   return !needle || [c.displayName, c.email, c.phone].some((f) => f?.toLowerCase().includes(needle));
