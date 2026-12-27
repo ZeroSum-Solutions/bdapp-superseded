@@ -179,6 +179,18 @@ it("sends to a phone and asks for its receipt in one run, however long each tran
   expect(await worker({ db: slow }).run()).toMatchObject({ sent: 1, delivered: 1, errors: 0 });
 });
 
+it("claims nothing when its turn at the database comes too late, and counts the time a message lives from its sending", async () => {
+  await on(); await ask();
+  const slow = (ms: number) => ({ ...env.database.db, tenant: <T,>(id: string, work: Parameters<typeof env.database.db.tenant<T>>[1]) => env.database.db.tenant<T>(id, (tx) => { env.clk.add(ms); return work(tx); }) });
+  expect(await worker({ db: slow(9_500) }).run()).toMatchObject({ tenants: 0, sent: 0, budgetSpent: true });
+  expect(await run()).toMatchObject({ sent: 1 });
+  env.clk.add(GAP); const id = await ask();
+  await env.exec("UPDATE approvals SET expires_at=$2 WHERE id=$1", [id, new Date(env.clk.now + 60_000)]);
+  const late = { ...env.database.db, tenant: async <T,>(tid: string, work: Parameters<typeof env.database.db.tenant<T>>[1]) => { const r = await env.database.db.tenant<T>(tid, work); env.clk.add(4_000); return r; } };
+  await worker({ db: late }).run();
+  expect(expo.received[1]).toMatchObject({ ttl: 56 });
+});
+
 it("lets workers at once ask for one receipt between them", async () => {
   await on(); await on(); await ask(); await run(); env.clk.add(WAIT);
   const all = await Promise.all([run(), run(), run()]);

@@ -101,22 +101,30 @@ export function createAlertWorker(cfg: {
         last = next.catch(() => undefined);
         return next;
       };
+      /** A claim may have waited for its turn, so the time left and the clock are read when it runs. `null`: no time is left. */
+      const inTime = <T>(work: (tx: Transaction, now: Date) => Promise<T>) => async (tx: Transaction) => {
+        if (spent()) return null;
+        const now = cfg.clock.now();
+        return { now, got: await work(tx, now) };
+      };
       /** One company after another. False: the time ran out, and a later run does the rest. */
-      const each = async (tenants: readonly string[], work: (tenantId: string) => Promise<void>): Promise<boolean> => {
+      const each = async (tenants: readonly string[], work: (tenantId: string) => Promise<void | false>): Promise<boolean> => {
         for (const tenantId of tenants) {
           // A claim is spent when it commits, so none is made without the time to send it.
           if (spent()) return false;
-          try { await work(tenantId); } catch (error) { count.errors += 1; safeReport(cfg.report, { tenantId, error }); }
+          try { if (await work(tenantId) === false) return false; } catch (error) { count.errors += 1; safeReport(cfg.report, { tenantId, error }); }
         }
         return true;
       };
       const sends = async () => each(await cfg.service((tx) => dueAlertTenants(tx, new Date(started), kinds)), async (tenantId) => {
         count.tenants += 1;
-        const now = cfg.clock.now(), messages = await inTenant(tenantId, (tx) => claim(tx, tenantId, now, kinds));
+        const claimed = await inTenant(tenantId, inTime((tx, now) => claim(tx, tenantId, now, kinds)));
+        if (claimed === null) { count.tenants -= 1; return false; }
+        const { now, got: messages } = claimed, sentAt = nowMs();
         const done = await Promise.all(messages.map(async (m) => {
-          const deviceId = m.device.id, ttl = Math.ceil((m.expiresAt - now.getTime()) / 1000);
+          const deviceId = m.device.id, ttl = Math.ceil((m.expiresAt - sentAt) / 1000);
           const text: AlertMessage = { count: m.approvals.length, approvalId: m.approvals.length === 1 ? m.approvals[0]! : null };
-          const answer = await sendTo(m.device, text, Math.min(ttl, DAY_SECONDS));
+          const answer = await sendTo(m.device, text, Math.max(0, Math.min(ttl, DAY_SECONDS)));
           count[answer.outcome] += 1;
           if (answer.outcome === "refused" || answer.outcome === "unknown") safeReport(cfg.report, { tenantId, deviceId, answer });
           return { ...m, answer };
@@ -124,7 +132,9 @@ export function createAlertWorker(cfg: {
         await inTenant(tenantId, (tx) => settle(tx, tenantId, now, done));
       });
       const ask = async (app: AppPush) => each(await cfg.service((tx) => dueReceiptTenants(tx, new Date(started))), async (tenantId) => {
-        const now = cfg.clock.now(), tickets = await inTenant(tenantId, (tx) => claimReceipts(tx, tenantId, now));
+        const claimed = await inTenant(tenantId, inTime((tx, now) => claimReceipts(tx, tenantId, now)));
+        if (claimed === null) return false;
+        const { now, got: tickets } = claimed;
         if (tickets.length === 0) return; // Another worker has them.
         const receipts = await app.receipts(tickets.map((t) => t.ticket));
         await inTenant(tenantId, (tx) => settleReceipts(tx, tenantId, now, tickets, receipts)); // Without an answer it still drops the ones a day old.
