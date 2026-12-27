@@ -1,4 +1,4 @@
-// The companion's turn (companion.md CP-1..CP-10): one intent in, one line of text and cards out. Nothing here approves or sends.
+// The companion's turn (companion.md CP-1..CP-17): one intent in, one line of text and cards out. Nothing here approves or sends.
 import * as C from "@zs/contracts";
 import type { Transaction } from "@zs/db";
 import { agentStopStatus } from "../agents/index.js";
@@ -14,16 +14,24 @@ import type { MemberAccess } from "../members/access.js";
 import { listBookings } from "../reads/booking.js";
 import { homeResults } from "../reads/home.js";
 import { countWaitingThreads, customerThreadId, hasCustomerThread, latestThreads, loadReply } from "../reads/inbox.js";
+import { companionModelState, hasAgreed } from "./agreement.js";
 import { customerById, customersNamed, isNamed, type Customer } from "./customers.js";
+import { askCompanionModel, termsOf, type CompanionModelHost } from "./model.js";
 import { matchPhrase } from "./phrases.js";
 
 export interface CompanionHost extends Pick<ReplyFlowHost, "tenantId" | "actorId" | "run" | "read"> {
   readonly on: boolean; readonly nowDate: () => Date;
+  /** CP-13: there only while `COMPANION_MODEL=on`. */
+  readonly model?: CompanionModelHost;
   readonly readSnap: <T>(p: C.Permission | null, work: (tx: Transaction, a: MemberAccess) => Promise<T>) => Promise<T>;
 }
 type IntentOf<K extends C.CompanionIntentKind> = Extract<C.CompanionIntent, { kind: K }>;
-type Said = Omit<C.CompanionAnswer, "intent">;
-interface Turn { readonly key: string; readonly zone: string; readonly role: C.MemberRole; readonly about: string | null; readonly tapped: boolean }
+type Said = Omit<C.CompanionAnswer, "intent" | "reportId">;
+interface Turn {
+  readonly key: string; readonly zone: string; readonly role: C.MemberRole; readonly about: string | null; readonly tapped: boolean;
+  /** CP-15: a model read the sentence, so a write becomes a button. */
+  readonly fromModel: boolean;
+}
 
 /** CP-4. `null`: every member, with their own requests only where the read says so. */
 const NEEDS: Readonly<Record<C.CompanionIntentKind, C.Permission | null>> = Object.freeze({
@@ -108,6 +116,8 @@ export function createCompanionMethods(host: CompanionHost) {
     return say(`Your agents are ${s.stopped ? "stopped" : "running"}.${held}`, { kind: "agents", stopped: s.stopped, revision: s.revision,
       since: s.stopped ? s.stoppedAt : null, heldCount: s.heldCount, canStop: !s.stopped, canResume: s.stopped && C.roleCan(a.role, "agents") });
   });
+  const askToStop = (): Said => say("Do you want to stop all your agents? Nothing is stopped yet.",
+    { kind: "choice", body: null, choices: [{ label: "Stop all agents", intent: { kind: "stop_agents" } }] });
   const stopAgents = async (key: string): Promise<Said> => {
     const { id: _id, ...rest } = keyedEnvelope(tenantId, keyFor(key), "agent_settings", tenantId);
     await write({ actionType: C.TENANT_STOP_ACTION, ...rest, payload: {} });
@@ -182,8 +192,8 @@ export function createCompanionMethods(host: CompanionHost) {
       if ("many" in found) return confirm("Which customer is this reply for? Nothing is saved yet.", found.many);
       if ((await currentEmail(tx, tenantId, found.one.id)) === null)
         return { said: say(`${found.one.name} has no email address, so a reply can't be sent. Nothing was saved.`) };
-      // CP-6: only a button that carries the customer confirms them.
-      return (t.tapped && intent.contactId !== undefined) || (C.roleCan(a.role, "approve") && found.full) ? { contactId: found.one.id }
+      // CP-6: only a button that carries the customer confirms them. CP-15: what a model read is always asked first.
+      return (t.tapped && intent.contactId !== undefined) || (!t.fromModel && C.roleCan(a.role, "approve") && found.full) ? { contactId: found.one.id }
         : confirm(`Is this reply for ${found.one.name}? Nothing is saved yet.`, [found.one]);
     });
     if ("said" in target) return target.said;
@@ -229,34 +239,41 @@ export function createCompanionMethods(host: CompanionHost) {
       case "results": return results(t.zone);
       case "customer": return customer(intent, t);
       case "agents": return agentsNow();
-      case "stop_agents": return stopAgents(t.key);
+      case "stop_agents": return t.fromModel ? askToStop() : stopAgents(t.key);
       case "draft_reply": return draft(intent, t);
       case "undo_draft": return undo(intent.replyId, t.key);
     }
   };
-  const answer = (intent: C.CompanionIntentKind | null, said: Said): C.CompanionAnswer => {
-    const parsed = C.companionAnswerSchema.safeParse({ intent, ...said });
+  const answer = (intent: C.CompanionIntentKind | null, said: Said, reportId?: string): C.CompanionAnswer => {
+    const parsed = C.companionAnswerSchema.safeParse({ intent, ...said, ...(reportId === undefined ? {} : { reportId }) });
     // Fixed words only: a schema message could repeat what a customer wrote (CP-12).
     if (!parsed.success) throw new Error("The companion's answer does not fit its schema");
     return parsed.data;
   };
   return {
-    companionStatus: (): Promise<C.CompanionStatus> => read(null, async () => ({ on: host.on })),
+    companionStatus: (): Promise<C.CompanionStatus> => read(null, async (tx, a) => ({ on: host.on,
+      ...(host.on && host.model ? { model: { ...termsOf(host.model), agreed: await hasAgreed(tx, tenantId, a.memberId, termsOf(host.model)),
+        state: await companionModelState(tx, tenantId, false) } } : {}) })),
     async companionTurn(body: unknown, rawKey: unknown): Promise<C.CompanionAnswer> {
       if (!host.on) throw new C.NotFound();
       const key = parseKey(rawKey), parsed = C.companionTurnRequestSchema.safeParse(body);
       if (!parsed.success) throw new C.ValidationFailed("Invalid request"); // Fixed words: an issue can repeat a field name of the caller (CP-12).
       const req = parsed.data;
-      const { role } = await read(null, async (_tx, a) => a);
+      const { role, memberId } = await read(null, async (_tx, a) => a);
       const about = "say" in req ? req.about ?? null : null;
       const match = "intent" in req ? { intent: req.intent } : matchPhrase(req.say, about !== null);
-      if (match === null) return answer(null, help(role, `I didn't understand that. ${HOW}`));
-      if (!("intent" in match)) return answer(match.kind, say(match.text));
-      const { intent } = match, needs = NEEDS[intent.kind];
-      if (needs !== null && !C.roleCan(role, needs)) return answer(intent.kind, say(NOT_ALLOWED));
-      try { return answer(intent.kind, await act(intent, { key, zone: req.zone, role, about, tapped: "intent" in req })); }
-      catch (e) {
-        if (reasonOf(e) === "plan_read_only") return answer(intent.kind, say(READ_ONLY));
+      if (match !== null && !("intent" in match)) return answer(match.kind, say(match.text));
+      // CP-13: a model is asked only for what no phrase understood.
+      const asked = match === null && "say" in req && host.model
+        ? await askCompanionModel(host.model, tenantId, { actorId, memberId, key, say: req.say, zone: req.zone, onScreen: about !== null }, nowDate) : null;
+      const intent = match?.intent ?? asked?.intent ?? null, reportId = asked?.reportId;
+      if (intent === null) return answer(null, help(role, `I didn't understand that. ${HOW}`), reportId);
+      const needs = NEEDS[intent.kind];
+      if (needs !== null && !C.roleCan(role, needs)) return answer(intent.kind, say(NOT_ALLOWED), reportId);
+      try {
+        return answer(intent.kind, await act(intent, { key, zone: req.zone, role, about, tapped: "intent" in req, fromModel: asked !== null }), reportId);
+      } catch (e) {
+        if (reasonOf(e) === "plan_read_only") return answer(intent.kind, say(READ_ONLY), reportId);
         throw e;
       }
     },

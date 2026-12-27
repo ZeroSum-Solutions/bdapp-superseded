@@ -4,6 +4,7 @@ import type { ScopedDatabase, Transaction, TransactionOptions } from "@zs/db";
 import type { KeyObject } from "node:crypto";
 import { createDispatcher, type DispatchConfig, type DispatchContext } from "../actions/dispatch.js";
 import { getActionReceipt, listActionLog } from "../actions/log.js";
+import { agentAuthorizeFor } from "../agents/authorize.js";
 import * as agents from "../agents/index.js";
 import * as alerts from "../alerts/devices.js";
 import type { AlertsConfig } from "../alerts/devices.js";
@@ -21,6 +22,8 @@ import { BROWSER_MEMBER_PERMISSIONS, browserHandlers } from "../browser/handlers
 import { businessHandlers, getBusinessProfile } from "../business/index.js";
 import * as cal from "../calendar/index.js";
 import { asObj, pgErrCode, qFirst } from "../common.js";
+import { companionHandlers } from "../companion/agreement.js";
+import { termsOf, type CompanionModelConfig } from "../companion/model.js";
 import { createCompanionMethods } from "../companion/turn.js";
 import * as conn from "../connections/index.js";
 import { chargeLimiter } from "../connections/shared.js";
@@ -88,6 +91,8 @@ export interface EdgeDependencies {
   readonly alerts?: AlertsConfig;
   /** companion.md CP-2: `COMPANION`, off when absent. */
   readonly companion?: boolean;
+  /** companion.md CP-13, CP-17: `COMPANION_MODEL`, off when absent. */
+  readonly companionModel?: CompanionModelConfig;
   readonly images?: img.ImageDependencies; readonly timeLeft?: () => number; readonly outreach?: { readonly tenants: readonly string[] };
 }
 export interface StoredImage { readonly bytes: Uint8Array; readonly contentType: string }
@@ -111,7 +116,7 @@ const dispatch = createDispatcher({
   ...browserHandlers, ...businessHandlers, ...enrichmentHandlers, ...outreachHandlers, ...transcriptionHandlers,
   ...img.imageHandlers, ...documentIntakeHandlers, ...setup.setupHandlers,
   ...agents.agentTaskHandlers, ...agents.agentStopHandlers, ...alerts.alertHandlers,
-  ...exportHandlers, ...briefingHandlers,
+  ...exportHandlers, ...briefingHandlers, ...companionHandlers,
 });
 const permMap = (entries: ReadonlyArray<readonly [C.Permission, readonly string[]]>) =>
   Object.fromEntries(entries.flatMap(([p, list]) => list.map((a) => [a, p] as const))) as Record<string, C.Permission>;
@@ -122,7 +127,7 @@ export const ACTION_PERMISSIONS: Readonly<Record<string, C.Permission>> = Object
     ["customers", ["crm.contact.create-or-find", "crm.deal.create", "crm.deal.move-stage", "crm.deal.set-details", "crm.stage.create",
       "crm.stage.rename", "crm.stage.reorder", "crm.stage.archive", "crm.stage.restore", "contact.enrichment.block"]],
     ["inbox.drafts", ["inbox.reply.draft", "inbox.reply.discard", C.UNDO_REPLY_ACTION, "inbox.reply.send", C.ORDER_REPLY_DRAFT_ACTION,
-      C.BRIEFING_OPEN_ACTION]],
+      C.BRIEFING_OPEN_ACTION, C.COMPANION_AGREE_ACTION, C.COMPANION_REVOKE_ACTION, C.COMPANION_REPORT_ACTION]],
     ["approve", ["inbox.reply.resume", "inbox.reply.rebind", "approval.approve", "approval.reject"]],
     ["intake", ["intake.item.link", "intake.item.reject"]],
     ["members", ["member.invite", "member.change-role", "member.remove"]],
@@ -356,6 +361,12 @@ export function createSession(deps: EdgeDependencies, principal: Principal) {
   const decideSend = (a: string) => ct(a, "agent_send", "messageId", "message ID", C.decideHeldSendRequestSchema, C.heldSendOutputSchema);
   const openBriefing = ct(C.BRIEFING_OPEN_ACTION, C.BRIEFING_TARGET, "asOf", "tenant ID", C.openBriefingRequestSchema, C.openBriefingOutputSchema,
     (_id, r) => r);
+  const companionModel = deps.companion === true ? deps.companionModel : undefined;
+  const companionAct = <R, O>(a: string, reqS: SafeInputSchema<R> | null, outS: SafeInputSchema<O>) =>
+    ct(a, C.COMPANION_TARGET, "companion", "tenant ID", reqS, outS, (_id, r) => r);
+  const agreeCompanion = companionAct(C.COMPANION_AGREE_ACTION, C.agreeCompanionRequestSchema, C.companionAgreementOutputSchema);
+  const revokeCompanion = companionAct(C.COMPANION_REVOKE_ACTION, null, C.companionAgreementOutputSchema);
+  const reportCompanion = companionAct(C.COMPANION_REPORT_ACTION, C.reportCompanionRequestSchema, C.companionReportOutputSchema);
   const kindAct = (a: string, reqS: SafeInputSchema<unknown>) => ck(a, reqS, C.agentKindStatusOutputSchema, true);
   return {
     principal: { tenantId, actorId } as Principal,
@@ -386,7 +397,20 @@ export function createSession(deps: EdgeDependencies, principal: Principal) {
     rejectIntakeItem: wt("intake.item.reject", "intake_item", "intakeItemId", "intake item ID",
       C.rejectIntakeItemRequestSchema, intake.rejectIntakeItem),
     ...createReplyMethods({ tenantId, actorId, clock: deps.clock, run, runApproved, read }),
-    ...createCompanionMethods({ on: deps.companion === true, tenantId, actorId, nowDate, run, read, readSnap }),
+    ...createCompanionMethods({ on: deps.companion === true, tenantId, actorId, nowDate, run, read, readSnap,
+      ...(companionModel ? { model: { ...companionModel, tenant: (work) => deps.db.tenant(tenantId, work),
+        dispatch: directDispatch(deps, tenantId, agents.agentActorId(tenantId, "companion"), agentAuthorizeFor("companion")) } } : {}) }),
+    agreeCompanion: async (body: unknown, key: unknown) => {
+      if (!companionModel) throw new C.NotFound();
+      const asked = parseInput(C.agreeCompanionRequestSchema, body), terms = termsOf(companionModel);
+      // CP-16: what the member read has to be what this server does now.
+      if (asked.provider !== terms.provider || asked.wordingVersion !== terms.wordingVersion)
+        throw new C.Conflict("The wording changed; read it again", { reason: "disclosure_changed" });
+      return agreeCompanion(tenantId, body, key);
+    },
+    // Both work with the switch off too: taking back and reporting must never depend on it.
+    revokeCompanion: (key: unknown) => revokeCompanion(tenantId, key),
+    reportCompanion: (body: unknown, key: unknown) => reportCompanion(tenantId, body, key),
     draftOrderReply: conn.createOrderReplyDraft({ deps, tenantId, read, runWith }),
     // IE-24/IE-33: email threads included only when caller asks.
     listThreads: inboxRead(C.listThreadsQuerySchema, "query",

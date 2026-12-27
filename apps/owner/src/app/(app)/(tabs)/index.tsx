@@ -1,7 +1,7 @@
 import { zonedParts } from "@zs/client";
 import { router } from "expo-router";
 import { View } from "react-native";
-import { useAlerts, useBriefing, useCan, useCompanion, useCompanionOn, useMe, useNow, useResults, useZone } from "../../../data/app";
+import { useAlerts, useBriefing, useCan, useCompanion, useCompanionHere, useMe, useNow, useResults, useZone } from "../../../data/app";
 import { useSession } from "../../../data/session";
 import { BriefingLines } from "../../../ui/briefing-lines";
 import { CompanionAnswer, CompanionBox } from "../../../ui/companion";
@@ -10,7 +10,7 @@ import { Results } from "../../../ui/results";
 import { SPACE } from "../../../ui/theme";
 
 export default function Home() {
-  const on = useCompanionOn(), said = useCompanion(), answer = on ? said.answer : null;
+  const { on } = useCompanionHere(), said = useCompanion(), answer = on ? said.answer : null;
   const me = useMe(), { zone } = useZone(), now = useNow(), briefing = useBriefing(answer === null), { data } = briefing;
   const seesResults = useCan("reports"), results = useResults(seesResults);
   const { unsaved } = useSession(), alerts = useAlerts(), silent = alerts?.offered && alerts.state !== "on";

@@ -8,6 +8,7 @@ import { IMAGE_ADAPTERS, IMAGE_PRESETS, signInLimiterSecretSchema, webPushPublic
 import { assertLocalDatabaseUrl } from "@zs/db";
 import { trustedProxyList, type ClientIpConfig } from "./public/client-ip.js";
 import { parseGoogleEnv } from "./calendar/google-env.js";
+import { parseCompanionModelEnv } from "./companion-env.js";
 import { parseConnectionsApiEnv } from "./connections/api-env.js";
 import { parseSignUpApiEnv } from "./sign-up/api-env.js";
 import { int, LOOPBACK, pgHostOf, switchSchema } from "./env-schema.js";
@@ -267,6 +268,7 @@ export function parseServerEnv(env: EnvMap) {
     activepieces: apKeys && { keySecrets: apKeys, allowLoopback }, images,
     outreach: tenants.length === 0 ? null : { tenants },
     companion: d.COMPANION === "on",
+    companionModel: parseCompanionModelEnv(env, { databaseUrl: d.DATABASE_URL, requestTimeoutMs: d.REQUEST_TIMEOUT_MS }),
     alerts: d.WEB_PUSH_PUBLIC_KEY === undefined && d.APP_ALERTS === "off" ? null
       : { ...(d.WEB_PUSH_PUBLIC_KEY === undefined ? {} : { publicKey: d.WEB_PUSH_PUBLIC_KEY }), ...(d.APP_ALERTS === "on" ? { app: true } : {}) },
     documentIntake: d.DOCUMENT_INTAKE_WORKER_TOKEN === undefined ? null : { workerToken: d.DOCUMENT_INTAKE_WORKER_TOKEN },

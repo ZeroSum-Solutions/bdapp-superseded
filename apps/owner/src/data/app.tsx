@@ -1,13 +1,13 @@
 import { doneMessage, isApiError, type IntentKeys, createIntentKeys } from "@zs/client";
 import { focusManager, QueryClient, QueryClientProvider, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import type { HomeBriefing } from "@zs/contracts";
+import type { CompanionModelStatus, CompanionReportReason, HomeBriefing } from "@zs/contracts";
 import { randomUUID } from "expo-crypto";
 import { useIsFocused } from "expo-router";
 import { createContext, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AppState } from "react-native";
 import { API_URL } from "../config";
 import { createApi, type OwnerApi, type Paged, type WaitingApproval } from "../lib/api";
-import { createCompanion, type Companion } from "../lib/companion";
+import { createCompanion, modelOffer, type Companion } from "../lib/companion";
 import { createDesk, type Desk } from "../lib/desk";
 import type { Arrival } from "../lib/alerts";
 import { useToast } from "../ui/toast";
@@ -96,9 +96,33 @@ export function useBriefing(shown: boolean) {
 }
 export function useCompanion() { const { companion } = useApp(); return useSyncExternalStore(companion.subscribe, companion.state); }
 /** Off until the server says that it is on, and for a server that does not know it yet. */
-export function useCompanionOn() {
+export function useCompanionHere() {
   const { api } = useApp();
-  return useQuery({ queryKey: ["companion"], queryFn: ({ signal }) => api.companionOn({ signal }), staleTime: 60_000 }).data ?? false;
+  return useQuery({ queryKey: ["companion"], queryFn: ({ signal }) => api.companion({ signal }), staleTime: 60_000 }).data ?? { on: false, model: null };
+}
+/** CP-16. `offer`: what this member can agree to now. */
+export function useCompanionModel() {
+  const { model } = useCompanionHere(), owner = useMe().data?.role === "owner";
+  return { model, owner, offer: modelOffer(model, owner) };
+}
+export function useAgreement() {
+  const { api, intents } = useApp(), client = useQueryClient();
+  return useMutation({
+    mutationFn: async (terms: Pick<CompanionModelStatus, "provider" | "wordingVersion"> | null) => {
+      const step = { kind: "companion_agreement", terms }, o = { idempotencyKey: intents.keyFor(step) };
+      try { await (terms ? api.agreeCompanion(terms, o) : api.revokeCompanion(o)); intents.settle(step); } catch (error) { intents.settle(step, error); throw error; }
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: ["companion"] }),
+  });
+}
+export function useReport(reportId: string) {
+  const { api, intents } = useApp();
+  return useMutation({
+    mutationFn: async (reason: CompanionReportReason) => {
+      const step = { kind: "companion_report", reportId, reason };
+      try { await api.reportCompanion({ reportId, reason }, { idempotencyKey: intents.keyFor(step) }); intents.settle(step); } catch (error) { intents.settle(step, error); throw error; }
+    },
+  });
 }
 /** `due` once the phone answered that this member has not read the notice here. */
 export function useAiNotice() {

@@ -8,6 +8,7 @@ import type { Answer } from "../lib/api";
 import { undoUntil } from "../lib/companion";
 import { ApprovalCard, rowsKey, useStill } from "./approval-card";
 import { BriefingLines } from "./briefing-lines";
+import { CompanionOffer, ReportAnswer } from "./companion-model";
 import { Avatar, Badge, Btn, Card, Divider, ErrorNote, Field, Loading, Notice, Tray, Txt, useTheme, when } from "./kit";
 import { ResultTiles } from "./results";
 import { RADIUS, SPACE } from "./theme";
@@ -53,7 +54,9 @@ export function CompanionAnswer({ answer }: { answer: Answer }) {
       <Card style={{ gap: SPACE[3] }}>
         <Txt weight={700}>{answer.text}</Txt>
         <Btn variant="secondary" label="Back to your briefing" disabled={busy} onPress={companion.back} style={{ alignSelf: "flex-start" }} />
+        {answer.reportId ? <ReportAnswer reportId={answer.reportId} /> : null}
       </Card>
+      {answer.intent === null ? <CompanionOffer /> : null}
       {answer.cards.map((card, i) => <AnyCard key={`${at}-${i}`} card={card} />)}
     </Tray>
   );
@@ -145,7 +148,7 @@ function Agents({ card }: Of<"agents">) {
       {card.canStop ? <Btn variant="secondary" label="Stop all agents" busyLabel="Stopping…" busy={busy} onPress={() => tap({ kind: "stop_agents" })} /> : null}
       {card.canResume ? <Btn label="Resume agents" busyLabel="Resuming…" busy={resume.isPending} disabled={busy}
         hint={card.heldCount > 0 ? "Held messages stay held until you decide each one on the web" : undefined}
-        onPress={() => void companion.after(() => resume.mutateAsync(card.revision), { kind: "agents" }, zone)} /> : null}
+        onPress={() => void companion.after(() => resume.mutateAsync(card.revision), { intent: { kind: "agents" } }, zone)} /> : null}
     </Card>
   );
 }

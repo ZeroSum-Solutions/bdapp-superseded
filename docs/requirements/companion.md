@@ -1,7 +1,11 @@
 # The companion: talk home, typed first
 
-Status: contract, revision 4 (2026-12-27, ZSB-83). Code follows this file; a change to a numbered rule needs a new
+Status: contract, revision 5 (2026-12-27, ZSB-83). Code follows this file; a change to a numbered rule needs a new
 revision of this file first. It serves `docs/vision.md` V-32 to V-34, V-38, D-7 and D-8, and ADR 0002.
+
+Revision 5, before the code of slice 2: an owner's Agree also turns the kind on, the status answers one `model` object and a
+report is an action that names its call (CP-16), what may differ from the member's words is written out (CP-14), and the API
+itself holds the provider's key (CP-17).
 
 Revision 4, after a review of the code: only a button that carries the `contactId` confirms a customer (CP-6), Undo looks at
 every open proposal of the reply (CP-6), a draft card has no thread button when there is no thread (CP-9), and "my briefing"
@@ -26,7 +30,8 @@ tasks to agents by conversation, renaming the companion, and Undo for changes ot
   plain values. A phrase, a tap on a card and later a model all end in the same intent, checked by the same schema. So
   there is one path to test.
 - **No record of the talk.** The companion is not a chat log (V-32). The server stores no turn: what was done is already in
-  `actions` and `approvals`. In slice 1 nothing new holds a customer's words, so `data-retention.md` needs no new row.
+  `actions` and `approvals`. Nothing new holds a customer's words. Slice 2 stores who
+  agreed to what and which answer was reported (CP-16).
 - **A question is a card, not a state.** When a name fits two customers, each button of the card carries a complete intent.
   The server remembers nothing between turns.
 - **The server writes every status word.** Rejected: letting a model write the answer. A model that writes "sent" is the
@@ -172,25 +177,46 @@ case the phrases work as in slice 1. Quiet hours do not apply, because the membe
 
 **CP-14 What the model gets and gives.** It gets the member's sentence, the local date, whether a customer is on the screen, and the
 list of intents without `undo_draft`. It gets no record: no names, notes, emails or IDs from the database. It gives one
-intent of CP-4 or none. The server parses it with the same schema. An ID in it is refused: the model may give `name` or
-`about: true`. A `name` and a `body` must stand word for word in the member's sentence; anything else is refused as not understood.
+intent of CP-4 or none, as one flat object whose unused fields are null. The server parses it with the same schema. An ID in it
+is refused: the model may give `name` or `about: true`, and `about` only with a customer on the screen. A `name` and a `body` must
+stand word for word in the member's sentence, from the start of a word to the end of one; anything else is refused as not
+understood. Upper and lower case may differ, and then the member's own spelling is used.
 
 **CP-15 A model never writes at once.** `stop_agents` and `draft_reply` from a model become a `choice` card, with the exact
 customer and body for a draft. CP-7 finds the customer first, and each button carries the `contactId`. The tap runs it. Reads run
 at once.
 
 **CP-16 Agreement first.** Before the first call the app names the provider and says what is sent. The member taps Agree. The
-agreement is bound to the tenant, the member, the provider and the version of the wording. The server checks it before each
-send and asks again when the provider or the wording changes. It can be taken back in Account. Without it no sentence leaves
-the hub. `GET /v1/companion` then also answers `modelOn`, `provider`, `wordingVersion` and `agreed`. Each answer that used a
-model has "Report this answer", which sends one reason of a closed list and no text. A read-only plan may take an agreement
-back and report. The table gets its row in `data-retention.md` DR-18 and goes with the member and the business.
+agreement is bound to the tenant, the member, the provider and the version of the wording. The server checks it in the
+transaction that reserves the call and again before the answer is used, and asks again when the provider or the wording changes. It
+can be taken back in Account. Without it no sentence leaves the hub.
+- Who turns it on: every kind is off by default (`agents.md` G-14). An owner's Agree also turns the kind on, in the same
+  transaction. Staff can agree once it is on; before that they are refused (`disabled`). A stopped kind refuses everyone
+  (`tenant_killed`) until an owner resumes it. An owner who takes their own agreement back leaves the kind on for the team. Turning
+  it off for everyone is the kind's stop, `/v1/agents/companion/kill`. The settings route cannot turn the kind on
+  (`kind_not_available`), because nobody has read the wording there.
+- `GET /v1/companion` answers `model` when `COMPANION_MODEL=on`: `provider`, `wordingVersion`, `agreed`, and `state`, which is `on`,
+  `off` (only an owner's Agree turns it on) or `stopped`. `POST /v1/companion/agreement` names the provider and the version the
+  member read; other values than the current ones are refused (`disclosure_changed`). `DELETE /v1/companion/agreement` works
+  with the switch off too. The app asks only when it knows the wording of that version. It asks under an
+  answer that says it did not understand, and in Account. Agree there asks the same sentence again; "Not now" holds until the app
+  starts anew.
+- Each answer that used a model carries `reportId`, the ID of its request in `agent_model_calls`. "Report this answer" sends that ID
+  and one reason of a closed list (`wrong_meaning`, `wrong_customer`, `harmful`, `other`) to `POST /v1/companion/reports`, and no
+  text. The report is an action and is kept as actions are.
+- A read-only plan may take an agreement back and report.
+- `companion_agreements` holds the member, the provider, the version and the time. It has its row in `data-retention.md` DR-18 and
+  goes with the member and the business.
 
-**CP-17 Cost and lane.** A new agent kind `companion` on the `personal_data` lane (`agents.md` G-14, G-18; that file gets its own
-revision), under the seat `chief_of_staff`. Its principal issues only its cost warning: every intent runs as the member.
+**CP-17 Cost and lane.** A new agent kind `companion` on the `personal_data` lane (`agents.md` G-14, G-18, revision 9), under the
+seat `chief_of_staff`. Its principal issues only its cost warning: every intent runs as the member.
 Each call is reserved and settled under G-15, G-22 and the plan gate PL-27, with 300 output tokens at most and a time limit of
 4 seconds. The reservation is bound to the tenant, the member and the turn's key and is used once: a retry never pays
 twice and gets the answer of CP-3. The same goes for a cap, a budget or a provider that refuses.
+The member waits for this call, so the API makes it and not a worker. The API therefore holds `AGENT_MODEL_PERSONAL_DATA`,
+`CEREBRAS_API_KEY` and `CEREBRAS_MODEL`, and refuses to start with `COMPANION_MODEL=on` and an incomplete set. Every other model
+variable stays with the workers. The dashboard is deployed before `COMPANION_MODEL` is turned on: an older one does not know
+the kind in the action log.
 
 ## Tests
 
@@ -207,12 +233,14 @@ Real Postgres under `zs_runtime` where a rule touches data.
 - CP-7: none, one, two, six matches; a customer whose name is a command; "%" and "_" in a name.
 - CP-9: every card parses; an unknown kind is left out by the app.
 - CP-13 to CP-17 with the fake model only: no call while off, not agreed, stopped or over budget; an ID, an invented body or an
-  unknown intent from the model is refused; a write from the model runs nothing; a retry makes no second call.
+  unknown intent from the model is refused; a write from the model runs nothing; a retry makes no second call, whether the first ended
+  `ok`, `invalid` or `error`. Staff cannot turn the kind on. A crossing of 80% leaves the `agent.cost.warn` action.
 
 ## Known limits
 
 - English phrases only.
-- A sentence with two requests is not understood in slice 1.
+- A sentence with two requests is not understood by the phrases, and a model gives one of them at most.
+- When the answer of a model is lost on the way, the retry gets the answer of CP-3; the member asks again.
 - An Undo that never reached the server leaves the draft; it is in the thread.
 - Drafts from the companion go by email only, as every reply does.
 - A proposal that another call makes just after an Undo stays pending, as after a discard; approving it is refused (`not_draft`).

@@ -14,7 +14,7 @@ function fakeTemplateWording(req: TextModelRequest) {
 
 export const AGENT_KIND_LANES: Readonly<Record<AgentKind, AgentLane>> = Object.freeze({
   inquiry_followup: "personal_data", appointment_reminder: "personal_data", review_request: "personal_data",
-  document_intake: "personal_data", voice_receptionist: "personal_data",
+  document_intake: "personal_data", voice_receptionist: "personal_data", companion: "personal_data",
 });
 export const VENDOR_MODEL_PRICES: ModelPrices = Object.freeze({
   ...FAKE_MODEL_PRICES,

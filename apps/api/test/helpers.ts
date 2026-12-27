@@ -8,7 +8,7 @@ import {
 } from "@zs/db/testing";
 import {
   createLocalStubSessionCheck, InMemoryAudioStore, InMemoryIntakeFileStore, InMemoryVoicemails, signBookingKey,
-  type AlertsConfig, type AutomationEdgeConfig, type EnrichmentConfigInput, type ImageDependencies, type SiteCompiler,
+  type AlertsConfig, type AutomationEdgeConfig, type CompanionModelConfig, type EnrichmentConfigInput, type ImageDependencies, type SiteCompiler,
 } from "@zs/core";
 import {
   createApp, createHs256Verifier, createPostgresRateLimiter,
@@ -58,6 +58,7 @@ export interface HarnessOptions {
   clock?: { now(): Date }; config?: Pick<AppConfig, "requestTimeoutMs" | "usageWriteTimeoutMs">;
   sites?: { store: SiteObjectStore; compiler: SiteCompiler; syncTimeoutMs?: number };
   images?: ImageDependencies; outreach?: { tenants: readonly string[] }; alerts?: AlertsConfig; companion?: boolean;
+  companionModel?: CompanionModelConfig;
 }
 export interface Call { token?: string; body?: unknown; key?: string; headers?: Record<string, string>; socket?: string; }
 export interface PageSetup { pageId: string; key: string; }
@@ -106,6 +107,7 @@ export async function createApiHarness(options: HarnessOptions = {}): Promise<Ap
   const app = mkApp(database.db, appClock, options.config ?? {}, {
     ...opt("enrichment", options.enrichment), ...opt("sites", options.sites),
     ...opt("images", options.images), ...opt("outreach", options.outreach), ...opt("alerts", options.alerts), ...opt("companion", options.companion),
+    ...opt("companionModel", options.companionModel),
     ...opt("publicIntake", options.publicIntake && { keySecrets: { current: KEY_SECRET }, publicBaseUrl: PUBLIC_BASE_URL,
       ...shared, ...options.publicIntake }),
     ...opt("unsubscribe", options.unsubscribe && { tokenSecrets: { current: UNSUBSCRIBE_SECRET }, ...shared, ...options.unsubscribe }),
@@ -128,6 +130,7 @@ export function appOnDatabase(db: ScopedDatabase, options: {
   requestTimeoutMs?: number; usageWriteTimeoutMs?: number;
   signInLimit?: { limiter?: RateLimiter; secrets?: SignInLimitConfig["secrets"] }; alerts?: AlertsConfig;
   sites?: { store: SiteObjectStore; compiler: SiteCompiler }; resendInboundWebhook?: ResendInboundWebhookConfig;
+  companion?: boolean; companionModel?: CompanionModelConfig;
 } = {}): App {
   const appClock = options.clock ?? clock;
   return mkApp(db, appClock, {
@@ -135,6 +138,7 @@ export function appOnDatabase(db: ScopedDatabase, options: {
     ...(options.usageWriteTimeoutMs === undefined ? {} : { usageWriteTimeoutMs: options.usageWriteTimeoutMs }),
   }, {
     ...(options.activepieces === false ? {} : { activepieces: { keySecrets: { current: ACTIVEPIECES_KEY_SECRET } } }),
+    ...opt("companion", options.companion), ...opt("companionModel", options.companionModel),
     ...opt("onError", options.onError), ...opt("sites", options.sites), ...opt("alerts", options.alerts), ...opt("resendInboundWebhook", options.resendInboundWebhook),
     ...opt("signInLimit", options.signInLimit && { secrets: options.signInLimit.secrets ?? { current: SIGN_IN_LIMITER_SECRET },
       limiter: options.signInLimit.limiter ?? createPostgresRateLimiter(db, appClock) }),

@@ -7,6 +7,7 @@ import { useAlerts, useMe, useSignOut } from "../../../data/app";
 import { authMessage } from "../../../lib/auth-client";
 import { Btn, Card, Divider, ErrorNote, Loading, Notice, Screen, Title, Tray, Txt } from "../../../ui/kit";
 import { AlertsCard } from "../../../ui/alerts-card";
+import { CompanionModelCard } from "../../../ui/companion-model";
 import { SPACE } from "../../../ui/theme";
 
 const Row = ({ name, value }: { name: string; value: string }) => <View style={{ paddingVertical: SPACE[3], gap: 2 }}><Txt type="meta" tone="muted">{name}</Txt><Txt weight={700}>{value}</Txt></View>;
@@ -18,9 +19,10 @@ export default function Account() {
     try { await signOut(); } catch (error) { setProblem(`You are still signed in. ${isApiError(error) ? error.message : authMessage(error)}`); setLeaving(false); }
   };
   return (
-    <Screen testID="account" refresh={() => Promise.all([me.refetch(), client.invalidateQueries({ queryKey: ["alerts"] })])}>
+    <Screen testID="account" refresh={() => Promise.all([me.refetch(), client.invalidateQueries({ queryKey: ["alerts"] }), client.invalidateQueries({ queryKey: ["companion"] })])}>
       <Title>Account</Title>
       {alerts ? <AlertsCard here={alerts} /> : null}
+      <CompanionModelCard />
       <Tray title="You">
         <Card>
           {me.isError ? <ErrorNote error={me.error} retry={() => void me.refetch()} /> : null}

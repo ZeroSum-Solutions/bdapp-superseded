@@ -1,17 +1,19 @@
 import { createIntentKeys } from "@zs/client";
-import type { CompanionIntent } from "@zs/contracts";
+import { companionDisclosure, type CompanionDisclosure, type CompanionIntent, type CompanionModelStatus } from "@zs/contracts";
 import type { Answer, OwnerApi, TurnRequest } from "./api";
 import type { SecretStore } from "./session";
 
 /** CP-6: how long the app offers Undo after a draft was saved. */
 export const UNDO_MS = 60_000;
-type Asked = { say: string; about?: string } | { intent: CompanionIntent };
+export type Asked = { say: string; about?: string } | { intent: CompanionIntent };
 export interface CompanionState {
   text: string; busy: boolean; answer: Answer | null; error: unknown;
   /** The last request, while it has no answer yet: what "Try again" sends. */
   failed: Asked | null;
-  /** When the answer on the screen came. */
-  at: number;
+  /** When the answer on the screen came, and what it answers. */
+  at: number; asked: Asked | null;
+  /** "Not now" to the question about the model: not asked again until the app starts anew. Account still has it. */
+  later: boolean;
 }
 /** The companion of one signed-in person (CP-11). One answer at a time, in memory only: sign-out forgets it. */
 export interface Companion {
@@ -23,8 +25,9 @@ export interface Companion {
   tap(intent: CompanionIntent, zone: string): Promise<void>;
   again(zone: string): Promise<void>;
   /** Another write of a card, then the turn that shows how things stand. Nothing else starts in between. */
-  after(work: () => Promise<unknown>, intent: CompanionIntent, zone: string): Promise<void>;
+  after(work: () => Promise<unknown>, next: Asked, zone: string): Promise<void>;
   back(): void;
+  notNow(): void;
   /** The member acted on this reply elsewhere, so an answer about it no longer tells how it stands. */
   acted(replyId: string): void;
 }
@@ -37,7 +40,7 @@ export function createCompanion({ api, newId, now, onWrote }: {
   api: Pick<OwnerApi, "companionTurn">; newId: () => string; now: () => number; onWrote: () => void;
 }): Companion {
   const keys = createIntentKeys(newId), listeners = new Set<() => void>(), acted = new Set<string>();
-  let state: CompanionState = { text: "", busy: false, answer: null, error: null, failed: null, at: 0 };
+  let state: CompanionState = { text: "", busy: false, answer: null, error: null, failed: null, at: 0, asked: null, later: false };
   const set = (next: Partial<CompanionState>) => { state = { ...state, ...next }; for (const l of [...listeners]) l(); };
   async function turn(asked: Asked, zone: string) {
     if (state.busy) return;
@@ -51,7 +54,7 @@ export function createCompanion({ api, newId, now, onWrote }: {
       const sent = "say" in asked && state.text.trim() === asked.say;
       // Decided elsewhere while this ran: the answer may be older than the decision.
       const old = answer.cards.some((c) => c.kind === "draft" && acted.has(c.replyId));
-      set({ busy: false, answer: old ? null : answer, at: now(), ...(sent ? { text: "" } : {}) });
+      set({ busy: false, answer: old ? null : answer, at: now(), asked, ...(sent ? { text: "" } : {}) });
       if (answer.intent !== null && WRITES.includes(answer.intent)) onWrote();
     } catch (error) {
       keys.settle(asked, error);
@@ -69,17 +72,23 @@ export function createCompanion({ api, newId, now, onWrote }: {
     },
     tap: (intent, zone) => turn({ intent }, zone),
     async again(zone) { if (state.failed) await turn(state.failed, zone); },
-    async after(work, intent, zone) {
+    async after(work, next, zone) {
       if (state.busy) return;
       set({ busy: true });
       const done = await work().then(() => true, () => false); // Who gave the work shows its error.
       set({ busy: false });
-      if (done) await turn({ intent }, zone);
+      if (done) await turn(next, zone);
     },
     back() { set({ answer: null, error: null, failed: null }); },
+    notNow() { set({ later: true }); },
     acted(replyId) { acted.add(replyId); if (state.answer?.cards.some((c) => c.kind === "draft" && c.replyId === replyId)) set({ answer: null }); },
   };
 }
+
+/** CP-16: what to read before Agree, or null when there is nothing to ask: agreed, stopped, only an owner can turn it on, or
+ *  a provider or wording that this version of the app does not know. */
+export const modelOffer = (model: CompanionModelStatus | null, owner: boolean): CompanionDisclosure | null =>
+  model && !model.agreed && (model.state === "on" || (model.state === "off" && owner)) ? companionDisclosure(model.provider, model.wordingVersion) : null;
 
 /** CP-11: the notice shows once per member and phone. A phone that cannot tell shows it again. */
 export const createNotice = (store: SecretStore) => ({

@@ -25,6 +25,8 @@ export {
 } from "./inbound-email/routing.js";
 export { homeResults } from "./reads/home.js";
 export { briefingHandlers } from "./home/briefing.js";
+export { companionHandlers } from "./companion/agreement.js";
+export { createFakeCompanionModel, type CompanionModelConfig } from "./companion/model.js";
 export { firstInstantAtOrAfter, weekRanges } from "./home/week.js";
 export {
   intakeHandlers, linkIntakeItem, rejectIntakeItem, requestPublicBooking, signBookingKey, verifyBookingKey,
