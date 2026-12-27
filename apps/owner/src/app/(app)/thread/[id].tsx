@@ -9,6 +9,7 @@ import { useCan, useMe, useReplyStep, useThread, useZone } from "../../../data/a
 import { UPDATE_TEXT } from "../../../lib/desk";
 import { stepNotice } from "../../../lib/thread";
 import { Avatar, Badge, Btn, Card, ErrorNote, Field, Loading, Notice, Screen, Tray, Txt, useTheme, when, type Tone } from "../../../ui/kit";
+import { OrderQuestion } from "../../../ui/order-question";
 import { ThreadBadges } from "../../../ui/thread-badges";
 import { useToast } from "../../../ui/toast";
 import { RADIUS, SPACE } from "../../../ui/theme";
@@ -136,6 +137,7 @@ function Conversation({ thread: t, whole, zone }: { thread: ThreadDetail; whole:
           : <Reply key={`m-${e.reply.id}`} entry={e} thread={t} whole={whole} zone={zone} step={step} renew={renew} />)}
         {notice ? <Notice tone={notice.tone}>{notice.message}</Notice> : null}
       </Card>
+      {t.kind === "customer" && t.contactId && canDraft ? <OrderQuestion contactId={t.contactId} composition={composition} /> : null}
       {t.kind === "customer" ? (t.contactId && canDraft ? <Composer thread={t} contactId={t.contactId} composition={composition} renew={renew} /> : null) : (
         <Card><Txt tone="fg-2">{t.kind === "sender" ? "This sender is not linked to a customer. Email from them shows here; replying to it is not available yet."
           : rejected ? "You kept this visitor apart from your customers. Replies go to customers, so there is nothing to reply to here."

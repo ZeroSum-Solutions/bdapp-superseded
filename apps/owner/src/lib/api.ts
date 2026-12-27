@@ -32,6 +32,9 @@ export interface OwnerApi {
   draftReply(reply: { contactId: string; subject: string | null; body: string }, o: Write): Promise<void>;
   approveReply(id: string, destination: string, o: Write): Promise<void>;
   discardReply(id: string, o: Write): Promise<void>;
+  /** C-45. An API without order replies answers 404. */
+  orderRepliesOffered(contactId: string, o?: Read): Promise<boolean>;
+  draftOrderReply(question: { contactId: string; orderNumber: string }, o: Write): Promise<{ matched: boolean }>;
   alerts(o?: Read): Promise<C.AppAlertStatus>;
   addAlertDevice(token: string, o: Write): Promise<C.AlertDevice>;
   removeAlertDevice(id: string, o: Write): Promise<void>;
@@ -105,6 +108,11 @@ export function createApi({ baseUrl, fetch, session }: { baseUrl: string; fetch:
     draftReply: (reply, o) => act("/v1/inbox/replies", reply, o),
     approveReply: (id, destination, o) => act(`/v1/inbox/replies/${enc(id)}/approve`, { destination }, o),
     discardReply: (id, o) => act(`/v1/inbox/replies/${enc(id)}/discard`, {}, o),
+    orderRepliesOffered: async (contactId, o) => (await get(`/v1/inbox/order-replies?contactId=${enc(contactId)}`, C.orderRepliesOfferSchema, o)).offered,
+    draftOrderReply: async (question, { idempotencyKey }) => {
+      const { matched } = readKnown(C.draftOrderReplyOutputSchema, await call("POST", "/v1/inbox/order-replies", { body: question, key: idempotencyKey })).data.result;
+      return { matched };
+    },
     alerts: (o) => get("/v1/alerts/app", C.appAlertStatusSchema, o),
     addAlertDevice: async (token, { idempotencyKey }) =>
       readKnown(C.alertDeviceOutputSchema, await call("POST", "/v1/alerts/devices", { body: { token }, key: idempotencyKey })).data.result,

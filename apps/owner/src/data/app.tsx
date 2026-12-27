@@ -238,4 +238,24 @@ export function useReplyStep() {
     onSettled: (_done, _error, step) => { if (step.kind !== "draft") companion.acted(step.replyId); return client.invalidateQueries(); },
   });
 }
+/** C-45: an error, also the 404 of an API without order replies, is no offer. */
+export function useOrderRepliesOffered(contactId: string) {
+  const { api } = useApp();
+  return useQuery({ queryKey: ["order-replies", contactId], queryFn: ({ signal }) => api.orderRepliesOffered(contactId, { signal }) }).data ?? false;
+}
+export interface OrderAsk { composition: string; contactId: string; orderNumber: string }
+export function useOrderQuestion() {
+  const { api, intents } = useApp(), client = useQueryClient();
+  return useMutation({
+    mutationFn: async (ask: OrderAsk) => {
+      const intent = { kind: "order", ...ask };
+      try {
+        const answer = await api.draftOrderReply({ contactId: ask.contactId, orderNumber: ask.orderNumber }, { idempotencyKey: intents.keyFor(intent) });
+        intents.settle(intent);
+        return answer;
+      } catch (error) { intents.settle(intent, error); throw error; }
+    },
+    onSettled: () => client.invalidateQueries(),
+  });
+}
 export const usePages = <T,>(pages: Paged<T>[] | undefined) => useMemo(() => pages?.flatMap((p) => p.items) ?? [], [pages]);
