@@ -66,8 +66,8 @@ never counts, so "don't stop the agents" stops nothing. English only. A text tha
 so, and shows a `choice` card with what can be asked. It never guesses.
 
 First, a sentence that starts with a reply verb and has a colon is split at the first colon: the customer before it, the body
-after it. A reply can also be said: "tell / message / text / email NAME that BODY" and "reply to / write to / answer / message /
-text / email NAME saying BODY", split at the first "that" or "saying" that has a word on both sides. The first letter of such a body is made a
+after it. A reply can also be said: the same verbs, then NAME, "that" or "saying", and BODY, split at the
+first of the two words that has a word on both sides. The first letter of such a body is made a
 capital, because speech has none. This form comes first when its word stands before the first colon, so "reply to Uma saying come at
 10:30" keeps its time. "tell me …" is never a reply. The body is taken as typed; only the checks of `inbox-home.md` I-5 apply to it (outer space trimmed, 1 to 5,000
 characters). A body that fails them is refused with the reason. Everything else is folded for the match: NFC, lower case,

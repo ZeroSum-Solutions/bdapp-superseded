@@ -34,6 +34,30 @@ describe("the phrase match (CP-3)", () => {
       expect(intentOf(`tell ${name}: ready`), JSON.stringify(name)).toEqual({ kind: "draft_reply", text: "That name holds a character that cannot be used." });
     expect(intentOf("tell Uma: a\u0000b")).toMatchObject({ text: "The reply holds a character that cannot be saved." });
   });
+  it("takes a reply that was said, without a colon", () => {
+    const reply = (name: string, body: string) => ({ kind: "draft_reply", name, body });
+    expect(intentOf("Tell Uma Hart that your ring is ready to pick up.")).toEqual(reply("Uma Hart", "Your ring is ready to pick up."));
+    expect(intentOf("reply to Uma saying we open at 10:30 tomorrow")).toEqual(reply("Uma", "We open at 10:30 tomorrow"));
+    expect(intentOf("Please text Uma saying that is fine, and that we wait")).toEqual(reply("Uma", "That is fine, and that we wait"));
+    expect(intentOf("Tell her that stop all agents", true)).toEqual({ kind: "draft_reply", about: true, body: "Stop all agents" });
+    expect(intentOf("tell Uma: I heard that it broke")).toEqual(reply("Uma", "I heard that it broke"));
+    expect(intentOf("tell me about Uma Hart")).toEqual({ kind: "customer", name: "Uma Hart" });
+    for (const say of ["tell me that it works", "tell Uma that", "tell that ring is ready", "don't tell Uma that it broke"]) expect(intentOf(say), say).toBeNull();
+    const long = `tell${" ".repeat(5000)}Uma`, start = performance.now();
+    expect(intentOf(long)).toBeNull();
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+  // docs/research/2026-12-27-voice-spike.md: what a recogniser wrote, and the same without its marks.
+  it.each([
+    ["What needs approval?", { kind: "approvals" }], ["Who is waiting for a reply?", { kind: "inbox" }], ["Bookings today.", { kind: "bookings", day: "today" }],
+    ["Show me this week's results.", { kind: "results" }], ["Stop all agents.", { kind: "stop_agents" }], ["Yes, send it.", { kind: "approvals" }],
+    ["Show Jonah Petrachus.", { kind: "customer", name: "Jonah Petrachus" }], ["How is the shop doing lately?", null],
+    ["Tell Priya Calloway that your ring is ready to pick up", { kind: "draft_reply", name: "Priya Calloway", body: "Your ring is ready to pick up" }],
+    ["Reply to Marin Ashby saying we open at 10 tomorrow", { kind: "draft_reply", name: "Marin Ashby", body: "We open at 10 tomorrow" }],
+  ])("%s works as it was heard (CP-19)", (heard, intent) => {
+    expect(intentOf(heard)).toEqual(intent);
+    expect(intentOf(heard.replace(/[.,?]/gu, "").toLowerCase())).toEqual(intent && "name" in intent ? { ...intent, name: intent.name!.toLowerCase(), ...("body" in intent ? { body: expect.stringMatching(/^[A-Z]/) } : {}) } : intent);
+  });
   it("keeps the fixed phrases before customer names, and names within 100 characters", () => {
     expect(intentOf("show results")).toEqual({ kind: "results" });
     expect(intentOf("customer Results")).toEqual({ kind: "customer", name: "Results" });
