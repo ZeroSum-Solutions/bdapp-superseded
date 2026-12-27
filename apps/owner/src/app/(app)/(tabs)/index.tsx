@@ -6,7 +6,8 @@ import { Fragment } from "react";
 import { Linking, Pressable, View } from "react-native";
 import { DASHBOARD_URL } from "../../../config";
 import { useBriefing, useCan, useMe, useNow, useResults, useZone } from "../../../data/app";
-import { Card, Divider, ErrorNote, Loading, Screen, Title, Tray, Txt, useTheme, when } from "../../../ui/kit";
+import { useSession } from "../../../data/session";
+import { Card, Divider, ErrorNote, Loading, Notice, Screen, Title, Tray, Txt, useTheme, when } from "../../../ui/kit";
 import { Results } from "../../../ui/results";
 import { SPACE, TOUCH } from "../../../ui/theme";
 
@@ -26,10 +27,12 @@ function Line({ text, target }: { text: string; target: BriefingTarget }) {
 export default function Home() {
   const me = useMe(), { zone } = useZone(), now = useNow(), briefing = useBriefing(), { data } = briefing;
   const seesResults = useCan("reports"), results = useResults(seesResults);
+  const { unsaved } = useSession();
   const hour = Math.floor(zonedParts(now, zone).minute / 60);
   return (
     <Screen testID="home" refresh={() => Promise.all([briefing.refetch(), me.refetch(), ...(seesResults ? [results.refetch()] : [])])}>
       <Title>{hour < 12 ? "Good morning." : hour < 18 ? "Good afternoon." : "Good evening."}</Title>
+      {unsaved ? <Notice tone="warn">This phone could not save your sign-in. You are signed in now, but the app will ask for a new code when it next starts.</Notice> : null}
       <Tray title="Your briefing">
         <Card style={{ gap: SPACE[1] }}>
           {briefing.isError ? <ErrorNote error={briefing.error} retry={() => void briefing.refetch()} /> : null}

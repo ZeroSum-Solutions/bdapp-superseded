@@ -8,7 +8,6 @@ import { configured } from "../config";
 import { session, useSession } from "../data/session";
 import { Btn, Txt, useTheme } from "../ui/kit";
 import { SPACE } from "../ui/theme";
-import { ToastProvider } from "../ui/toast";
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -38,13 +37,11 @@ export default function RootLayout() {
   const signedIn = status === "signed_in";
   return (
     <ThemeProvider value={nav}>
-    <ToastProvider>
       <StatusBar style="auto" />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
         <Stack.Protected guard={signedIn}><Stack.Screen name="(app)" /></Stack.Protected>
         <Stack.Protected guard={!signedIn}><Stack.Screen name="sign-in" /></Stack.Protected>
       </Stack>
-    </ToastProvider>
     </ThemeProvider>
   );
 }

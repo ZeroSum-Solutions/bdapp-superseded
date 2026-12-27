@@ -43,7 +43,7 @@ const unavailable = () => jsonAnswer(502, { error: "unavailable" });
 /** Supabase spaces out two links to one user and then names the wait; its hourly limit comes without one. */
 const linkJustSent = (error: AuthError) => error.status === 429 && /after \d+ seconds?/.test(error.message);
 const HOURLY_LIMIT_WAIT_SECONDS = "900";
-export async function sendLink(
+async function sendLink(
   req: Request, config: LiveConfig, { email, next }: z.infer<typeof SignInBody>, flow: "sign-in" | "sign-up",
 ): Promise<Response> {
   const auth = authFor(req, config);

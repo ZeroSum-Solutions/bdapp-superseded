@@ -52,9 +52,11 @@ export function linkedNote(standing: ApprovalStanding | "missing"): string | nul
   return `The approval you opened no longer waits: it ${standing === "expired" ? "expired" : `was ${standing}`}.`;
 }
 
-const CLOSED: ReadonlySet<string> = new Set(["destination_changed", "approval_not_pending", "approval_expired", "not_draft"]);
+const CLOSED: ReadonlySet<string> = new Set(["approval_not_pending", "approval_expired", "not_draft"]);
 /** An action that was approved and then failed runs again when the same owner approves again (A-7). */
-export const canRetry = ({ error }: Failure) => !(isApiError(error, "conflict") && error.reason !== null && CLOSED.has(error.reason));
+export const canRetry = ({ error }: Failure) => !(isApiError(error, "conflict") && error.reason !== null && (CLOSED.has(error.reason)
+  // A new address closes this approval only when another one took its place (A-16). Without one it is still approved.
+  || (error.reason === "destination_changed" && typeof error.details.approvalId === "string")));
 /** A failed decision keeps its card, in its place, until it is tried again or dismissed. `more`: the server has older ones that are
  *  not loaded, so a card older than the last one loaded may still wait. An answer that closed the approval counts before the list. */
 export function queueRows(items: readonly ApprovalView[], failures: Failures, more = false): QueueRow[] {

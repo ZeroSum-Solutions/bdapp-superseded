@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { AccessibilityInfo, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Txt, useTheme } from "./kit";
@@ -10,7 +10,10 @@ const SHOWN_MS = 5000;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { c, shadow } = useTheme(), edge = useSafeAreaInsets(), [toast, setToast] = useState<{ message: string } | null>(null);
-  const show = useCallback((message: string) => { setToast({ message }); AccessibilityInfo.announceForAccessibility(message); }, []);
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  // An answer that comes after sign-out is not for whoever signs in next.
+  const show = useCallback((message: string) => { if (!here.current) return; setToast({ message }); AccessibilityInfo.announceForAccessibility(message); }, []);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(null), SHOWN_MS);

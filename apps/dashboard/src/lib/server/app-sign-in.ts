@@ -3,9 +3,9 @@ import { appSignInBodySchema, appTokenBodySchema, appVerifyBodySchema, type AppS
 import { z } from "zod";
 import { readBoundedBody, type BodyTiming } from "./body";
 import { emptyNoStore, fetchUpstream, isJsonRequest, parseJsonObject } from "./http";
-import { jsonAnswer, reportSetupProblem, type LiveConfig, type LiveSetup } from "./live-config";
+import { jsonAnswer, publicOrigin, reportSetupProblem, type LiveConfig, type LiveSetup } from "./live-config";
 import { clientAddress, type SignInLimiter } from "./rate-limit";
-import { BODY_DEADLINE_MS, BODY_ERROR, MAX_BODY_BYTES, refusal, sendLink } from "./sign-in";
+import { BODY_DEADLINE_MS, BODY_ERROR, MAX_BODY_BYTES, refusal } from "./sign-in";
 
 const fail = (status: number, error: AppSignInError) => jsonAnswer(status, { error });
 const unavailable = () => fail(502, "unavailable");
@@ -62,7 +62,15 @@ export async function appSignIn(req: Request, setup: LiveSetup | null, limiter: 
   const refused = refusal(await limiter.admit(clientAddress(req, config.trustProxy), req.signal));
   if (refused) return refused;
   const body = await readBody(req, appSignInBodySchema, fail(400, "invalid_email"), timing);
-  return body instanceof Response ? body : sendLink(req, config, body, "sign-in");
+  if (body instanceof Response) return body;
+  // Asked for directly: the web's client would leave its own cookies on the answer. The link in the email works on the web.
+  const back = encodeURIComponent(`${publicOrigin(req, config.trustProxy)}/auth/confirm?next=%2F`);
+  const res = await auth(config, `otp?redirect_to=${back}`, { email: body.email, create_user: false }, req.signal);
+  await drop(res);
+  if (!res || res.status >= 500) return unavailable();
+  // OA-4: a 429 and an unknown address answer as any other, so an answer never says who has an account.
+  if (res.status === 429) console.warn("Supabase rate-limited an app code request; answered 204 like any other");
+  return emptyNoStore(204);
 }
 
 export async function appVerify(req: Request, setup: LiveSetup | null, limiter: SignInLimiter, timing: BodyTiming = {}): Promise<Response> {

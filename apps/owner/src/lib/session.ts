@@ -5,8 +5,9 @@ import { AuthError, type AuthClient } from "./auth-client";
 /** Where the phone keeps its refresh token (OA-8). The access token is never written: a start of the app asks for a new one. */
 export interface SecretStore { read(): Promise<string | null>; write(value: string): Promise<void>; clear(): Promise<void> }
 export type SessionStatus = "loading" | "unreadable" | "signed_out" | "signed_in";
-/** `ended`: the session stopped without the owner asking, so the sign-in screen says why. */
-export interface SessionState { status: SessionStatus; ended: boolean }
+/** `ended`: the session stopped without the owner asking, so the sign-in screen says why.
+ *  `unsaved`: the phone refused to store a new sign-in, so the next start of the app asks for a code again. */
+export interface SessionState { status: SessionStatus; ended: boolean; unsaved: boolean }
 export interface Session {
   state(): SessionState;
   subscribe(listener: () => void): () => void;
@@ -21,15 +22,16 @@ interface Held { refreshToken: string; access: { token: string; usableUntil: num
 const EARLY_MS = 60_000;
 
 export function createSession({ auth, store, now }: { auth: AuthClient; store: SecretStore; now: () => number }): Session {
-  let state: SessionState = { status: "loading", ended: false }, held: Held | null = null;
+  let state: SessionState = { status: "loading", ended: false, unsaved: false }, held: Held | null = null;
   let refreshing: Promise<string> | null = null, leaving: Promise<void> | null = null;
+  let stored = true; // Whether the store holds a token of this session, the latest or one before it.
   const listeners = new Set<() => void>();
-  const set = (status: SessionStatus, ended = false) => { state = { status, ended }; for (const l of [...listeners]) l(); };
+  const set = (status: SessionStatus, ended = false) => { state = { status, ended, unsaved: status === "signed_in" && !stored }; for (const l of [...listeners]) l(); };
 
   /** The token in memory works even when the store refuses it. Supabase takes the one before it at the next start. */
   async function hold(s: AppSession) {
     held = { refreshToken: s.refreshToken, access: { token: s.accessToken, usableUntil: now() + s.expiresInSeconds * 1000 - EARLY_MS } };
-    await store.write(s.refreshToken).catch(() => undefined);
+    if (await store.write(s.refreshToken).then(() => true, () => false)) { if (!stored) { stored = true; if (state.status === "signed_in") set("signed_in"); } }
   }
   async function forget(ended: boolean) {
     held = null;
@@ -56,11 +58,12 @@ export function createSession({ auth, store, now }: { auth: AuthClient; store: S
     async restore() {
       try {
         const refreshToken = await store.read();
+        stored = true;
         if (refreshToken) held = { refreshToken, access: null };
         set(refreshToken ? "signed_in" : "signed_out");
       } catch { set("unreadable"); } // A locked phone, for one: it says nothing about the session.
     },
-    async verify(email, code) { await hold(await auth.verify(email, code)); set("signed_in"); },
+    async verify(email, code) { stored = false; await hold(await auth.verify(email, code)); set("signed_in"); },
     async accessToken(not) {
       if (leaving) await leaving.catch(() => undefined);
       const access = held?.access;

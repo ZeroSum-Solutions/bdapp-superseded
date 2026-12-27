@@ -38,9 +38,11 @@ function Facts({ waiting: { approval: a }, zone }: { waiting: WaitingApproval; z
 /** A card that leaves pulls the next one up, so a second tap could land on a card nobody read. Buttons wait until the list has been still. */
 const STILL_MS = 800;
 function useStill(cards: string) {
-  const [seen, setSeen] = useState(cards);
-  useEffect(() => { const timer = setTimeout(() => setSeen(cards), STILL_MS); return () => clearTimeout(timer); }, [cards]);
-  return seen === cards;
+  const [list, setList] = useState({ cards, moves: 0, still: false });
+  // Counted, so a list that changes back starts a new wait too.
+  if (list.cards !== cards) setList({ cards, moves: list.moves + 1, still: false });
+  useEffect(() => { const timer = setTimeout(() => setList((l) => ({ ...l, still: true })), STILL_MS); return () => clearTimeout(timer); }, [list.moves]);
+  return list.still && list.cards === cards;
 }
 
 function ApprovalCard({ row, waiting, zone, canDecide, still }: { row: QueueRow; waiting: WaitingApproval; zone: string; canDecide: boolean; still: boolean }) {

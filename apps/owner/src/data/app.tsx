@@ -1,6 +1,7 @@
 import { doneMessage, isApiError, type IntentKeys, createIntentKeys } from "@zs/client";
 import { focusManager, QueryClient, QueryClientProvider, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
+import { useIsFocused } from "expo-router";
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AppState } from "react-native";
 import { API_URL } from "../config";
@@ -63,17 +64,19 @@ export function useNow() {
   return now;
 }
 
+const onAppState = (listener: () => void) => { const sub = AppState.addEventListener("change", listener); return () => sub.remove(); };
 export function useBriefing() {
   const { api } = useApp(), { zone, ready } = useZone(), client = useQueryClient();
   const read = useQuery({ queryKey: ["briefing", zone], queryFn: ({ signal }) => api.briefing(zone, { signal }), enabled: ready });
   const { data } = read, due = data?.opened === false ? data.asOf : null;
+  const focused = useIsFocused(), state = useSyncExternalStore(onAppState, () => AppState.currentState), seen = focused && state === "active";
   // H-10: the next briefing starts where this one was shown. A refusal changes nothing here.
   useEffect(() => {
-    if (due === null || AppState.currentState !== "active") return;
+    if (due === null || !seen) return;
     api.openBriefing(due, { idempotencyKey: randomUUID() }).then(() => {
       client.setQueryData<typeof data>(["briefing", zone], (b) => b && b.asOf === due ? { ...b, opened: true } : b);
     }, () => undefined);
-  }, [api, client, due, zone]);
+  }, [api, client, due, seen, zone]);
   return read;
 }
 export function useResults(allowed: boolean) {
@@ -105,9 +108,10 @@ export function useThread(id: string) {
 }
 
 export type ReplyStep =
-  | { kind: "draft"; contactId: string; subject: string | null; body: string }
+  | { kind: "draft"; composition: string; contactId: string; subject: string | null; body: string }
   | { kind: "approve"; replyId: string; destination: string } | { kind: "discard"; replyId: string };
-/** One key per step until the server has answered for good (OA-9). */
+/** One key per step until the server has answered for good (OA-9). `composition` keeps a new reply with the same words apart from an
+ *  older one whose answer was lost: that key would only give the older draft back, also when it was discarded since. */
 export function useReplyStep() {
   const { api, intents } = useApp(), client = useQueryClient();
   return useMutation({

@@ -14,7 +14,8 @@ const answer = async (res: Response) => [res.status, ((await res.json()) as { er
 const wrong = (code: string) => (code === "000000" ? "000001" : "000000");
 async function signedIn(h: LiveHarness) {
   const limiter = sharedLimiterStore().limiter();
-  expect((await appSignIn(post("sign-in", { email: OWNER }), h.setup, limiter)).status).toBe(204);
+  const asked = await appSignIn(post("sign-in", { email: OWNER }), h.setup, limiter);
+  expect([asked.status, asked.headers.getSetCookie()]).toEqual([204, []]);
   const res = await appVerify(post("verify", { email: OWNER, code: h.gotrue.lastCode(OWNER)! }), h.setup, limiter);
   expect(res.status).toBe(200);
   return { res, session: appSessionSchema.parse(await res.json()) };

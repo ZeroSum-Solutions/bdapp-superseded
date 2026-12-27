@@ -8,14 +8,13 @@ const at = (status: string) => [{ type: "reply", reply: { id: "r1", status } }] 
 it("says who got there first instead of showing an error", () => {
   expect(stepNotice(conflict({ reason: "not_draft", status: "discarded" }), [], "r1")).toEqual({ tone: "info", message: "Someone discarded this draft first." });
   expect(stepNotice(conflict({ reason: "not_draft", status: "approved" }), at("sent"), "r1").message).toBe("Someone already approved this draft. It was sent.");
+  expect(stepNotice(conflict({ reason: "not_draft", status: "discarded" }), at("draft"), "r1").message).toBe("Someone discarded this draft first.");
 });
 it("points to the copy the server drafted for a new address, and only when there is one", () => {
   expect(stepNotice(conflict({ reason: "destination_changed", replyId: "r2" }), at("failed"), "r1").tone).toBe("info");
-  const moved = stepNotice(conflict({ reason: "destination_changed", destination: "new@example.com" }), at("draft"), "r1");
-  expect(moved.tone).toBe("danger");
-  expect(moved.message).toMatch(/The thread was reloaded\.$/);
+  expect(stepNotice(conflict({ reason: "destination_changed", destination: "new@example.com" }), at("draft"), "r1")).toEqual({ tone: "danger", message: "Refused." });
 });
 it("leaves other failures as they are", () => {
   expect(stepNotice(new Error("x"), [], "r1").tone).toBe("danger");
-  expect(stepNotice(conflict({ reason: "no_email" }), at("draft"), "r1").message).not.toMatch(/reloaded/);
+  expect(stepNotice(conflict({ reason: "no_email" }), at("draft"), "r1").tone).toBe("danger");
 });

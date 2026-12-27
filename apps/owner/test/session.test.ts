@@ -46,7 +46,7 @@ describe("OA-6 refresh", () => {
     const t = setup("refresh-1", { refresh: signedOut });
     await t.session.restore();
     await expect(t.session.accessToken()).rejects.toMatchObject({ kind: "unauthorized" });
-    expect(t.session.state()).toEqual({ status: "signed_out", ended: true });
+    expect(t.session.state()).toEqual({ status: "signed_out", ended: true, unsaved: false });
     expect(t.secret()).toBeNull();
   });
   it.each([["offline", "network"], ["unavailable", "server"], ["rate_limited", "rate_limited"]] as const)("keeps the session on %s", async (reason, kind) => {
@@ -64,12 +64,20 @@ describe("OA-7, OA-8 on the phone", () => {
     await t.session.verify("a@example.com", "123456");
     expect(t.store.write.mock.calls).toEqual([["refresh-1"]]);
   });
+  it("says when the phone could not keep a new sign-in, until a later write works", async () => {
+    const t = setup();
+    t.store.write.mockRejectedValueOnce(new Error("keychain"));
+    await t.session.verify("a@example.com", "123456");
+    expect(t.session.state()).toEqual({ status: "signed_in", ended: false, unsaved: true });
+    await t.session.accessToken("access-1");
+    expect([t.session.state().unsaved, t.secret()]).toEqual([false, "refresh-2"]);
+  });
   it("sign-out clears the store once the server has ended the session", async () => {
     const t = setup("refresh-1");
     await t.session.restore();
     await t.session.signOut();
     expect(t.auth.signOut).toHaveBeenCalledExactlyOnceWith("refresh-1");
-    expect([t.session.state(), t.secret()]).toEqual([{ status: "signed_out", ended: false }, null]);
+    expect([t.session.state(), t.secret()]).toEqual([{ status: "signed_out", ended: false, unsaved: false }, null]);
   });
   it("stays signed in when the sign-out did not work", async () => {
     const t = setup("refresh-1", { signOut: () => Promise.reject(new AuthError("unavailable")) });
