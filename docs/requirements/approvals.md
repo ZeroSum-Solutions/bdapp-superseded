@@ -1,6 +1,6 @@
 # M3b: approval and source records
 
-Status: contract for M3b (2026-10-20), revision 15 (2026-12-24). Revision 2 (review round 1):
+Status: contract for M3b (2026-10-20), revision 16 (2026-12-27). Revision 2 (review round 1):
 A-2, A-6, A-7, A-14, F-5. Revision 3 (audit B1): F-4 limits `observedAt` to UTC years 0001
 through 9999, the range CRM consent (crm.md C-9) and booking instants also apply. Records and
 replays accept any stored UTC ISO instant, and a derived `fresh_until` or a clock outside the
@@ -25,6 +25,7 @@ however its row was written.
 Revision 14 (2026-12-24, ZSB-25): two rules of A-16. A retry of `approveReply` never approves an address that no answer
 has shown, and `inbox.reply.rebind` moves an approval only when the address differs from the one it names.
 Revision 15 (2026-12-24, ZSB-38): adds A-18 to A-20, a push alert on an owner's phone when an approval waits.
+Revision 16 (2026-12-27, ZSB-84): adds A-21, the same alerts in the owner app. A-18 to A-20 keep their rules for browsers.
 Code follows this file; a change to a numbered rule needs a new revision of this file first.
 
 Scope: two tenant records the rest of M3 builds on.
@@ -375,6 +376,33 @@ every action type, whatever client renders it, so what a card needs comes from t
 - Signing out turns alerts off on that phone. When a session only ended they stay on, because an alert leads back through
   sign-in. A phone that still takes another member's alerts says so, and whoever is signed in can turn them off there.
 
+**A-21. Alerts in the owner app (revision 16).** A phone with the owner app (`owner-app.md`) is an alert device too.
+A-18 to A-20 hold for it, with these differences:
+- Expo's push service carries its alerts to Apple and Google. The device is one Expo push token and has no keys. `kind` says
+  which a row is, `web` or `app`, and the database allows no row that is half of each.
+- `POST /v1/alerts/devices` also takes `{token}`. The same action, permission, limit of 10 and secrecy apply: the
+  token never enters the action, its result, the outbox or a log, and no read returns it.
+- `GET /v1/alerts/app` (`approve`) answers `{offered, devices}` with the caller's app devices, and `GET /v1/alerts` lists
+  browsers only. `offered` is true when the API has `APP_ALERTS=on`. While it is not, a token is `NotFound`. Each kind
+  has its own switch, so a server can offer one without the other.
+- The worker claims alerts only for the kinds that it can send, so a kind that is off uses up no attempts.
+- **The message is not encrypted to the phone.** Expo, Apple and Google can read it. It therefore holds what A-19 allows and
+  one of two fixed titles that the server picks by count, and nothing else.
+- Turning on again for the same member keeps `enabled_at` and starts everything else over, the 5 minutes of A-19 too: the answer to
+  a message sent before it changes nothing on the new registration.
+- Expo first answers with a ticket: it has the message, not yet that Apple or Google took it. A clear refusal is `refused`. An
+  answer that is not a ticket, a timeout or a server error is `unknown` and is never sent again.
+- About 15 minutes later the worker asks for the receipt of that ticket. `DeviceNotRegistered` deletes the device. Any other
+  error counts as an alert that did not arrive, so the operator hears of it, and is not sent again. A device keeps one open ticket at a time, and one without a
+  receipt is dropped after 24 hours. A ticket never outlives the registration that it belongs to.
+- The app asks for permission, and for its token, only after the owner taps "Turn on alerts". It keeps the device's ID in the
+  secure store, which is how it knows itself in the list.
+- Turning off, and signing out, first removes the device at the server. When that fails the owner stays signed in and is told.
+- A phone that still takes another member's alerts stops them itself: it ends its registration with Apple or Google. The
+  other member's row goes when Expo next reports the phone as gone.
+- A phone that is signed up can always be turned off, also while the server offers no alerts in the app. Work begun in one sign-in
+  ends with it, and never registers or signs out whoever signs in next.
+
 ## Source record
 
 **F-1. Table.** `source_records` (migration `20261020100100_source_records.sql`): `tenant_id`,
@@ -446,6 +474,9 @@ recently observed first, each with `fresh`. Same permission as F-2.
 - A-20: `apps/dashboard/test/alerts.test.ts` and `test/service-worker.test.ts` (this browser's state, the screens, the words of
   an alert, the tap), `apps/dashboard/e2e/alerts.spec.ts` with the browser's own parts faked (on, off, a refusal, the opened
   card) and `apps/dashboard/e2e/live/approvals.spec.ts` (the link after sign-in, against the real API).
+- A-21: `packages/core/test/app-alerts.test.ts` under the runtime role with a fake of Expo's service (tokens, tenant B, the
+  switches, the words, tickets, receipts, two workers at once), `apps/api/test/alerts.test.ts` and
+  `apps/api/test/approval-alerts.test.ts` over HTTP and for the cron, and `apps/owner/test/alerts.test.ts` for the phone.
 - `packages/core/test/sources.test.ts`: observe, monotonic replays, freshness edges, subject
   ownership, permission per subject, `requireFresh`, lock order that differs from clock order.
 - API and MCP tests cover the routes and tools.

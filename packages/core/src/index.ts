@@ -25,6 +25,8 @@ export {
 } from "./inbound-email/routing.js";
 export { homeResults } from "./reads/home.js";
 export { briefingHandlers } from "./home/briefing.js";
+export { companionHandlers } from "./companion/agreement.js";
+export { createFakeCompanionModel, type CompanionModelConfig } from "./companion/model.js";
 export { firstInstantAtOrAfter, weekRanges } from "./home/week.js";
 export {
   intakeHandlers, linkIntakeItem, rejectIntakeItem, requestPublicBooking, signBookingKey, verifyBookingKey,
@@ -61,7 +63,7 @@ export {
   createCerebrasModel, createDeepSeekModel, createFakeFollowUpModel, createFakeTextModel, createFollowUpModel,
   createHangingFollowUpModel, DEEPSEEK_DEFAULT_MODEL, dueFollowUpTenants, dueKindTenants, scheduledKindRunKey,
   FAKE_MODEL_ID, FAKE_MODEL_PRICES, followUpRunId, inQuietHours, ModelBillOverrun, modelForLane, ModelTimedOut, priceUsage, runFollowUps,
-  scheduledRunKey, scheduleSlot, setGlobalAgentSwitch, stalledRuns, VENDOR_MODEL_PRICES, worstCase,
+  scheduledRunKey, scheduleSlot, setGlobalAgentSwitch, stalledRuns, CEREBRAS_MODEL_PRICES, VENDOR_MODEL_PRICES, worstCase,
   type DueFollowUpTenants, type FakeFollowUpModel, type FetchLike, type FollowUpModel, type FollowUpRunReport,
   type ModelPrice, type ModelPrices, type NoPersonalDataSource, type PersonalDataSource, type RunTimers,
   type StalledRun, type TextModel, type TextModelRequest, type TextModelResult,
@@ -69,8 +71,9 @@ export {
 export {
   AGENT_STOP_PERMISSIONS, agentStopHandlers, agentStopStatus, agentTaskHandlers, loadTask, openTaskSteps, seatActorId, type TaskStep,
 } from "./agents/index.js";
-export { ALERT_PERMISSIONS, alertHandlers, isCurvePoint } from "./alerts/devices.js";
+export { ALERT_PERMISSIONS, alertHandlers, isCurvePoint, type AlertsConfig } from "./alerts/devices.js";
 export { createPushSender, publicPushKey, type PushKeys, type PushSender } from "./alerts/web-push.js";
+export { createExpoPush, type AppPush } from "./alerts/expo-push.js";
 export { createAlertWorker, type AlertReport, type AlertRunSummary } from "./alerts/worker.js";
 export { createSeatSession, seatAuthorizeFor, type SeatSession, type TaskClaim } from "./edge/seat-session.js";
 export {

@@ -128,6 +128,15 @@ export async function listThreads(
 export const countWaitingThreads = async (tx: Transaction, tenantId: string): Promise<number> =>
   (await qFirst<{ n: number }>(tx, `SELECT count(*)::int AS n FROM (${threads("$2", "$3", true)}) t WHERE needs_reply OR needs_review`,
     [tenantId, null, null]))!.n;
+/** companion.md CP-4: the threads that wait first, then the latest. For member sessions only, as the count above. */
+export const latestThreads = async (tx: Transaction, tenantId: string, limit: number): Promise<ThreadSummary[]> =>
+  summaries(tx, tenantId, await qAll<ThreadRow>(tx, `SELECT * FROM (${threads("$2", "$3", true)}) t
+    ORDER BY (needs_reply OR needs_review) DESC, last_activity_at DESC, id LIMIT $4`, [tenantId, null, null, limit]));
+export const customerThreadId = (contactId: string): string => `${THREAD_PREFIX.customer}_${contactId}`;
+export const hasCustomerThread = async (tx: Transaction, tenantId: string, contactId: string): Promise<boolean> =>
+  (await qFirst<{ found: boolean }>(tx, `SELECT EXISTS (SELECT 1 FROM intake_items WHERE tenant_id=$1 AND contact_id=$2)
+    OR EXISTS (SELECT 1 FROM inbox_replies WHERE tenant_id=$1 AND contact_id=$2 AND status <> 'discarded') AS found`,
+    [tenantId, contactId]))!.found;
 interface RequestRow extends JoinedBookingCols {
   id: string; created_at: Date; channel: IntakeChannel; status: IntakeStatus; submitted_name: string; notes: string | null;
 }

@@ -1,6 +1,6 @@
 # M6: agents (inquiry follow-up and agent kinds)
 
-Status: contract for M6 (2026-10-20), revision 8 (2026-12-24). Code follows this file; a change to a
+Status: contract for M6 (2026-10-20), revision 9 (2026-12-27). Code follows this file; a change to a
 numbered rule needs a new revision of this file first. Revision 2 (2026-10-22 audit, B5-01,
 B5-02): G-8 adds the skip reason `superseded`, for an inquiry the customer followed with a newer
 request before its draft committed (the draft action re-checks G-7's latest-request condition
@@ -17,7 +17,8 @@ provider request, G-17's port measures it, and the stop reason `company_budget` 
 Revision 6 (2026-12-24, ZSB-29): adds G-23..G-27: seats, durable tasks with leases, retry rules, and
 delegation between seats for booking and order replies. G-1..G-22 are unchanged. Revision 7
 (2026-12-24, ZSB-29): adds G-28, the tenant stop. Revision 8 (2026-12-24, ZSB-29): adds G-29, the
-follow-up run as a task, which changes who may continue an open run (G-6, G-13).
+follow-up run as a task, which changes who may continue an open run (G-6, G-13). Revision 9
+(2026-12-27, ZSB-83): adds the kind `companion` (`companion.md` CP-13 to CP-17) to G-14, G-15, G-18 and G-23. It has no runs.
 
 Build state (checked against the code on 2026-11-22, ZSB-45; this note changes no rule):
 - Built: G-14 (kinds, per-kind settings, kills and actors; `agent_decisions`), G-15
@@ -31,6 +32,8 @@ Build state (checked against the code on 2026-11-22, ZSB-45; this note changes n
   preview and production (`apps/api/README.md`).
 - Built on 2026-12-24 (ZSB-29): G-23..G-29. The follow-up agent's runs are the only tasks yet; nothing
   queues or works a `booking_reply` or an `order_reply`.
+- Built on 2026-12-27: the `companion` kind (revision 9; `companion.md` CP-13 to CP-17), with the fake model in every test. No
+  call to a real provider has been made.
 - Not built: G-21 and the receptionist (`voice-receptionist.md`). `document_intake` and
   `voice_receptionist` cannot be turned on (`Conflict` `kind_not_available`).
 - Built: G-22 (2026-12-24), for every `agent_model_calls` caller and for browser task steps, with
@@ -239,8 +242,9 @@ one runner:
   loopback databases. `pnpm followup:global-switch on|off` flips the global switch (G-3).
 
 **G-14. Agent kinds.** `agent_kind` is one of `inquiry_followup` (M6), `appointment_reminder`,
-`review_request`, `document_intake` and `voice_receptionist` (`voice-receptionist.md`; its
-runs are call sessions, V-4, on the `personal_data` lane); a new kind needs a revision of this
+`review_request`, `document_intake`, `voice_receptionist` (`voice-receptionist.md`; its
+runs are call sessions, V-4, on the `personal_data` lane) and `companion` (`companion.md`; it has no runs and no
+decisions, only model calls, and an owner's agreement turns it on, CP-16); a new kind needs a revision of this
 file. It keys:
 - settings: `agent_settings` gains `agent_kind` (default `inquiry_followup`, so existing rows
   keep their meaning) and the key `(tenant_id, agent_kind)`. Its kind-specific settings sit in
@@ -248,7 +252,7 @@ file. It keys:
   unknown keys are `ValidationFailed`. Each kind is off by default, and a missing row reads as
   that kind's defaults with the kind off. Each kind has its own kill switch on its row (G-3),
   and the one global switch stops every kind;
-- runs: the `agent_runs_agent` check covers the five kinds; new kinds record their decisions
+- runs: the `agent_runs_agent` check covers the five kinds that run (not `companion`); new kinds record their decisions
   in `agent_decisions` (`tenant_id, id, run_id, agent_kind, subject_type, subject_id,
   contact_id, outcome, reason, message_id, approval_id, created_at`), append-only, forced RLS,
   in the catalog two-tenant test. `agent_followups` does not change;
@@ -266,10 +270,12 @@ row (`tenant_id, id, call_key, run_id, agent_kind, subject_id, lane, model, inpu
 output_tokens, cost_micros, provider_request_id, outcome, created_at`), forced RLS, with
 `UNIQUE (tenant_id, call_key)` so a replay writes nothing twice. `run_id` and `subject_id` are
 null for calls outside a run. `call_key` is `agent:<kind>:model:<runId>:<subjectId>:<n>` in a run,
-`agent:<kind>:suggestion:<idempotencyKey>:<n>` for a G-19 suggestion and
+`agent:<kind>:suggestion:<idempotencyKey>:<n>` for a G-19 suggestion,
+`agent:companion:turn:<subjectId>:<n>` for a turn of the companion (its ID is derived from the member and the key) and
 `voice:<CallSid>:model:<n>` for the receptionist (`voice-receptionist.md` V-12). `<n>` counts the
 calls already made for that subject, from 0, so a retry is a new row (G-22). A suggestion key asks
-once: a second request with it is refused (`Conflict` `suggestion_used`) before any cap is read. It is append-only
+once: a second request with it is refused (`Conflict` `suggestion_used`) before any cap is read. A turn of the companion asks once
+too, and its retry gets the answer without a model (CP-17). It is append-only
 apart from one move of `outcome` from `started` to `ok`, `error` or `invalid`.
 `cost_micros` is USD millionths from the injected price table (`modelPrices`); the server
 refuses to start when a configured lane's model has no price. `agent_runs` gains `model`,
@@ -320,8 +326,8 @@ report fixed token counts, so tests see usage without a network.
 
 **G-18. Real model adapters per lane.** Two lanes, each with its own adapter behind G-17:
 - `personal_data`: `createCerebrasModel` (Cerebras, prepaid). It serves every kind whose input
-  may hold a customer's personal data: `inquiry_followup`, `document_intake` and
-  `voice_receptionist`;
+  may hold a customer's personal data: `inquiry_followup`, `document_intake`,
+  `voice_receptionist` and `companion`;
 - `no_personal_data`: `createDeepSeekModel` (DeepSeek Flash). It serves only callers whose
   input holds no customer data, such as G-19's template wording suggestion.
 Each kind declares its lane in code (`AGENT_KIND_LANES`), and `modelForLane("personal_data")`
@@ -474,7 +480,7 @@ seat, every action the seat's own principal may run, and its model lane (G-18):
 
 | Seat | Kinds | Actions of its principal | Lane |
 |---|---|---|---|
-| `chief_of_staff` | none | queue, cancel | `personal_data` |
+| `chief_of_staff` | `companion` | queue, cancel | `personal_data` |
 | `assistant` | `inquiry_followup`, `document_intake` | queue, cancel, claim, expire, complete, fail, wait, settle | `personal_data` |
 | `sales` | none | none | `personal_data` |
 | `front_desk` | `appointment_reminder`, `review_request`, `voice_receptionist` | none | `personal_data` |

@@ -50,7 +50,7 @@ it("encrypts exactly as the example of RFC 8291 does", () => {
 
 it("sends one alert for one approval, once, with its ID and no other word", async () => {
   const phone = await on(), id = await ask();
-  expect(await run()).toEqual({ tenants: 1, sent: 1, gone: 0, refused: 0, unknown: 0, errors: 0, budgetSpent: false });
+  expect(await run()).toEqual({ tenants: 1, sent: 1, gone: 0, refused: 0, unknown: 0, delivered: 0, undelivered: 0, errors: 0, budgetSpent: false });
   const [only] = service.received;
   expect([only!.phone, alertMessageSchema.parse(only!.message), only!.ttl, only!.headers.get("urgency")]).toEqual([phone.endpoint, { count: 1, approvalId: id }, 86_400, "high"]);
   expect(got()).toEqual([{ count: 1, approvalId: id }]);

@@ -283,6 +283,7 @@ not named under DR-16 is deleted with the business.
 | `sites`, `site_hosts`, `site_pointers`, `site_releases`, `site_release_files`, `site_activations`, `media_assets`, `image_variants` | the public site and its pictures | stays (Known limits) |
 | `catalog_items`, `knowledge_entries`, `document_intake_jobs`, `document_intake_rows` | products, prices, facts | stays |
 | `home_briefings`, `alert_devices` | counts; the push address of an owner's phone | stays |
+| `companion_agreements` | which member agreed that their sentences go to which model provider, and when (`companion.md` CP-16) | stays: goes with the member |
 | `automation_tokens`, `automation_token_sites`, `automation_token_usage`, `webhook_endpoints` | token names, scopes, counts, a URL | stays |
 | `sms_numbers`, `voice_numbers`, `voice_textback_disclosures`, `inbound_email_addresses` | the business's own numbers, addresses and wording | stays |
 

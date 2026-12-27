@@ -1,6 +1,6 @@
 # M3c: Inbox v1 and Home
 
-Status: contract for M3c (2026-10-20), revision 9 (2026-12-24). Code follows this file; a change to a
+Status: contract for M3c (2026-10-20), revision 10 (2026-12-27). Code follows this file; a change to a
 numbered rule needs a new revision of this file first. Revision 2 sends replies through M3b's
 approval records (`approvals.md`): I-5..I-8, H-6 and H-8 changed, and `inbox.approve` gave way
 to M3b's `approve`. Revision 3 (hub review): I-4 keeps each step's record through later steps,
@@ -14,6 +14,7 @@ The I-6 notes of 2026-11-22 (ZSB-41) follow `approvals.md` A-16 and `delivery.md
 revision 6: the proposal and the send event bind the customer's address. Revision 6 (ZSB-73): I-3, I-5 and I-6 name
 the order reply (`connections.md` C-33). Revision 7 (ZSB-73): I-4 names its erasure (C-34).
 Revision 8 (ZSB-35): H-9 to H-13, the briefing on Home. Revision 9 (ZSB-35): H-14, how Home shows it and reads it aloud.
+Revision 10 (ZSB-83): I-7 adds `inbox.reply.undo`, the Undo of the companion.
 
 Scope: the owner's Inbox (one thread per customer, built from what people send through the
 website forms and the bookings they make, plus the business's replies) and Home (leads,
@@ -143,6 +144,11 @@ proposal (A-8) where the caller may: owners any, staff only their own pending on
 derived from the caller's key. A proposal left pending can never run, since the send requires
 a draft. An approved reply cannot be withdrawn here; M3d decides what stopping a queued send
 means (revoking its approval stops delivery, A-8, A-10).
+**Undo** (revision 10, `companion.md` CP-6): `inbox.reply.undo` `{ replyId }`, permission `inbox.drafts`, discards the draft and
+revokes every open proposal of it in one transaction. It locks the reply's send approvals before the reply, as a send does. It is refused with
+409 `not_drafter` for anyone but the member who drafted the reply, `not_draft` when it is no longer a draft, `send_approved` when one of its sends was approved,
+`asked_by_other` when an open proposal is another member's and the caller may not approve, and `proposal_changed` when a proposal
+arrived while it waited. A refusal changes nothing. It can never be the subject of an approval, and only the companion's route reaches it.
 
 **I-8. Routes.** Owner routes under `/v1/inbox`, through the edge session:
 - `GET /v1/inbox/threads?limit&offset|cursor`: thread summaries, latest activity first, keyset

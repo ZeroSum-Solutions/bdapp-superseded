@@ -22,9 +22,9 @@ const config: NextConfig = {
   reactStrictMode: true,
   // next dev would otherwise write apps/dashboard/AGENTS.md when it detects a coding agent.
   agentRules: false,
-  // @zs/contracts ships TypeScript source with NodeNext-style ".js" import specifiers.
+  // @zs/client and @zs/contracts ship TypeScript source with NodeNext-style ".js" import specifiers.
   // Turbopack cannot map those to ".ts" files yet, so dev and build run on webpack.
-  transpilePackages: ["@zs/contracts"],
+  transpilePackages: ["@zs/client", "@zs/contracts"],
   experimental: { extensionAlias: { ".js": [".ts", ".tsx", ".js"] } },
   // The build type-checks too, so a type error never ships.
   typescript: { ignoreBuildErrors: false },
