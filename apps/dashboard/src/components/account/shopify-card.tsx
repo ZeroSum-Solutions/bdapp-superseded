@@ -25,7 +25,7 @@ import { useCan } from "@/lib/session";
 import { cn, relativeTime } from "@/lib/utils";
 import {
   ActionButton, ActionDialog, ConfirmGrantPanel, CONN_STATUS, ConnCard, ConnList, ConnRow, FactList,
-  LINK_CLS, ReturnBanner, ROW_ACTIONS, useDisconnectFlow, useIntentMutation, useLeave, useNoticeFocus, Warning, type StatusMeta,
+  LINK_CLS, ReturnBanner, ROW_ACTIONS, useDisconnectFlow, useIntentMutation, useArrival, useLeave, useNoticeFocus, Warning, type StatusMeta,
 } from "./shared";
 import { ShopifyClaim, useNativeShopify, type NativeShopify } from "./shopify-claim";
 
@@ -40,12 +40,13 @@ const RECONNECT_BULLETS = {
   composio: [RECONNECT_WHAT, DISCONNECT_WHAT, "You confirm the store again when you come back."],
 } as const;
 
-export function ShopifyCard({ notice, onNotice, waiting }: {
-  notice: ReturnNotice | null; onNotice: (n: ReturnNotice | null) => void; waiting: boolean;
+export function ShopifyCard({ notice, onNotice, waiting, arrived }: {
+  notice: ReturnNotice | null; onNotice: (n: ReturnNotice | null) => void; waiting: boolean; arrived: boolean;
 }) {
   const canManage = useCan(MANAGE_MANAGED_CONNECTIONS);
   const [connections, pending] = [useManagedConnections(canManage), usePendingManagedConnect(canManage)];
   const { noticeRef, titleRef, finish, clear } = useNoticeFocus(onNotice);
+  useArrival(noticeRef, arrived && notice !== null);
   const items = currentConnections(connections.data ?? []).filter((c) => c.toolkit === "shopify");
   const hasLive = items.some((i) => i.status !== "disconnected");
   const notSetUp = connections.isError && isApiError(connections.error, "not_found");
@@ -55,7 +56,7 @@ export function ShopifyCard({ notice, onNotice, waiting }: {
   return (
     <ConnCard prefix="shopify" testId="shopify-card" icon={Storefront} title="Shopify" titleRef={titleRef}
       description="Let your agents read orders from your Shopify store. They can read only; nothing in your store is changed.">
-      {canManage && pending.data?.toolkit === "shopify" ? <ConfirmShop key={pending.data.grantId} pending={pending.data} onDone={finish} /> : null}
+      {canManage && pending.data?.toolkit === "shopify" ? <ConfirmShop key={pending.data.grantId} pending={pending.data} arrived={arrived} onDone={finish} /> : null}
       {canManage && pending.isError && !notSetUp ? (
         <div className="mb-4"><ErrorNote error={pending.error} retry={() => pending.refetch()} /></div>
       ) : null}
@@ -101,7 +102,7 @@ export function ShopifyCard({ notice, onNotice, waiting }: {
   );
 }
 
-function ConfirmShop({ pending, onDone }: { pending: PendingManagedConnection; onDone: (n: ReturnNotice) => void }) {
+function ConfirmShop({ pending, arrived, onDone }: { pending: PendingManagedConnection; arrived: boolean; onDone: (n: ReturnNotice) => void }) {
   const [api, { keys }] = [useApi(), useKeys()];
   const scopes = connectionToolkit(pending.toolkit)?.providerScopes ?? [];
   const t = pending.tokensWithAccess;
@@ -119,9 +120,9 @@ function ConfirmShop({ pending, onDone }: { pending: PendingManagedConnection; o
       confirmLabel="Connect store" pendingKey={keys.managedPending} connectionsKey={keys.managedConnections}
       confirmFn={() => api.confirmManagedConnect(pending.grantId)} cancelFn={() => api.cancelManagedConnect()}
       cancelNotice={cancelNotice} connectedMessage={CONNECTED_MESSAGE}
-      errorNotice={confirmErrorNotice} isGrantChanged={isGrantChanged} onDone={onDone}>
-      <FactList rows={rows} testId="shopify-confirm-facts" rowCls="contents" dtCls="text-meta"
-        ddCls="min-w-0 break-words text-fg-2" className="mt-3 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)]" />
+      errorNotice={confirmErrorNotice} isGrantChanged={isGrantChanged} arrived={arrived} onDone={onDone}>
+      <FactList rows={rows} testId="shopify-confirm-facts" rowCls="space-y-0.5 sm:contents" dtCls="text-meta"
+        ddCls="min-w-0 break-words text-fg-2" className="mt-3 grid gap-x-4 gap-y-3 text-sm sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-y-1" />
       <p className="mt-3 text-sm text-fg-2" data-testid="shopify-confirm-disclosure">{READ_SCOPE_DISCLOSURES["connections:read"]}</p>
       <p className="mt-2 text-sm text-fg-2" data-testid="shopify-confirm-retention">{CONNECTION_RETENTION_LINE}</p>
     </ConfirmGrantPanel>
@@ -194,7 +195,7 @@ function ShopRow({ connection: c, nativeState, onAction, onRelink }: {
           To reconnect, open ZS Business Connections in your Shopify admin.
         </p>
       ) : c.status === "reauthorize" && path !== "none" ? (
-        <Button variant="primary" disabled={leaving} aria-busy={leaving}
+        <Button variant="ink" disabled={leaving} aria-busy={leaving}
           onClick={() => { reconnect.reset(); nativeInstall.reset(); setDialog("reconnect"); }}>
           <ArrowsClockwise aria-hidden />Reconnect<span className="sr-only"> {name}</span>
         </Button>

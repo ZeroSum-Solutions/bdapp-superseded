@@ -26,7 +26,7 @@ const text = (html: string) => html.replaceAll("<!-- -->", "").replace(/<[^>]+>/
 const flat = (line: string) => line.replace(/\s+/g, " ");
 type Props = Parameters<typeof OauthCard>[0];
 const card = (toolkit: OauthToolkit, props: Partial<Props> = {}) =>
-  renderScreen(h(OauthCard, { toolkit, offered: true, connections: [], pending: null, notice: null, onNotice: () => undefined, waiting: false, ...props }), {});
+  renderScreen(h(OauthCard, { toolkit, offered: true, connections: [], pending: null, notice: null, onNotice: () => undefined, waiting: false, arrived: false, ...props }), {});
 const view = (items: ManagedConnection[], offered: OauthToolkit[] | Error, o: { pending?: PendingManagedConnection; staff?: boolean } = {}) =>
   renderScreen(h(ConnectionsView), { staff: o.staff ?? false, fill: (c: QueryClient) => {
     c.setQueryData(keys.setup, { templates: [], applied: null });
@@ -59,6 +59,8 @@ describe("oauth connection cards", () => {
     const gone = text(card("klaviyo", { connections: stale, offered: false }));
     expect([gone.includes("Reconnect Halden & Rowe"), gone.includes("Disconnect Halden & Rowe"), gone.includes("Connect Klaviyo")])
       .toEqual([false, true, false]);
+    expect(gone).toContain("Reconnecting is not available here right now.");
+    expect(gone).not.toContain("until you reconnect it");
     const ended = text(card("shippo", { connections: [conn("shippo", { status: "disconnected", accountLabel: null, revokeFailed: true })] }));
     expect(ended).toContain("Shippo account");
     expect(ended).toContain("We deleted our key. To end the app's access, remove it in your Shippo settings.");

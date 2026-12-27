@@ -154,6 +154,17 @@ export function useIntentMutation<TIn, TOut>(opts: {
     ...(opts.onError ? { onError: opts.onError } : {}),
   });
 }
+/** Brings what an owner came back for into view, once: a page that opens at the top would hide it on a phone. */
+export function useArrival<T extends HTMLElement>(ref: RefObject<T | null>, arrived: boolean) {
+  const done = useRef(false);
+  useEffect(() => {
+    if (!arrived) done.current = false;
+    if (!arrived || done.current || !ref.current) return;
+    done.current = true;
+    ref.current.focus({ preventScroll: true });
+    ref.current.scrollIntoView({ block: "center" });
+  }, [arrived, ref]);
+}
 export function useNoticeFocus(onNotice: (notice: ReturnNotice | null) => void) {
   const [noticeRef, titleRef] = [useRef<HTMLDivElement>(null), useRef<HTMLHeadingElement>(null)];
   const [n, setN] = useState(0);
@@ -246,9 +257,10 @@ export function ConfirmGrantPanel<TCancel>(p: {
   pendingKey: QueryKey; connectionsKey: QueryKey; confirmFn: () => Promise<unknown>; cancelFn: () => Promise<TCancel>;
   cancelNotice: (result: TCancel) => ReturnNotice; connectedMessage: string;
   errorNotice: (error: unknown) => ReturnNotice | null; isGrantChanged: (error: unknown) => boolean;
-  onDone: (notice: ReturnNotice) => void; children?: ReactNode;
+  onDone: (notice: ReturnNotice) => void; arrived?: boolean; children?: ReactNode;
 }) {
-  const qc = useQueryClient();
+  const [qc, questionRef] = [useQueryClient(), useRef<HTMLHeadingElement>(null)];
+  useArrival(questionRef, p.arrived ?? false);
   const settled = (n: ReturnNotice) => { qc.setQueryData(p.pendingKey, null); p.onDone(n); };
   const confirm = useMutation({
     mutationFn: p.confirmFn,
@@ -262,11 +274,11 @@ export function ConfirmGrantPanel<TCancel>(p: {
     <div role="region" aria-labelledby={`${p.prefix}-confirm-label`} aria-describedby={`${p.prefix}-confirm-hint`}
       data-testid={`${p.prefix}-confirm`} className="mb-4 rounded-md bg-inset p-4">
       <p id={`${p.prefix}-confirm-label`} className="text-xs font-medium text-meta">{p.label}</p>
-      <h3 className="mt-1 text-sm font-bold break-words text-fg" data-testid={`${p.prefix}-confirm-question`}>{p.question}</h3>
+      <h3 ref={questionRef} tabIndex={-1} className="mt-1 text-sm font-bold break-words text-fg outline-none" data-testid={`${p.prefix}-confirm-question`}>{p.question}</h3>
       <p id={`${p.prefix}-confirm-hint`} className="mt-1 text-sm text-fg-2">{p.hint}</p>{p.children}
       {error ? <div className="mt-3"><ErrorNote error={error} /></div> : null}
       <div className={cn("mt-3", ACTION_ROW)}>
-        <ActionButton variant="ghost" busy={cancel.isPending} disabled={busy} label="Cancel" busyLabel="Cancelling…"
+        <ActionButton variant="ghost" className="hover:bg-tray" busy={cancel.isPending} disabled={busy} label="Cancel" busyLabel="Cancelling…"
           onClick={() => cancel.mutate()} />
         <ActionButton busy={confirm.isPending} disabled={busy} label={p.confirmLabel} busyLabel="Connecting…"
           icon={<Plug aria-hidden />} onClick={() => confirm.mutate()} />

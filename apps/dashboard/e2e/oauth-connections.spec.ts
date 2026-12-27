@@ -12,6 +12,8 @@ test("connects Etsy, shows the account to confirm, then disconnects it", async (
   await card.getByTestId("etsy-connect").click();
   await expect(card.getByTestId("etsy-confirm-facts")).toContainText("haldenrowe.etsy.com");
   await expect(page.getByTestId("shopify-confirm-facts")).toHaveCount(0);
+  await expect(card.getByTestId("etsy-confirm-question")).toBeFocused();
+  await expect(card.getByTestId("etsy-confirm-question")).toBeInViewport();
   await shot(page, "15-connections-oauth-confirm", info.project.name);
   expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([]);
   await card.getByRole("button", { name: "Connect shop" }).click();

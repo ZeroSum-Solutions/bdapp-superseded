@@ -14,7 +14,7 @@ const PROVIDERS: Readonly<Record<OauthToolkit, Provider>> = {
   faire: { account: "brand", reads: "wholesale orders" },
 };
 export const toolkitName = (toolkit: string) => connectionToolkit(toolkit)?.displayName ?? toolkit;
-const upper = (text: string) => `${text[0]!.toUpperCase()}${text.slice(1)}`;
+export const upper = (text: string) => `${text[0]!.toUpperCase()}${text.slice(1)}`;
 
 /** The words every return, whatever its provider, can need. `null`: this tab does not know which one it was. */
 export function returnWords(toolkit: OauthToolkit | null) {
@@ -68,9 +68,10 @@ export function oauthWords(toolkit: OauthToolkit) {
     ],
     disconnecting: canRevoke ? `Deleting our key and asking ${name} to end our access.` : "Deleting our key.",
     readBlocked: `${name} is blocking agents from reading this ${account}. Check the app's permissions in your ${name} settings.`,
-    reauthorize: (reason: ManagedConnection["reauthorizeReason"]) =>
+    reauthorize: (reason: ManagedConnection["reauthorizeReason"], offered: boolean) =>
       `${reason === "provider_status" ? `${name} says the connection needs approval again.` : `${name} no longer accepts the saved access.`} `
-      + `Agents cannot read this ${account}'s ${reads} until you reconnect it.`,
+      + (offered ? `Agents cannot read this ${account}'s ${reads} until you reconnect it.`
+        : `Agents cannot read this ${account}'s ${reads}. Reconnecting is not available here right now. You can still disconnect it.`),
     tokens: (n: number) => n === 0 ? "None can read it yet." : `${n} ${n === 1 ? "token" : "tokens"} can read this ${account}'s ${reads}.`,
     cancelNotice: (r: CancelManagedConnectResult): ReturnNotice => r.revokeFailed
       ? { tone: canRevoke ? "error" : "info", message: `${CANCELLED_MESSAGE} ${revokeFailed}` } : { tone: "info", message: CANCELLED_MESSAGE },

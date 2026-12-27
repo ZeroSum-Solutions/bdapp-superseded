@@ -32,6 +32,7 @@ export function ConnectionsView() {
   // `toolkit` is null when this tab does not know which service came back; the page then says it, not a card.
   const [managed, setManaged] = useState<{ toolkit: string | null; notice: ReturnNotice | null }>({ toolkit: null, notice: null });
   const [waiting, setWaiting] = useState(false);
+  const [arrived, setArrived] = useState(false);
   const canManage = useCan(MANAGE_MANAGED_CONNECTIONS);
   const [offered, connections, pending] = [useOfferedToolkits(canManage), useManagedConnections(canManage), usePendingManagedConnect(canManage)];
   const grant = canManage ? pending.data ?? null : null;
@@ -42,7 +43,7 @@ export function ConnectionsView() {
     setManaged({ toolkit: startedToolkit(pendingStorage()), notice: null }); setWaiting(true);
   }, []);
   useConnectStatus(waiting && canManage, wordsFor(back), (n) => {
-    forgetPending(pendingStorage()); setWaiting(false); setManaged({ toolkit: back, notice: n });
+    forgetPending(pendingStorage()); setWaiting(false); setManaged({ toolkit: back, notice: n }); setArrived(true);
   });
   const noticeOf = (id: string) => (back === id ? managed.notice : null);
   const setNoticeOf = useCallback((id: string) => (n: ReturnNotice | null) => setManaged({ toolkit: id, notice: n }), []);
@@ -55,7 +56,7 @@ export function ConnectionsView() {
   const { keys } = useKeys();
   const cards: Record<(typeof OFFERED)[number], ReactNode> = {
     google_calendar: <GoogleCalendarCard notice={notice} onNotice={setNotice} />,
-    shopify: <ShopifyCard notice={noticeOf("shopify")} onNotice={setNoticeOf("shopify")} waiting={waiting && back === "shopify"} />,
+    shopify: <ShopifyCard notice={noticeOf("shopify")} onNotice={setNoticeOf("shopify")} waiting={waiting && back === "shopify"} arrived={arrived} />,
   };
   return (
     <>
@@ -69,7 +70,7 @@ export function ConnectionsView() {
             const toolkit = startedToolkit(pendingStorage());
             setManaged({ toolkit, notice: wordsFor(toolkit).notice(out, reason) });
             if (out === "pending") rememberPending(pendingStorage(), Date.now()); else forgetPending(pendingStorage());
-            setWaiting(out === "pending");
+            setWaiting(out === "pending"); setArrived(out !== "pending");
           }} />
       </Suspense>
       {onPage && managed.notice ? (
@@ -89,8 +90,9 @@ export function ConnectionsView() {
       )) : <LoadingRows rows={2} label="Loading connections" />}
       {settled && connections.data ? toolkits.map((id) => (
         <OauthCard key={id} toolkit={id} offered={offered.data?.includes(id) ?? false} connections={connections.data} pending={grant}
-          notice={noticeOf(id)} onNotice={setNoticeOf(id)} waiting={waiting && back === id} />
+          notice={noticeOf(id)} onNotice={setNoticeOf(id)} waiting={waiting && back === id} arrived={arrived} />
       )) : null}
+      {settled && canManage && (connections.isLoading || offered.isLoading) ? <LoadingRows rows={2} label="Loading other services" /> : null}
       {canManage && offered.isError && !isApiError(offered.error, "not_found") ? (
         <ErrorNote error={offered.error} retry={() => void offered.refetch()} message="We couldn't check which other services you can connect." />
       ) : null}
