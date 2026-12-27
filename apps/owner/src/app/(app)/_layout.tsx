@@ -19,14 +19,18 @@ function Arrivals() {
 
 export default function AppLayout() {
   const { c } = useTheme();
+  const page = {
+    headerShown: true, headerTitleStyle: { color: c.fg, fontFamily: FAMILY[700], fontSize: 16 },
+    headerTintColor: c.accent, headerShadowVisible: false, headerStyle: { backgroundColor: c.bg },
+  } as const;
   return (
     <ToastProvider>
       <AppProvider>
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
           <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="thread/[id]" options={{
-            headerShown: true, title: "Conversation", headerTitleStyle: { color: c.fg, fontFamily: FAMILY[700], fontSize: 16 }, headerBackTitle: "Inbox", headerTintColor: c.accent, headerShadowVisible: false, headerStyle: { backgroundColor: c.bg },
-          }} />
+          <Stack.Screen name="thread/[id]" options={{ ...page, title: "Conversation", headerBackTitle: "Inbox" }} />
+          <Stack.Screen name="customer/[id]" options={{ ...page, title: "Customer", headerBackTitle: "Customers" }} />
+          <Stack.Screen name="customer/new" options={{ ...page, title: "Add a customer", headerBackTitle: "Customers" }} />
         </Stack>
         <Arrivals />
       </AppProvider>

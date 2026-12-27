@@ -56,7 +56,7 @@ const CONFLICT_MESSAGES: Record<string, string> = {
   slot_unavailable: "That time was just taken.",
   stale_revision: "This deal changed since you loaded it.",
   split_identity: "That email and phone belong to two different customers.",
-  identity_mismatch: "That email or phone is already on another customer record.",
+  identity_mismatch: "This customer is already on file with a different email or phone. Nothing was changed.",
   name_in_use: "Another stage already has that name.",
   stage_limit: "This pipeline has reached its limit of 30 stages (200 with archived ones).",
   last_stage: "A pipeline needs at least one stage.",

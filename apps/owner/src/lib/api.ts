@@ -1,6 +1,7 @@
 import * as C from "@zs/contracts";
 import { errorFromBody, isApiError } from "@zs/client";
 import { z } from "zod";
+import { createCustomersApi, type CustomersApi } from "./customers";
 import { readKnown, request, type Fetch } from "./request";
 import type { Session } from "./session";
 
@@ -27,6 +28,7 @@ export interface OwnerApi {
   approval(id: string, o?: Read): Promise<WaitingApproval>;
   approve(id: string, o: Write): Promise<void>;
   reject(id: string, o: Write): Promise<void>;
+  customers: CustomersApi;
   threads(cursor: string | null, o?: Read): Promise<Paged<C.ThreadSummary>>;
   thread(id: string, o?: Read): Promise<OpenThread>;
   draftReply(reply: { contactId: string; subject: string | null; body: string }, o: Write): Promise<void>;
@@ -97,6 +99,7 @@ export function createApi({ baseUrl, fetch, session }: { baseUrl: string; fetch:
     approval: async (id, o) => waiting(await call("GET", `/v1/approvals/${enc(id)}`, { signal: o?.signal })),
     approve: (id, o) => act(`/v1/approvals/${enc(id)}/approve`, {}, o),
     reject: (id, o) => act(`/v1/approvals/${enc(id)}/reject`, {}, o),
+    customers: createCustomersApi({ call, get, page }),
     threads: (cursor, o) => get(page("/v1/inbox/threads", THREAD_PAGE, cursor), C.threadPageSchema, o),
     async thread(id, o) {
       const read = readKnown(C.threadDetailSchema, await call("GET", `/v1/inbox/threads/${enc(id)}`, { signal: o?.signal }));

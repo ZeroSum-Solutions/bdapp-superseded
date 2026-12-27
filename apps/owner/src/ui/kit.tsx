@@ -127,6 +127,7 @@ export const Empty = ({ title, children }: { title: string; children: string }) 
 /** `quiet`: a heading right above the field already shows its label, so only a screen reader gets it. */
 export function Field({ label, quiet = false, help, error, style, ...props }: TextInputProps & { label: string; quiet?: boolean; help?: string; error?: string | null }) {
   const { c, scheme } = useTheme(), [focused, setFocused] = useState(false);
+  useEffect(() => { if (error) AccessibilityInfo.announceForAccessibility(error); }, [error]);
   const edge = error ? c.danger : focused ? c.accent : c["border-strong"];
   const text: TextStyle = { fontFamily: FAMILY[400], fontSize: TYPE.field.size, color: c.fg };
   return (

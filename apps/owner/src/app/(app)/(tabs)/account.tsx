@@ -37,7 +37,7 @@ export default function Account() {
           ) : me.isError ? null : <Loading label="Loading your account" />}
         </Card>
         <Card style={{ gap: SPACE[3] }}>
-          <Txt tone="muted">Calendar, customers, your site and settings are on the web for now.</Txt>
+          <Txt tone="muted">Calendar, your pipeline, your site and settings are on the web for now.</Txt>
           <Btn variant="secondary" label="Open the dashboard" onPress={() => void Linking.openURL(DASHBOARD_URL)} />
         </Card>
         <Card style={{ gap: SPACE[3] }}>
