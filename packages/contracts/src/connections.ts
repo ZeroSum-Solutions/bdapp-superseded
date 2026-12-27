@@ -35,7 +35,7 @@ export const connectConnectionResponseSchema = obj({ authorizeUrl: httpsUrl() })
 export const pendingConnectionSchema = obj({
   grantId: b64url43Schema, toolkit: toolkitSchema, shopDomain: accountDomainSchema,
   accountLabel: accountLabelSchema, expiresAt: instantSchema, tokensWithAccess: nonnegInt,
-});
+}).refine((p) => isAccountDomain(p.toolkit, p.shopDomain), { path: ["shopDomain"], message: "Not an address of this service" });
 export type PendingConnection = z.infer<typeof pendingConnectionSchema>;
 export const confirmConnectionRequestSchema = obj({ grantId: b64url43Schema });
 

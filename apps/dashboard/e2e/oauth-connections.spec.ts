@@ -1,0 +1,28 @@
+// Etsy, Klaviyo, Shippo and Faire on the Connections page, against the demo adapter (connections.md C-36..C-42).
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+import { shot } from "./helpers";
+
+test("connects Etsy, shows the account to confirm, then disconnects it", async ({ page }, info) => {
+  await page.goto("/account/connections");
+  const card = page.getByTestId("etsy-card");
+  for (const id of ["etsy", "klaviyo", "shippo", "faire"]) await expect(page.getByTestId(`${id}-card`)).toBeVisible();
+  await expect(card.getByTestId("etsy-before")).toBeVisible();
+  await shot(page, "14-connections-oauth", info.project.name);
+  await card.getByTestId("etsy-connect").click();
+  await expect(card.getByTestId("etsy-confirm-facts")).toContainText("haldenrowe.etsy.com");
+  await expect(page.getByTestId("shopify-confirm-facts")).toHaveCount(0);
+  await shot(page, "15-connections-oauth-confirm", info.project.name);
+  expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([]);
+  await card.getByRole("button", { name: "Connect shop" }).click();
+  await expect(card.getByTestId("etsy-return")).toContainText("Etsy connected.");
+  await expect(card.getByTestId("etsy-status")).toHaveText("Connected");
+  await expect(card.getByTestId("etsy-connect")).toHaveCount(0);
+  await shot(page, "16-connections-oauth-connected", info.project.name);
+  await card.getByRole("button", { name: /^Disconnect/ }).click();
+  await expect(page.getByTestId("etsy-disconnect-copy")).toContainText("asks Etsy to end our access");
+  await shot(page, "17-connections-oauth-disconnect", info.project.name);
+  await page.getByRole("dialog").or(page.getByRole("alertdialog")).getByRole("button", { name: "Disconnect" }).click();
+  await expect(card.getByTestId("etsy-status")).toHaveText("Disconnecting");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});

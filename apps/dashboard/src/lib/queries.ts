@@ -57,6 +57,7 @@ export const keys = {
   intakeJob: (id: string) => ["docIntake", "job", id] as const,
   calendarConnections: ["calendarSync", "connections"] as const, calendarPending: ["calendarSync", "pending"] as const,
   managedConnections: ["managedConnections", "list"] as const, managedPending: ["managedConnections", "pending"] as const,
+  managedOffered: ["managedConnections", "offered"] as const,
   shopifyClaim: ["managedConnections", "claim"] as const,
   plan: ["ws", "plan"] as const, wallet: ["ws", "wallet"] as const,
   mediaAll: ["media"] as const, mediaAssets: ["media", "assets"] as const, imageVariants: ["media", "variants"] as const,
@@ -265,6 +266,8 @@ export const useCalendarConnections = sq("calendarConnections", (a, s) => a.list
 export const usePendingGoogleConnect = gateQ("calendarPending", (a, s) => a.getPendingGoogleConnect({ signal: s }), NO_CACHE);
 export const useManagedConnections = gateQ("managedConnections", (a, s) => a.listManagedConnections({ signal: s }),
   { refetchInterval: pollWhile(CALENDAR_POLL_MS, managedWorkPending), retry: NO_NOT_FOUND_OR_FORBIDDEN });
+export const useOfferedToolkits = gateQ("managedOffered", (a, s) => a.listOfferedToolkits({ signal: s }),
+  { ...FRESH_MIN, retry: NO_NOT_FOUND_OR_FORBIDDEN });
 export const usePendingManagedConnect = gateQ("managedPending", (a, s) => a.getPendingManagedConnect({ signal: s }),
   { ...NO_CACHE, retry: NO_NOT_FOUND_OR_FORBIDDEN });
 

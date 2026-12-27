@@ -74,15 +74,21 @@ describe("managed connections & Google Calendar connect lifecycles (C-4, C-5, D-
 
     const ch = createLiveHarness(), cb = (q = "?session_uri=s", c?: string | null) => completeManagedConnect(cbReq(q, c), ch.setup);
     const cbA = (api: ApiFn, q = "?session_uri=s", c?: string | null) => runApi(ch, api, () => cb(q, c));
-    await cbA(redirectTo("connection=confirm"), "?session_uri=su_1&state=y");
+    await cbA(redirectTo("connection=confirm"), "?session_uri=su_1&status=y&scope=z");
     expect(Object.fromEntries(new URL(ch.apiCalls.at(-1)!.url).searchParams)).toEqual({ session_uri: "su_1" });
-    const ok = await cbA(redirectTo("connection=connected"), "?connected_account_id=ca_1&session_uri=su_1&status=success&code=x&state=y");
+    const ok = await cbA(redirectTo("connection=connected"), "?connected_account_id=ca_1&session_uri=su_1&status=success&scope=y");
     const s = ch.apiCalls.at(-1)!, u = new URL(s.url);
     expect([expectLanding(ok), `${u.origin}${u.pathname}`, Object.fromEntries(u.searchParams), s.init.redirect,
       hdr(s, "x-zs-connect-attempt"), hdr(s, "x-zs-browser-key"), hdr(s, "cookie"), hdr(s, "authorization")]).toEqual([
       { connection: "connected" }, `${API_URL}/oauth/connections/callback`, { connected_account_id: "ca_1", session_uri: "su_1" },
       "manual", ATT, KEY, null, null]);
     ckCleared(ok, CPATH, ATTEMPT_COOKIE, GRANT_COOKIE);
+    // C-36: Etsy, Klaviyo and Shippo answer with `code`, Faire with `authorizationCode`, a refusal with `error`.
+    for (const back of [{ code: "c1", state: "s1" }, { authorizationCode: "a1", state: "s1" }, { error: "access_denied", state: "s1" }]) {
+      const landed = await cbA(redirectTo("connection=connected"), `?${new URLSearchParams({ ...back, scope: "x", error_description: "x" })}`);
+      expect(Object.fromEntries(new URL(ch.apiCalls.at(-1)!.url).searchParams)).toEqual(back);
+      expect(landed.headers.get("location")).not.toMatch(/c1|a1|s1/);
+    }
     await cb(`?session_uri=${"s".repeat(5000)}`, `${ATTEMPT_COOKIE}=${ATT}; ${BROWSER_COOKIE}=short`);
     expect([new URL(ch.apiCalls.at(-1)!.url).searchParams.get("session_uri")!.length, hdr(ch.apiCalls.at(-1)!, "x-zs-browser-key")])
       .toEqual([2048, null]);

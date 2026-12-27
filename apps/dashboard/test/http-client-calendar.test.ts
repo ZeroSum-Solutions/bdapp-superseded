@@ -100,6 +100,15 @@ describe("http client: Google Calendar & managed connections", () => {
       [notFound(), { ...NF, status: 404 }], [forbidden(), { ...FB, status: 403 }],
       [conflict({ reason: "already_connected" }), { kind: "conflict", reason: "already_connected" }],
       [apiErr(429, "RateLimited"), { kind: "rate_limited", status: 429 }]]);
+    const oauth = httpClient([json(200, { authorizeUrl: auth }), json(200, { toolkits: ["etsy", "faire"] }), json(200, { toolkits: ["gmail"] }),
+      json(200, { ...pend, toolkit: "etsy", shopDomain: "haldenrowe.etsy.com" }), json(200, { ...pend, toolkit: "etsy", shopDomain: "faire.com" })]);
+    expect([await oauth.api.startManagedConnect("etsy"), await oauth.api.listOfferedToolkits()])
+      .toEqual([{ authorizeUrl: auth }, ["etsy", "faire"]]);
+    await rej(oauth.api.listOfferedToolkits(), INVALID);
+    expect(await oauth.api.getPendingManagedConnect()).toMatchObject({ toolkit: "etsy" });
+    await rej(oauth.api.getPendingManagedConnect(), INVALID);
+    expectCalls(oauth.calls.slice(0, 2), [["POST", "/api/connections/etsy/connect", { noKey: true, body: {} }],
+      ["GET", "/api/v1/connections/offered", { cache: "no-store" }]]);
     await checkErrs((r) => httpClient([r]).api.cancelManagedConnect(), [
       [apiErr(429, "RateLimited"), { kind: "rate_limited", status: 429 }],
       [conflict({ reason: "conflict" }), { kind: "conflict", status: 409 }],

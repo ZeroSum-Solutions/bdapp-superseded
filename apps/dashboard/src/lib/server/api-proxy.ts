@@ -33,7 +33,7 @@ const uploadType = (req: Request) => {
   return MEDIA_CONTENT_TYPES.find((t) => t === ct) ?? null;
 };
 const SPECIAL_ROUTES: Record<string, (m: string, r: readonly string[]) => boolean> = {
-  connections: (m, r) => (r.length === 0 ? m === "GET" : m === "POST" && r.length === 2 && r[1] === "disconnect"),
+  connections: (m, r) => (r.length === 0 || r.join("/") === "offered" ? m === "GET" : m === "POST" && r.length === 2 && r[1] === "disconnect"),
   billing: (m, r) => (m === "GET" && r.join("/") === "plan") || (m === "POST" && ["plan/checkout", "portal"].includes(r.join("/"))),
   wallet: (m, r) => m === "GET" && r.length === 0,
   actions: (m, r) => m === "GET" && r.length <= 1,

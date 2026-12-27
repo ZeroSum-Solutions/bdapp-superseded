@@ -1,19 +1,21 @@
+import { isOauthToolkit, OAUTH_TOOLKITS, type OauthToolkit } from "@zs/contracts";
 import type { QueryStatus } from "@tanstack/react-query";
 import type { CalendarConnection, ManagedConnection } from "./api";
 import { currentConnection, disconnectingStatus, syncErrorMessage } from "./calendar-sync";
 import { currentConnections, REAUTHORIZE_HOME_LINE } from "./managed-connections";
+import { toolkitName } from "./oauth-connections";
 import { listed, plural } from "./plural";
 
 export type ChecklistStatus = "ok" | "action" | "warn" | "pending" | "off";
 export interface ChecklistItem {
-  id: "google_calendar" | "shopify"; label: string; detail: string;
+  id: "google_calendar" | "shopify" | OauthToolkit; label: string; detail: string;
   status: ChecklistStatus; badge: string; actionLabel: string | null;
 }
-const LABELS: Record<ChecklistItem["id"], string> = { google_calendar: "Google Calendar", shopify: "Shopify" };
+const labelOf = (id: ChecklistItem["id"]) => (id === "google_calendar" ? "Google Calendar" : toolkitName(id));
 const calendars = (n: number) => plural(n, "booking calendar", "booking calendars");
 const itemOf = (
   id: ChecklistItem["id"], status: ChecklistStatus, badge: string, detail: string, actionLabel: string | null = null,
-): ChecklistItem => ({ id, label: LABELS[id], status, badge, detail, actionLabel });
+): ChecklistItem => ({ id, label: labelOf(id), status, badge, detail, actionLabel });
 
 function calendarItem(items: readonly CalendarConnection[], canManage: boolean): ChecklistItem {
   const cur = [...new Set(items.map((i) => i.resourceId))]
@@ -55,13 +57,25 @@ function shopifyItem(items: readonly ManagedConnection[]): ChecklistItem {
   if (active.length > 0) return itemOf("shopify", "ok", "Connected", active.map((i) => i.accountLabel ?? i.accountDomain).join(", "));
   return itemOf("shopify", "off", "Not connected", "Not connected. Connect a store so agents can read its orders.");
 }
-export const unreadItem = (id: ChecklistItem["id"]) => itemOf(id, "warn", "Couldn't check", `Couldn't read ${LABELS[id]}. Try again.`);
+/** Only what is connected: Home does not nag about a service the owner never chose. */
+function oauthItems(items: readonly ManagedConnection[]): ChecklistItem[] {
+  const live = items.filter((i) => i.status !== "disconnected" && isOauthToolkit(i.toolkit));
+  return OAUTH_TOOLKITS.flatMap((id) => {
+    const c = live.find((i) => i.toolkit === id);
+    if (!c) return [];
+    if (c.status === "reauthorize") return [itemOf(id, "action", "Needs action", `${labelOf(id)} stopped. Reconnect it so agents can read it.`, "Reconnect")];
+    if (c.status === "disconnecting") return [itemOf(id, "pending", "Disconnecting", `Disconnecting ${c.accountLabel ?? labelOf(id)}.`)];
+    if (c.readBlocked) return [itemOf(id, "action", "Needs action", `The app's permissions in ${labelOf(id)} block reads.`, "Check access")];
+    return [itemOf(id, "ok", "Connected", c.accountLabel ?? c.accountDomain)];
+  });
+}
+export const unreadItem = (id: ChecklistItem["id"]) => itemOf(id, "warn", "Couldn't check", `Couldn't read ${labelOf(id)}. Try again.`);
 export const connectionChecklist = (
   calendar: readonly CalendarConnection[], managed: readonly ManagedConnection[] | null,
   { canManageCalendars = true }: { canManageCalendars?: boolean } = {},
 ): ChecklistItem[] => {
   const first = calendarItem(calendar, canManageCalendars);
-  return managed === null ? [first] : [first, shopifyItem(managed)];
+  return managed === null ? [first] : [first, shopifyItem(managed), ...oauthItems(managed)];
 };
 
 export interface ChecklistRead<T> {

@@ -30,7 +30,7 @@ interface Opts { items?: ManagedConnection[]; pending?: PendingManagedConnection
   waiting?: boolean; staff?: boolean; live?: boolean; fill?: (c: QueryClient) => void;
 }
 const card = ({ items = [], pending: w = null, notice = null, waiting = false, staff = false, live = false, fill }: Opts = {}) =>
-  renderScreen(h(ShopifyCard, { notice, onNotice: () => undefined, waiting, onSettled: () => undefined }), {
+  renderScreen(h(ShopifyCard, { notice, onNotice: () => undefined, waiting }), {
     staff, live, fill: (c) => { c.setQueryData(keys.managedConnections, items); c.setQueryData(keys.managedPending, w); fill?.(c); },
   });
 const cCard = (patch: Partial<ManagedConnection> = {}, opts: Opts = {}) => card({ items: [conn(patch)], ...opts });

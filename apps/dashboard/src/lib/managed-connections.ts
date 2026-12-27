@@ -1,4 +1,4 @@
-import { shopDomainSchema, type Permission } from "@zs/contracts";
+import { connectionToolkit, isOauthToolkit, shopDomainSchema, toolkitSchema, type Permission } from "@zs/contracts";
 import {
   isApiError, type CancelManagedConnectResult, type ManagedConnectOutcome, type ManagedConnection, type ZsApi,
 } from "./api";
@@ -6,6 +6,7 @@ import {
   buildConfirmErrorNotice, buildConnectErrorMessage, buildReturnNotice,
   CANCELLED_MESSAGE, CONFIRM_EXPIRED_MESSAGE, isGrantChanged, type ReturnNotice,
 } from "./calendar-sync";
+import { listed } from "./plural";
 
 export { CANCELLED_MESSAGE, CONFIRM_EXPIRED_MESSAGE, isGrantChanged };
 export const MANAGE_MANAGED_CONNECTIONS: Permission = "integrations";
@@ -39,7 +40,7 @@ export const RECONNECT_NATIVE_CONFIRM = "You confirm the store here when it has 
 export const STATUS_POLLS = 5, STATUS_POLL_MS = 2_000;
 const RECONNECT_POLLS = 15, RECONNECT_POLL_MS = 2_000;
 const UNKNOWN_RETURN = "Shopify could not be connected. Try again from this page.", ALREADY_CONNECTED = "This store is already connected.";
-const PENDING_KEY = "zs-managed-pending", PENDING_REMEMBER_MS = 10 * 60_000;
+const PENDING_KEY = "zs-managed-pending", STARTED_KEY = "zs-managed-toolkit", PENDING_REMEMBER_MS = 10 * 60_000;
 
 export const RETURN_REASONS: Readonly<Record<string, string>> = {
   invalid_attempt: "That connect link expired or is not valid. Try again from this page.",
@@ -106,6 +107,14 @@ export const pendingRemembered = (s: PendingStorage | undefined, now: number) =>
 }, false);
 export const forgetPending = (s: PendingStorage | undefined) => tryStore(() => s?.removeItem(PENDING_KEY), undefined);
 
+/** The provider's answer does not say which toolkit it was for, so this tab remembers what it opened. */
+export const rememberStarted = (s: PendingStorage | undefined, toolkit: string) =>
+  tryStore(() => s?.setItem(STARTED_KEY, toolkit), undefined);
+export const startedToolkit = (s: PendingStorage | undefined) => tryStore(() => {
+  const name = toolkitSchema.safeParse(s?.getItem(STARTED_KEY));
+  return name.success && connectionToolkit(name.data) ? name.data : null;
+}, null);
+
 export class DisconnectPendingError extends Error {
   constructor() { super(RECONNECT_STILL_DISCONNECTING); this.name = "DisconnectPendingError"; }
 }
@@ -134,7 +143,8 @@ export async function reconnectStore(
   wait: Pick<PollOptions, "sleep" | "polls" | "delayMs"> = {},
 ): Promise<{ authorizeUrl: string }> {
   await disconnectForNativeInstall(api, connection, idempotencyKey, wait);
-  return api.startManagedConnect(connection.toolkit, connection.accountDomain);
+  return isOauthToolkit(connection.toolkit) ? api.startManagedConnect(connection.toolkit)
+    : api.startManagedConnect(connection.toolkit, connection.accountDomain);
 }
 
 // Live row in same ms counts as newer too (reconnect under fixed clock).
@@ -147,6 +157,14 @@ export const currentConnections = (items: readonly ManagedConnection[]) =>
   items.filter((item) => item.status !== "disconnected" || (item.revokeFailed && !hasNewer(items, item)));
 export const needsReauthorize = (items: readonly ManagedConnection[] | undefined) =>
   items?.some((item) => item.status === "reauthorize") ?? false;
+/** Home's line: Shopify keeps its own words; any other provider is named. */
+export function reauthorizeHomeLine(items: readonly ManagedConnection[] | undefined): string | null {
+  const names = [...new Set((items ?? []).filter((i) => i.status === "reauthorize").map((i) => i.toolkit))];
+  if (names.length === 0) return null;
+  if (names.every((n) => n === "shopify")) return REAUTHORIZE_HOME_LINE;
+  const said = listed(names.map((n) => connectionToolkit(n)?.displayName ?? n));
+  return `${said} ${names.length === 1 ? "needs" : "need"} you to reconnect. Agents cannot read ${names.length === 1 ? "it" : "them"} until you do.`;
+}
 export const cancelNotice = (result: CancelManagedConnectResult): ReturnNotice => result.revokeFailed
   ? { tone: "error", message: `${CANCELLED_MESSAGE} ${REVOKE_FAILED_MESSAGE}` }
   : { tone: "info", message: CANCELLED_MESSAGE };

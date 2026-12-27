@@ -19,6 +19,8 @@ import { relayResponse, withLiveSession, type LiveSession } from "./supabase";
 
 export const CONNECTIONS_RETURN_PATH = "/account/connections";
 const MAX_PARAM_LENGTH = 2048; const UNAVAILABLE = "unavailable"; const RELAY_HEADERS = ["content-type", "retry-after"];
+/** Composio returns the first two; Etsy, Klaviyo and Shippo `code`, Faire `authorizationCode` (C-36). */
+const CALLBACK_NAMES = ["connected_account_id", "session_uri", "code", "authorizationCode", "state", "error"];
 const ATTEMPT_STANDS = new Set(["attempt_changed", "rate_limited", "provider_unavailable", UNAVAILABLE]);
 
 const callApi = (ctx: LiveSession, path: string, method: string, extra: Record<string, string> = {}, body?: Uint8Array<ArrayBuffer>) =>
@@ -79,7 +81,7 @@ async function resolveCallback(config: LiveConfig, req: Request, route: "callbac
   if (attempt === undefined) return { connection: "error", reason: "invalid_attempt" };
   const o = await fetchOAuthOutcome(req, {
     url: `${config.apiUrl}/oauth/connections/${route}`, maxLen: MAX_PARAM_LENGTH,
-    queryNames: route === "callback" ? ["connected_account_id", "session_uri"] : [],
+    queryNames: route === "callback" ? CALLBACK_NAMES : [],
     param: "connection", grantHeader: CONNECT_GRANT_HEADER, grantPattern: CONNECT_GRANT_PATTERN,
     invalidReason: "invalid_attempt", allowPending: true, browserKey: browserKeyOf(req),
     extraHeaders: { [CONNECT_ATTEMPT_HEADER]: attempt },

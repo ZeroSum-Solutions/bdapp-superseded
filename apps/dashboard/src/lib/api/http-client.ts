@@ -271,8 +271,9 @@ export function createHttpClient(config: HttpClientConfig): HttpApi {
     discardGoogleConnect: () => toVoid(kl("/calendar/google/pending", undefined, z.undefined(), "repeatable", "DELETE")),
     disconnectCalendar: disconnect(`${CAL}/connections/`, C.calendarConnectionSchema),
     listManagedConnections: l("/v1/connections", C.connectionListSchema),
+    listOfferedToolkits: async (o) => (await get("/v1/connections/offered", C.offeredToolkitsSchema, o)).toolkits,
     startManagedConnect: (tk, shopDomain) =>
-      kl(`/connections/${enc(tk)}/connect`, { shopDomain }, C.connectConnectionResponseSchema, "attempt_scoped"),
+      kl(`/connections/${enc(tk)}/connect`, shopDomain === undefined ? {} : { shopDomain }, C.connectConnectionResponseSchema, "attempt_scoped"),
     getPendingManagedConnect: (o) => getNull("/connections/pending", C.pendingConnectionSchema, o),
     confirmManagedConnect: (grantId) => kl("/connections/confirm", { grantId }, C.connectionSchema, "server_keyed"),
     async cancelManagedConnect() {

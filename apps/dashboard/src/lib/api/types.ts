@@ -132,7 +132,9 @@ export interface ZsApi {
   discardGoogleConnect(): Promise<void>;
   disconnectCalendar(connectionId: string, o: WriteOptions): Promise<C.CalendarConnection>;
   listManagedConnections(o?: ReadOptions): Promise<C.Connection[]>;
-  startManagedConnect(toolkit: string, shopDomain: string): Promise<{ authorizeUrl: string }>;
+  listOfferedToolkits(o?: ReadOptions): Promise<C.OauthToolkit[]>;
+  /** Shopify names its store; the oauth toolkits name none (C-36). */
+  startManagedConnect(toolkit: string, shopDomain?: string): Promise<{ authorizeUrl: string }>;
   getPendingManagedConnect(o?: ReadOptions): Promise<C.PendingConnection | null>;
   confirmManagedConnect(grantId: string): Promise<C.Connection>;
   cancelManagedConnect(): Promise<CancelManagedConnectResult>;

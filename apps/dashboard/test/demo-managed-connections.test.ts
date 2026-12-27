@@ -101,4 +101,22 @@ describe("demo adapter: managed connections", () => {
         { status: "disconnecting" }]);
     await expectFail(ra.start(), { kind: "conflict", reason: "already_connected" });
   });
+
+  it("connects the oauth toolkits without an address, only when offered, and Shippo never confirms a revoke (C-36, C-39, C-42)", async () => {
+    const { api, pending, confirm, disc, rows } = setup();
+    expect(await api.listOfferedToolkits()).toEqual(["etsy", "klaviyo", "shippo", "faire"]);
+    for (const [toolkit, domain] of [["etsy", "haldenrowe.etsy.com"], ["klaviyo", "klaviyo.com"], ["shippo", "goshippo.com"], ["faire", "faire.com"]]) {
+      await api.startManagedConnect(toolkit!);
+      expect(pendingConnectionSchema.parse(await pending())).toMatchObject({ toolkit, shopDomain: domain });
+      expect(connectionSchema.parse(await confirm())).toMatchObject({ toolkit, accountDomain: domain, tier: "oauth", status: "active" });
+      await expectFail(api.startManagedConnect(toolkit!), { kind: "conflict", reason: "already_connected" });
+    }
+    for (const c of await rows()) await disc(c.id);
+    api.advance(DEMO_CONNECTIONS_WORKER_MS);
+    expect((await rows()).filter((c) => c.revokeFailed).map((c) => c.toolkit)).toEqual(["shippo"]);
+    api.setOfferedToolkits(["etsy"]);
+    await expectFail(api.startManagedConnect("faire"), NF);
+    api.actAs("staff");
+    await expectFail(api.listOfferedToolkits(), FB);
+  });
 });

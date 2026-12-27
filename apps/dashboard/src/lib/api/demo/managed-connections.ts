@@ -9,21 +9,28 @@ export interface DemoManagedConnectionsControls {
   expireManagedPendingGrant(): void;
   setManagedRevokeFails(fails: boolean): void;
   setManagedTokensWithAccess(count: number): void;
+  setOfferedToolkits(toolkits: readonly C.OauthToolkit[]): void;
 }
 export const DEMO_CONNECTIONS_WORKER_MS = 1500, DEMO_RETIRED_KEPT = 20, DEMO_MANAGED_GRANT_MS = 10 * S.MIN_MS;
 type Grant = { grantId: string; toolkit: string; shopDomain: string; accountLabel: string; expiresAtMs: number; stagedBy: string };
 const labelOf = (domain: string) =>
   domain.slice(0, domain.indexOf(".")).split("-").filter(Boolean).map((w) => w[0]!.toUpperCase() + w.slice(1)).join(" ");
 
+/** What each provider would say about the demo business (C-37). */
+const ACCOUNTS: Readonly<Record<C.OauthToolkit, readonly [label: string, domain: string]>> = {
+  etsy: ["HaldenRowe", "haldenrowe.etsy.com"], klaviyo: ["Halden & Rowe", "klaviyo.com"],
+  shippo: ["Shippo account", "goshippo.com"], faire: ["Halden & Rowe", "faire.com"],
+};
+
 export function createDemoManagedConnections(ctx: S.DemoCtx) {
   const store = S.createConnectionStore<C.Connection>(ctx, DEMO_CONNECTIONS_WORKER_MS);
   const grants = S.createGrantFlow<Grant>(ctx, "connection", DEMO_MANAGED_GRANT_MS);
-  let configured = true, revokeFails = false, tokensWithAccess = 0;
+  let configured = true, revokeFails = false, tokensWithAccess = 0, offered: readonly C.OauthToolkit[] = C.OAUTH_TOOLKITS;
   const needCfg = () => { if (!configured) throw S.notFound(); };
   const liveOf = (tk: string) => [...store.map.values()].find((i) => i.toolkit === tk && i.status !== "disconnected");
   const runWorker = () => {
     store.sweep((c) => {
-      if (c.status === "disconnecting") { store.touch(c, "disconnected"); c.accountLabel = null; c.revokeFailed = revokeFails; }
+      if (c.status === "disconnecting") { store.touch(c, "disconnected"); c.accountLabel = null; c.revokeFailed = revokeFails || c.toolkit === C.SHIPPO_TOOLKIT; }
     });
     const retired = [...store.map.values()].filter((i) => i.status === "disconnected").sort((a, b) =>
       (store.changedAt.get(b.id) ?? 0) - (store.changedAt.get(a.id) ?? 0) || b.createdAt.localeCompare(a.createdAt)
@@ -32,14 +39,16 @@ export function createDemoManagedConnections(ctx: S.DemoCtx) {
   };
   return {
     listManagedConnections: async () => { await ctx.wait(); needCfg(); S.requireOwner(ctx.actor); runWorker(); return store.list(); },
-    async startManagedConnect(toolkit: string, shopDomain: string) {
+    listOfferedToolkits: async () => { await ctx.wait(); needCfg(); S.requireOwner(ctx.actor); return [...offered]; },
+    async startManagedConnect(toolkit: string, shopDomain?: string) {
       await ctx.wait(); needCfg(); S.requireOwner(ctx.actor);
       const name = ctx.parse(C.toolkitSchema, toolkit);
       if (!C.connectionToolkit(name)) throw S.notFound();
-      const shop = ctx.parse(C.shopDomainSchema, shopDomain);
+      if (C.isOauthToolkit(name) && !offered.includes(name)) throw S.notFound();
+      const [label, domain] = C.isOauthToolkit(name) ? ACCOUNTS[name] : [null, ctx.parse(C.shopDomainSchema, shopDomain)];
       runWorker();
       if (liveOf(name)) throw S.conflict("already_connected");
-      return grants.stage({ toolkit: name, shopDomain: shop, accountLabel: labelOf(shop) });
+      return grants.stage({ toolkit: name, shopDomain: domain, accountLabel: label ?? labelOf(domain) });
     },
     async getPendingManagedConnect(): Promise<C.PendingConnection | null> {
       await ctx.wait(); needCfg(); S.requireOwner(ctx.actor);
@@ -57,7 +66,7 @@ export function createDemoManagedConnections(ctx: S.DemoCtx) {
       const now = ctx.now().toISOString();
       return store.add({
         id: ctx.newId(), toolkit: g.toolkit, accountLabel: g.accountLabel, accountDomain: g.shopDomain, status: "active",
-        tier: "composio", reauthorizeReason: null, revokeFailed: false, readBlocked: false, lastCheckedAt: now, createdAt: now,
+        tier: C.isOauthToolkit(g.toolkit) ? "oauth" : "composio", reauthorizeReason: null, revokeFailed: false, readBlocked: false, lastCheckedAt: now, createdAt: now,
       });
     },
     cancelManagedConnect: async () => {
@@ -75,6 +84,7 @@ export function createDemoManagedConnections(ctx: S.DemoCtx) {
     },
     expireManagedPendingGrant: () => grants.expire(),
     setManagedRevokeFails(v: boolean) { revokeFails = v; },
+    setOfferedToolkits(list: readonly C.OauthToolkit[]) { offered = list; },
     setManagedTokensWithAccess(n: number) { tokensWithAccess = n; },
   };
 }

@@ -1,8 +1,8 @@
 "use client";
 
 import { ArrowsClockwise, Clock, Plug, Plugs, Storefront } from "@phosphor-icons/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { useRef, useState, type FormEvent } from "react";
 import { CONNECTION_RETENTION_LINE, READ_SCOPE_DISCLOSURES, connectionToolkit } from "@zs/contracts";
 import { Button } from "@/components/ui/button";
 import { DisabledReason } from "@/components/ui/disabled-reason";
@@ -15,16 +15,16 @@ import type { ReturnNotice } from "@/lib/calendar-sync";
 import {
   cancelNotice, confirmErrorNotice, CONNECTED_MESSAGE, connectErrorMessage, currentConnections,
   DISCONNECT_AGENTS, DISCONNECT_TITLE, DISCONNECT_WHAT, disconnectForNativeInstall, DisconnectPendingError,
-  isGrantChanged, MANAGE_MANAGED_CONNECTIONS, parseShopDomain, PENDING_TIMEOUT_MESSAGE, pollConnectStatus,
+  isGrantChanged, MANAGE_MANAGED_CONNECTIONS, parseShopDomain, pendingStorage,
   READ_BLOCKED_MESSAGE, reauthorizeMessage, RECONNECT_NATIVE_CONFIRM, RECONNECT_NATIVE_NEXT,
-  RECONNECT_NATIVE_WHAT, RECONNECT_TITLE, RECONNECT_WHAT, reconnectPath, reconnectStore, returnNotice,
+  RECONNECT_NATIVE_WHAT, RECONNECT_TITLE, RECONNECT_WHAT, reconnectPath, reconnectStore, rememberStarted,
   REVOKE_FAILED_MESSAGE, SHOP_DOMAIN_HELP, STAFF_ERROR, STILL_WAITING_MESSAGE,
 } from "@/lib/managed-connections";
 import { useKeys, useManagedConnections, usePendingManagedConnect } from "@/lib/queries";
 import { useCan } from "@/lib/session";
 import { cn, relativeTime } from "@/lib/utils";
 import {
-  ActionButton, ActionDialog, ConfirmGrantPanel, CONN_STATUS, ConnCard, ConnList, ConnRow, FactList, invalidateAll,
+  ActionButton, ActionDialog, ConfirmGrantPanel, CONN_STATUS, ConnCard, ConnList, ConnRow, FactList,
   LINK_CLS, ReturnBanner, ROW_ACTIONS, useDisconnectFlow, useIntentMutation, useLeave, useNoticeFocus, Warning, type StatusMeta,
 } from "./shared";
 import { ShopifyClaim, useNativeShopify, type NativeShopify } from "./shopify-claim";
@@ -40,14 +40,13 @@ const RECONNECT_BULLETS = {
   composio: [RECONNECT_WHAT, DISCONNECT_WHAT, "You confirm the store again when you come back."],
 } as const;
 
-export function ShopifyCard({ notice, onNotice, waiting, onSettled }: {
-  notice: ReturnNotice | null; onNotice: (n: ReturnNotice | null) => void; waiting: boolean; onSettled: () => void;
+export function ShopifyCard({ notice, onNotice, waiting }: {
+  notice: ReturnNotice | null; onNotice: (n: ReturnNotice | null) => void; waiting: boolean;
 }) {
   const canManage = useCan(MANAGE_MANAGED_CONNECTIONS);
   const [connections, pending] = [useManagedConnections(canManage), usePendingManagedConnect(canManage)];
   const { noticeRef, titleRef, finish, clear } = useNoticeFocus(onNotice);
-  useStatusPolling(waiting && canManage, onNotice, onSettled);
-  const items = connections.data ? currentConnections(connections.data) : [];
+  const items = currentConnections(connections.data ?? []).filter((c) => c.toolkit === "shopify");
   const hasLive = items.some((i) => i.status !== "disconnected");
   const notSetUp = connections.isError && isApiError(connections.error, "not_found");
   const { state: nativeState, retry: retryNative } = useNativeShopify(canManage);
@@ -56,7 +55,7 @@ export function ShopifyCard({ notice, onNotice, waiting, onSettled }: {
   return (
     <ConnCard prefix="shopify" testId="shopify-card" icon={Storefront} title="Shopify" titleRef={titleRef}
       description="Let your agents read orders from your Shopify store. They can read only; nothing in your store is changed.">
-      {canManage && pending.data ? <ConfirmShop key={pending.data.grantId} pending={pending.data} onDone={finish} /> : null}
+      {canManage && pending.data?.toolkit === "shopify" ? <ConfirmShop key={pending.data.grantId} pending={pending.data} onDone={finish} /> : null}
       {canManage && pending.isError && !notSetUp ? (
         <div className="mb-4"><ErrorNote error={pending.error} retry={() => pending.refetch()} /></div>
       ) : null}
@@ -102,28 +101,6 @@ export function ShopifyCard({ notice, onNotice, waiting, onSettled }: {
   );
 }
 
-/** Polls connect status once per `active` edge; reads deps from a ref so rerenders never restart the loop. */
-function useStatusPolling(active: boolean, onNotice: (n: ReturnNotice | null) => void, onSettled: () => void) {
-  const [api, qc, { keys }] = [useApi(), useQueryClient(), useKeys()];
-  const latest = useRef({ api, qc, keys, onNotice, onSettled });
-  latest.current = { api, qc, keys, onNotice, onSettled };
-  useEffect(() => {
-    if (!active) return undefined;
-    let stopped = false;
-    const settle = (n: ReturnNotice | null) => { if (!stopped) { latest.current.onNotice(n); latest.current.onSettled(); } };
-    void (async () => {
-      try {
-        const res = await pollConnectStatus(() => latest.current.api.checkManagedConnectStatus(), { stopped: () => stopped });
-        if (res === "stopped") return;
-        if (res === "timeout") { settle({ tone: "info", message: PENDING_TIMEOUT_MESSAGE }); return; }
-        await invalidateAll(latest.current.qc, [latest.current.keys.managedPending, latest.current.keys.managedConnections]);
-        settle(returnNotice(res.connection, res.reason ?? null));
-      } catch { settle(returnNotice("error", "unavailable")); }
-    })();
-    return () => { stopped = true; };
-  }, [active]);
-}
-
 function ConfirmShop({ pending, onDone }: { pending: PendingManagedConnection; onDone: (n: ReturnNotice) => void }) {
   const [api, { keys }] = [useApi(), useKeys()];
   const scopes = connectionToolkit(pending.toolkit)?.providerScopes ?? [];
@@ -154,7 +131,8 @@ function ConfirmShop({ pending, onDone }: { pending: PendingManagedConnection; o
 function ConnectForm({ hasStores, onAction }: { hasStores: boolean; onAction: () => void }) {
   const [api, { leaving, go }, value, setValue, invalid, setInvalid] = [useApi(), useLeave(), ...useState(""), ...useState(false)];
   const connect = useMutation({
-    mutationFn: (shopDomain: string) => api.startManagedConnect("shopify", shopDomain), onSuccess: ({ authorizeUrl }) => go(authorizeUrl),
+    mutationFn: (shopDomain: string) => api.startManagedConnect("shopify", shopDomain),
+    onSuccess: ({ authorizeUrl }) => { rememberStarted(pendingStorage(), "shopify"); go(authorizeUrl); },
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -198,7 +176,7 @@ function ShopRow({ connection: c, nativeState, onAction, onRelink }: {
   const onErr = (err: unknown) => { if (err instanceof DisconnectPendingError) toast(err.message, "info"); };
   const reconnect = useIntentMutation<void, { authorizeUrl: string }>({
     keyOf: () => payload, run: (_i, opt) => reconnectStore(api, c, opt.idempotencyKey), invalidate: () => [keys.managedConnections],
-    onError: onErr, onSuccess: ({ authorizeUrl }) => { setDialog(null); go(authorizeUrl); },
+    onError: onErr, onSuccess: ({ authorizeUrl }) => { rememberStarted(pendingStorage(), "shopify"); setDialog(null); go(authorizeUrl); },
   });
   const nativeInstall = useIntentMutation<void, void>({
     keyOf: () => payload, invalidate: () => [keys.managedConnections],
