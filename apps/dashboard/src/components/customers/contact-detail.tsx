@@ -11,7 +11,7 @@ import { EmptyState, ErrorNote, IncompleteNote, LoadingRows } from "@/components
 import { isApiError, type ConsentEvidence } from "@/lib/api";
 import { browserZone, useBookings, useContact, useContactEnrichment, useDeals, useDisplayZone, usePipelines } from "@/lib/queries";
 import { useCan } from "@/lib/session";
-import { formatDay, formatTime } from "@/lib/time";
+import { formatDate, formatDay, formatTime } from "@/lib/time";
 import { formatPhone, relativeTime } from "@/lib/utils";
 import { NewDealButton } from "./new-deal-dialog";
 import { BackLink, LIST_CLS, META_CLS, MUTED_CLS, Notice, QueryBody, ROW_CLS, TitledCard, useEnv, useIntentMutation } from "./shared";
@@ -35,7 +35,7 @@ const isMissing = (e: unknown) => isApiError(e, "forbidden") || isApiError(e, "n
 const ConsentLine = ({ label, evidence }: { label: string; evidence: ConsentEvidence | null }) => (
   <div className={`flex items-start justify-between gap-3 ${ROW_CLS}`}><div><p className="text-sm font-medium text-fg">{label}</p>
     <p className={META_CLS}>
-      {evidence ? `${evidence.source}, ${formatDay(evidence.recordedAt, browserZone())}` : "No record yet"}</p></div>
+      {evidence ? `${evidence.source}, ${formatDate(evidence.recordedAt, browserZone())}` : "No record yet"}</p></div>
     {!evidence ? <Badge>Not asked</Badge>
       : evidence.status === "granted" ? <Badge tone="success">Allowed</Badge> : <Badge tone="danger">Declined</Badge>}</div>);
 const ListCard = <T,>(p: {
@@ -103,7 +103,7 @@ export function ContactDetail({ id }: { id: string }) {
         <div className="min-w-0">
           <h1 className="text-2xl leading-tight font-extrabold break-words tracking-display lg:text-3xl">
             {c.displayName ?? "Unnamed customer"}</h1>
-          <p className={MUTED_CLS}>Customer since {formatDay(c.createdAt, browserZone())}</p></div>
+          <p className={MUTED_CLS}>Customer since {formatDate(c.createdAt, browserZone())}</p></div>
       </header>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-4">

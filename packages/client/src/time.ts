@@ -66,6 +66,9 @@ export function formatTime(instant: string, zone: string): string {
 }
 export const formatDay = (instant: string | Date, zone: string, style: "short" | "long" = "short") =>
   new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: style, month: style, day: "numeric" }).format(new Date(instant));
+/** A day that can be years ago. */
+export const formatDate = (instant: string | Date, zone: string) =>
+  new Intl.DateTimeFormat("en-US", { timeZone: zone, month: "short", day: "numeric", year: "numeric" }).format(new Date(instant));
 export const formatDateKey = (dateKey: string, style: "short" | "long" = "short") => formatDay(`${dateKey}T12:00:00.000Z`, "UTC", style);
 export const formatRange = (fromIso: string, toIso: string, zone: string) =>
   `${formatDay(fromIso, zone)}, ${formatTime(fromIso, zone)} until ${formatDay(toIso, zone)}, ${formatTime(toIso, zone)}`;

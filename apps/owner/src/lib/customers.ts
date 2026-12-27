@@ -35,16 +35,22 @@ export const createCustomersApi = ({ call, get, page }: Wire): CustomersApi => (
     readKnown(C.createOrFindContactOutputSchema, await call("POST", "/v1/crm/contacts", { body: toUpsertContactRequest(contact), key: idempotencyKey })).data.result,
 });
 
-/** OA-14: one key for the same details until the server has answered for good. */
+/**
+ * OA-14: one key for the same details until the server has answered for good. The server ignores the case of an email, so the key
+ * does too. "Too many requests" says nothing about an earlier try whose answer was lost.
+ */
 export async function addCustomer(api: CustomersApi, intents: IntentKeys, contact: NewContact): Promise<Added> {
-  const step = { kind: "add_customer", ...toUpsertContactRequest(contact) };
+  const request = toUpsertContactRequest(contact), step = { kind: "add_customer", ...request, email: request.email?.toLowerCase() ?? null };
   try {
     const added = await api.add(contact, { idempotencyKey: intents.keyFor(step) });
     intents.settle(step);
     return added;
-  } catch (error) { intents.settle(step, error); throw error; }
+  } catch (error) { if (!isApiError(error, "rate_limited")) intents.settle(step, error); throw error; }
 }
 export const addedText = ({ contact, created }: Added) => created ? `Added ${contactName(contact)}.` : `${contactName(contact)} is already a customer.`;
+
+/** Pages are read one after the other, so a customer whose name changed in between can be on two of them. The later one is newer. */
+export const onePerCustomer = (customers: C.ContactRecord[]) => [...new Map(customers.map((c) => [c.id, c])).values()];
 
 export type FormField = "name" | "email" | "phone";
 /** The field that the server's answer is about. Null when it is about none of them, and the form says it once. */

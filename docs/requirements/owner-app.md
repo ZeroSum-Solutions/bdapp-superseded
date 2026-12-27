@@ -85,12 +85,12 @@ a start of the app or a sign-in. One that no longer waits, or that this member c
 in the exact form of A-19, and each one once: after a sign-in it leads again only if the owner had not seen where it led. Account turns alerts on and off, and Home says when they are off.
 
 **OA-14 Customers.** The tab lists the customers by name, a page at a time, and searches name, email and phone on the server.
-A customer's page shows the record: how to reach them, their deals with the stage of each, the appointments that are still to
-come, and what they said about marketing. Deals and appointments are read apart from the record, so one that this member may not
-see, or that fails, says so in its own card and hides nothing else. Each shows the first 20 and says when there are more.
+A customer's page shows the record: how to reach them, their deals with the stage of each, the appointments that have not
+ended, and what they said about marketing. Deals and appointments are read apart from the record, so one that this member may not
+see, or that fails, says so in its own card and hides nothing else. What a member may no longer see leaves the screen. Each shows the first 20 and says when there are more.
 
 A member can add a customer with an email or a phone number. The server finds or creates the record (`crm.md` C-5 to C-7), and
-the app says which of the two it was. The save keeps one idempotency key until the server has answered it for good, so after a
+the app says which of the two it was. The save keeps one idempotency key until the server has answered it for good or the app is closed, so after a
 lost answer the same details give the same result, and a customer who was new is not called an existing one. A result that comes
 after the member left the form is said, and moves them nowhere. The app never records a marketing permission.
 

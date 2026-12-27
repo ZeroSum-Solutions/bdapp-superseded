@@ -14,4 +14,8 @@ export const toUpsertContactRequest = (input: NewContact): UpsertContactRequest 
 export const newContactOf = (form: { name: string; email: string; phone: string }): NewContact => ({
   displayName: form.name.trim() || null, email: form.email.trim() || null, phone: form.phone.trim() || null,
 });
-export const contactName = (c: Pick<ContactRecord, "displayName" | "email" | "phone">) => c.displayName ?? c.email ?? formatPhone(c.phone) ?? "Unnamed customer";
+export const contactName = (c: Pick<ContactRecord, "displayName" | "email" | "phone">) =>
+  c.displayName?.trim() || c.email || formatPhone(c.phone) || "Unnamed customer";
+/** A number is stored without its spaces and dashes, so one that is typed or pasted with them is searched without them. */
+export const searchTerm = (typed: string) =>
+  /^[+\d\s().-]+$/.test(typed) && typed.replace(/\D/g, "").length >= 5 ? normalizePhone(typed) : typed.trim();
