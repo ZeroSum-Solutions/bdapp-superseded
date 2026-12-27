@@ -1,9 +1,9 @@
 import { formatPhone, formatRange, formatTime, isApiError, queueRows, zonedDateKey, type QueueRow } from "@zs/client";
 import { MAX_SAY, type BookingSummary, type CompanionCard, type CompanionCardOf, type CompanionIntent } from "@zs/contracts";
-import { router } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { Fragment, useEffect, useState } from "react";
 import { AccessibilityInfo, Keyboard, useWindowDimensions, View } from "react-native";
-import { useAiNotice, useApp, useCan, useCompanion, useDesk, useNamedApprovals, useNow, useOpened, useResumeAgents, useZone } from "../data/app";
+import { useAiNotice, useApp, useCan, useCompanion, useDesk, useNamedApprovals, useNow, useOpened, useResumeAgents, useVoice, useZone } from "../data/app";
 import type { Answer } from "../lib/api";
 import { undoUntil } from "../lib/companion";
 import { ApprovalCard, rowsKey, useStill } from "./approval-card";
@@ -13,6 +13,7 @@ import { Avatar, Badge, Btn, Card, Divider, ErrorNote, Field, Loading, Notice, T
 import { ResultTiles } from "./results";
 import { RADIUS, SPACE } from "./theme";
 import { ThreadRow } from "./thread-row";
+import { Listening, StopReading, TalkBtn, VoiceNote, YouSaid } from "./voice";
 
 type Of<K extends CompanionCard["kind"]> = { card: CompanionCardOf<K> };
 /** One turn at a time (CP-11), so every button that starts one waits while another runs. */
@@ -23,8 +24,9 @@ function useTurn() {
 const openThread = (id: string) => router.push({ pathname: "/thread/[id]", params: { id } });
 
 export function CompanionBox() {
-  const { companion, zone, text, busy, error, failed } = useTurn(), notice = useAiNotice(), large = useWindowDimensions().fontScale > 1.5;
-  const send = () => { Keyboard.dismiss(); void companion.send(zone); };
+  const { companion, zone, text, busy, error, failed, failedAloud } = useTurn(), { voice } = useApp(), { phase } = useVoice(), focused = useIsFocused(), notice = useAiNotice(), large = useWindowDimensions().fontScale > 1.5;
+  useEffect(() => { voice?.home(focused); return () => voice?.home(false); }, [voice, focused]);
+  const empty = text.trim() === "", send = () => { Keyboard.dismiss(); void companion.send(zone); };
   return (
     <Tray title="AI companion" testID="companion">
       <Card style={{ gap: SPACE[3] }}>
@@ -33,13 +35,16 @@ export function CompanionBox() {
             This is an AI and it can make mistakes. It never sends or approves anything from your words. You do that with a tap.
           </Notice>
         ) : null}
-        <View style={large ? { gap: SPACE[2] } : { flexDirection: "row", alignItems: "flex-end", gap: SPACE[2] }}>
+        {phase !== "idle" ? <Listening /> : <View style={large ? { gap: SPACE[2] } : { flexDirection: "row", alignItems: "flex-end", gap: SPACE[2] }}>
           <View style={large ? null : { flex: 1 }}>
             <Field quiet label="Message to the AI companion" placeholder="Ask, or write a reply" value={text} onChangeText={companion.type} multiline maxLength={MAX_SAY}
               style={{ maxHeight: large ? 280 : 160, textAlignVertical: "top" }} />
           </View>
-          <Btn label="Send" busyLabel="Working…" busy={busy} disabled={text.trim() === ""} onPress={send} style={{ minHeight: 48 }} />
-        </View>
+          {voice && empty && !busy ? <TalkBtn />
+            : <Btn label="Send" busyLabel="Working…" busy={busy} disabled={empty} onPress={send} style={{ minHeight: 48 }} />}
+        </View>}
+        <VoiceNote />
+        {failed && failedAloud && "say" in failed ? <YouSaid words={failed.say} /> : null}
         {failed ? <ErrorNote error={error} retry={() => void companion.again(zone)} /> : null}
       </Card>
     </Tray>
@@ -47,13 +52,17 @@ export function CompanionBox() {
 }
 
 export function CompanionAnswer({ answer }: { answer: Answer }) {
-  const { companion, busy, at } = useTurn();
+  const { companion, busy, at, asked, askedAloud } = useTurn(), { voice } = useApp();
   useEffect(() => AccessibilityInfo.announceForAccessibility(answer.text), [answer]);
   return (
     <Tray testID="companion-answer">
       <Card style={{ gap: SPACE[3] }}>
+        {askedAloud && asked && "say" in asked ? <YouSaid words={asked.say} /> : null}
         <Txt weight={700}>{answer.text}</Txt>
-        <Btn variant="secondary" label="Back to your briefing" disabled={busy} onPress={companion.back} style={{ alignSelf: "flex-start" }} />
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE[2] }}>
+          <StopReading />
+          <Btn variant="secondary" label="Back to your briefing" disabled={busy} onPress={() => { voice?.hush(); companion.back(); }} />
+        </View>
         {answer.reportId ? <ReportAnswer reportId={answer.reportId} /> : null}
       </Card>
       {answer.cards.map((card, i) => <AnyCard key={`${at}-${i}`} card={card} />)}

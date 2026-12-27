@@ -10,12 +10,14 @@ import { createApi, type OwnerApi, type Paged, type WaitingApproval } from "../l
 import { createCompanion, modelOffer, type Companion } from "../lib/companion";
 import { createDesk, type Desk } from "../lib/desk";
 import type { Arrival } from "../lib/alerts";
+import type { Voice, VoiceState } from "../lib/voice";
 import { useToast } from "../ui/toast";
 import { alerts, taps } from "./alerts";
 import { notice } from "./companion";
+import { makeVoice } from "./voice";
 import { session } from "./session";
 
-interface App { api: OwnerApi; desk: Desk; companion: Companion; intents: IntentKeys; signOut: () => Promise<void> }
+interface App { api: OwnerApi; desk: Desk; companion: Companion; /** Null where the build cannot listen. */ voice: Voice | null; intents: IntentKeys; signOut: () => Promise<void> }
 const AppContext = createContext<App | null>(null);
 export function useApp(): App {
   const app = useContext(AppContext);
@@ -31,7 +33,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [{ client, app }] = useState(() => {
     const client = new QueryClient({ defaultOptions: { queries: { retry, staleTime: 0 }, mutations: { retry: false } } });
     const own = session.bound(), api = createApi({ baseUrl: API_URL, fetch: (url, init) => fetch(url, init), session: own });
-    const companion = createCompanion({ api, newId: randomUUID, now: () => Date.now(), onWrote: () => void client.invalidateQueries() });
+    const companion = createCompanion({ api, newId: randomUUID, now: () => Date.now(), onWrote: () => void client.invalidateQueries(), onSpoken: (answer) => void voice?.read(answer.text) });
+    const voice = makeVoice((words) => void companion.say(words, client.getQueryData<string>(["zone"]) ?? phoneZone()));
+    // A tap on a card while the phone listens or reads is the newer wish.
+    if (voice) companion.subscribe(() => { if (companion.state().busy) voice.cancel(); });
     const desk = createDesk({
       api, newId: randomUUID,
       onDecided: (done, decision) => {
@@ -49,12 +54,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // The action can be of any type, so nothing read before it is trusted after it.
       onSettled: () => void client.invalidateQueries(),
     });
-    return { client, app: { api, desk, companion, intents: createIntentKeys(randomUUID), signOut: own.signOut } };
+    return { client, app: { api, desk, companion, voice, intents: createIntentKeys(randomUUID), signOut: own.signOut } };
   });
   useEffect(() => {
-    const sub = AppState.addEventListener("change", (state) => focusManager.setFocused(state === "active"));
-    return () => { sub.remove(); client.clear(); };
-  }, [client]);
+    const sub = AppState.addEventListener("change", (state) => {
+      focusManager.setFocused(state === "active");
+      // "inactive" is a look at the control centre or the phone's own question, not a way out.
+      if (state !== "inactive") app.voice?.front(state === "active");
+    });
+    return () => { sub.remove(); app.voice?.home(false); client.clear(); };
+  }, [client, app]);
   return <QueryClientProvider client={client}><AppContext value={app}>{children}</AppContext></QueryClientProvider>;
 }
 
@@ -95,6 +104,8 @@ export function useBriefing(shown: boolean) {
   return read;
 }
 export function useCompanion() { const { companion } = useApp(); return useSyncExternalStore(companion.subscribe, companion.state); }
+const NO_VOICE: VoiceState = { phase: "idle", words: "", notice: null, speaking: false, aloud: false }, noVoice = () => NO_VOICE, never = () => () => {};
+export function useVoice() { const { voice } = useApp(); return useSyncExternalStore(voice?.subscribe ?? never, voice?.state ?? noVoice); }
 /** Off until the server says that it is on, and for a server that does not know it yet. */
 export function useCompanionHere() {
   const { api } = useApp();

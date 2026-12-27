@@ -1,7 +1,7 @@
 import { ApiError } from "@zs/client";
 import { describe, expect, it, vi } from "vitest";
 import { createApi, type Answer, type TurnRequest } from "../src/lib/api";
-import { createCompanion, createNotice, modelOffer, undoUntil, UNDO_MS } from "../src/lib/companion";
+import { createCompanion, createNotice, modelOffer, namesIn, undoUntil, UNDO_MS } from "../src/lib/companion";
 import { COMPANION_WORDING_VERSION } from "@zs/contracts";
 import type { Fetch } from "../src/lib/request";
 
@@ -169,5 +169,31 @@ describe("CP-16: the model", () => {
     await t.c.after(async () => undefined, asked!, "UTC");
     expect([t.calls.map((x) => x.key), t.calls[1]!.body]).toEqual([["key-1", "key-2"], { zone: "UTC", say: "anyone been in touch" }]);
     t.c.notNow(); expect(t.c.state().later).toBe(true);
+  });
+});
+
+describe("CP-19: a spoken sentence", () => {
+  it("is sent once with its own key, keeps the box, and only its answer is read", async () => {
+    const onSpoken = vi.fn(), calls: { body: TurnRequest; key: string }[] = [], replies: (Answer | Error)[] = [answer(), new ApiError("network", "offline"), answer({ text: "Two." }), answer()];
+    let n = 0;
+    const c = createCompanion({ newId: () => `key-${++n}`, now: () => 1, onWrote: () => {}, onSpoken, api: { companionTurn: async (body: TurnRequest, o: { idempotencyKey: string }) => {
+      calls.push({ body, key: o.idempotencyKey }); const next = replies.shift()!; if (next instanceof Error) throw next; return next;
+    } } });
+    c.type("show Uma"); await c.say(" show Uma ", "UTC");
+    expect([c.state().text, c.state().askedAloud, onSpoken.mock.calls.length]).toEqual(["show Uma", true, 1]);
+    await c.say("tell her that it is ready", "UTC");
+    expect([c.state().failedAloud, onSpoken.mock.calls.length]).toEqual([true, 1]);
+    await c.again("UTC");
+    expect([calls.map((x) => x.key), calls[2]!.body, onSpoken.mock.calls.length]).toEqual([["key-1", "key-2", "key-2"], { zone: "UTC", say: "tell her that it is ready", about: id(5) }, 2]);
+    await c.send("UTC");
+    expect([c.state().askedAloud, onSpoken.mock.calls.length]).toEqual([false, 2]);
+  });
+  it("Edit puts the words in the box and loses nothing there", () => {
+    const { c } = companion();
+    c.edit("show Uma"); expect(c.state().text).toBe("show Uma");
+    c.edit("show Ben"); expect(c.state().text).toBe("show Uma\nshow Ben");
+  });
+  it("gives each name of the answer once as a hint", () => {
+    expect([namesIn(null), namesIn(answer({ cards: [customer, draft, choice] }))]).toEqual([[], ["Uma"]]);
   });
 });
