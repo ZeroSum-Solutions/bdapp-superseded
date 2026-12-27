@@ -1332,14 +1332,15 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   for Shippo, which stays unused so that one tier holds all four and no third party logs their orders.
   - The worker owns the tier: it builds the consent address, exchanges the code, seals the tokens,
     refreshes them and makes the reads. The API and the dashboard never see a code's result or a token.
-  - A toolkit is offered only while its app's keys are set (C-42). An unset one answers `not_found`.
+  - A toolkit is offered only while the API lists it, and connects only while the worker holds its app's keys
+    (C-42). Otherwise starting it answers `not_found`.
   - The worker picks the tier by the row, never by what a caller says. An `oauth` row or attempt never
     reaches Composio, and a Composio one never reaches this tier.
 - **C-36 Connect.** The same steps as C-4 and C-5: an owner starts, consents at the provider, comes back
   to the one callback, sees the account's name and confirms.
   - The request names no shop. The provider's own consent screen decides the account.
   - Every attempt has its own random `state` (256 bits). Its SHA-256 is stored; the callback's `state` must match
-    it. Etsy and Klaviyo also get PKCE (`S256`), with the verifier sealed in the attempt. Shippo
+    it, and a mismatch ends in `attempt_changed`. Etsy and Klaviyo also get PKCE (`S256`), with the verifier sealed in the attempt. Shippo
     and Faire document no PKCE, so there the browser binding (C-5) and `state` carry the check.
   - The provider is read from the signed attempt cookie. A query value never chooses it.
   - The callback accepts `code` (Faire: `authorizationCode`), `state` and `error`. An `error` ends in
@@ -1395,16 +1396,18 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   | `shippo` | `shippo_list_shipments`, `shippo_track_shipment` |
   | `faire` | `faire_list_orders`, `faire_get_order` |
 
-  - An order shows its number, state, dates, total, items and tracking. It never shows a buyer's name, email,
+  - An order shows its number, state, dates, total where the provider gives one, items and tracking. It never shows a buyer's name, email,
     address, messages or gift note. Faire orders show the retailer's ID.
   - Label files, QR codes and payout costs are never projected. A provider's raw answer is never
     stored or logged.
 - **C-42 Configuration.** Worker only: `CONNECTIONS_TOKEN_KEY` and `CONNECTIONS_TOKEN_KEY_ID` (with an optional
   `_PREVIOUS` pair), and one pair per provider: `ETSY_CLIENT_ID` and `ETSY_CLIENT_SECRET`, and the same for `KLAVIYO`,
   `SHIPPO` and `FAIRE`. Half a pair, or a provider pair with no token key, stops the worker at start. The callback is the one
-  address of C-5, registered at each provider. A toolkit opens on production after its pilot run on a real
-  account and, for Etsy and Faire, the provider's approval of the app.
-
+  address of C-5, registered at each provider.
+  - The API has `CONNECTIONS_OAUTH_TOOLKITS`, a comma list of the toolkits to offer, empty by default. An unknown name
+    stops the API at start. `GET /v1/connections/offered` gives owners that list and the dashboard shows only those.
+  - A toolkit opens on production after its pilot run on a real account and, for Etsy and Faire, the
+    provider's approval of the app.
 
 ## Acceptance
 
@@ -1432,6 +1435,8 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
 - Etsy hides `buyer_email` unless it grants the app access. No tool shows it.
 - A Shippo shipment shows no carrier name (its label record has none), so tracking asks for the carrier.
 - Klaviyo names come from the provider's screen, so two accounts of one organization look alike before confirming.
+- Faire gives no order total, and lists orders oldest first: by default the last 30 days, one page of up to 50, with
+  `more: true` when the page is full.
 - If the worker dies between the code exchange and sealing, that token is lost unrevoked. The owner starts again.
 
 ## Known limits (revision 5)

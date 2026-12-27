@@ -741,6 +741,22 @@ checks the health of live connections.
 | `CRON_SECRET` | Bearer secret Vercel Cron sends, 32+ characters. Unset: the cron route is 404. |
 | `CONNECTIONS_CRON_SCHEDULE` | Build time, workers project: adds the Vercel cron, for example `*/5 * * * *`. Unset: no cron. |
 
+### Etsy, Klaviyo, Shippo and Faire on the worker
+
+docs/requirements/connections.md C-35 to C-42. Each provider needs an app that we register there, with
+`CONNECTIONS_CALLBACK_URL` as its redirect address. The worker holds the app's keys and seals every token. All of these are optional and
+worker only; any one of them requires the token key and the `CONNECTIONS_` variables above. A provider with no pair cannot be
+connected. Errors name the variable, never the value.
+
+| Variable | Meaning |
+|---|---|
+| `CONNECTIONS_TOKEN_KEY`, `CONNECTIONS_TOKEN_KEY_ID` | 32 random bytes in base64, and its short id (1 to 32 letters, digits, `-`, `_`). Seals the stored tokens. |
+| `CONNECTIONS_TOKEN_KEY_PREVIOUS`, `CONNECTIONS_TOKEN_KEY_PREVIOUS_ID` | Optional pair, during a rotation: opens rows sealed with the old key. |
+| `ETSY_CLIENT_ID`, `ETSY_CLIENT_SECRET` | The Etsy app's keystring and shared secret. |
+| `KLAVIYO_CLIENT_ID`, `KLAVIYO_CLIENT_SECRET` | The Klaviyo OAuth app. |
+| `SHIPPO_CLIENT_ID`, `SHIPPO_CLIENT_SECRET` | The Shippo partner app. Shippo's partner team registers the redirect address. |
+| `FAIRE_CLIENT_ID`, `FAIRE_CLIENT_SECRET` | The Faire app's application ID and secret. |
+
 ### Native Shopify tier on the worker (`/internal/shopify/<operation>`, `/webhooks/shopify`)
 
 docs/requirements/connections.md C-21 to C-24. The App Store app "ZS Business Connections" installs through
@@ -776,6 +792,7 @@ holds `COMPOSIO_API_KEY`, an auth config ID or the service database login.
 | `CONNECTIONS_STATE_SECRET` | 32+ characters, different from the internal secret. Signs the attempt and grant tokens (10 minutes). |
 | `CONNECTIONS_STATE_PREVIOUS_SECRET` | Optional, during a rotation: tokens it signed keep verifying; must differ from the current one. |
 | `ORDER_REPLIES` | `on` or `off`, default `off`; not one of the all-or-none variables. Off, `POST /v1/inbox/order-replies` is a 404 before any limit is charged, except for a repeated key, which still gets its first answer. Deploy the workers, this project and the dashboard before it goes on anywhere. Then turn it on in the workers project first, and off here first. It stays off in production until the rest of the list in connections.md C-32 is done. |
+| `CONNECTIONS_OAUTH_TOOLKITS` | Optional comma list of `etsy`, `klaviyo`, `shippo` and `faire`: what the Connections page offers (`GET /v1/connections/offered`). Empty offers none. Set the provider's keys in the workers project first. |
 | `CONNECTIONS_RETURN_URL` | The dashboard page the callback sends the owner back to (`https://<dashboard host>/account/connections`). |
 | `CONNECTIONS_EMBEDDED_ADDRESS_SECRET` | Optional (32+ characters, must differ from the other connections secrets; the dashboard holds the same value): verifies the dashboard's signed note of the browser's address, so the embedded Shopify app's limits count each browser and not the dashboard's own address (connections.md C-30). Unset: the address the host gives counts, which on Vercel is the dashboard's for every merchant. |
 
