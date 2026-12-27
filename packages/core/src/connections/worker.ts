@@ -3,14 +3,15 @@
 // leases (no tx across I/O), ownership check before uninstall/delete. Logs carry IDs/codes/timings only.
 import { z } from "zod";
 import {
-  CONNECTION_RESULT_MAX_BYTES, isOauthToolkit, normalizeAccountLabel, type ConnectorCompleteResponse, type ConnectorRunResponse,
+  CONNECTION_RESULT_MAX_BYTES, isOauthToolkit, normalizeAccountLabel, type ConnectorCompleteResponse, type ConnectorRunResponse, type OrderLookupAnswer,
 } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
 import { asObj, pgErrCode, qFirst, qHit, safeReport } from "../common.js";
 import type { NativeConnectionRow, NativeRunResult } from "../shopify/native-worker.js";
+import { askStore, type OrderQuestion } from "./order-lookup.js";
 import { OVERRIDE_KEYS, catalogTool, catalogToolkit } from "./catalog.js";
 import { ComposioError, completeDecision, liveDecision, type ComposioAccount, type ComposioClient } from "./composio.js";
-import { oauthTool } from "./oauth/index.js";
+import { oauthProvider, oauthTool } from "./oauth/index.js";
 import { OAUTH_CONNECTION_FIELDS, type OauthConnectionRow, type OauthWorker, type OauthWorkerReport } from "./oauth/worker.js";
 import type { ConnectorLinkResult } from "./port.js";
 import { HOUR, MINUTE, PassLimit, SECOND, createWorkerStore, sqlCols, withDeadline, type PassContext } from "./shared.js";
@@ -37,6 +38,8 @@ type ConnRef = { readonly tenantId: string; readonly connectionId: string };
 type AttemptRef = { readonly tenantId: string; readonly attemptId: string };
 export type ConnectionsWorkerReport =
   | (ConnRef & { readonly kind: "run"; readonly tool: string; readonly code: string; readonly ms: number })
+  /** C-43: `code` never tells a match from no match. */
+  | { readonly kind: "order_lookup"; readonly tenantId: string; readonly connectionId: string | null; readonly toolkit: string; readonly code: string; readonly ms: number }
   | (ConnRef & { readonly kind: "reauthorize"; readonly reason: "provider_status" | "auth_error" })
   | (ConnRef & { readonly kind: "restored" })
   | (ConnRef & { readonly kind: "disconnected"; readonly revokeFailed: boolean })
@@ -64,6 +67,7 @@ export interface ConnectionsWorkerDeps {
   };
   /** C-35: Etsy, Klaviyo, Shippo and Faire. Their rows and attempts never reach Composio. */
   readonly oauth?: OauthWorker;
+  /** C-43. Off by default. */ readonly orderReplies?: boolean;
 }
 export interface ConnectionsPassResult {
   readonly disconnected: number; readonly swept: number; readonly checked: number; readonly composioCalls: number;
@@ -457,6 +461,31 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
     } finally { await db.release("connection_attempts", a); }
   }
 
+  /** C-39: what is left of a connection whose tokens were refused. `renewed`: others took their place since, and the owner has nothing to do. */
+  async function afterRefusal(row: ConnectionRow, generation: string): Promise<"gone" | "reconnect" | "renewed"> {
+    const stands = await markReauthorize(row.tenant_id, row.id, "auth_error", generation);
+    const status = (await loadConnection(row.tenant_id, row.id))?.status;
+    if (status !== "active" && status !== "reauthorize") return "gone"; // disconnected meanwhile
+    return stands || status !== "active" ? "reconnect" : "renewed";
+  }
+  /** C-43: one order of a store on the `oauth` tier, told only to the address that placed it. */
+  function orderLookup(input: OrderQuestion & { readonly toolkit: string }, signal?: AbortSignal): Promise<OrderLookupAnswer> {
+    const { tenantId, toolkit, orderNumber, replyEmail } = input;
+    return askStore({
+      enabled: deps.orderReplies === true, nowMs, known: oauthProvider(toolkit)?.orderLookup?.known(orderNumber) ?? true,
+      connectionOf: () => db.qRow<ConnectionRow>(`SELECT ${CONNECTION_COLUMNS} FROM connections
+        WHERE tenant_id=$1 AND toolkit=$2 AND tier='oauth' AND status IN ('active','reauthorize')`, [tenantId, toolkit]),
+      look: async (row) => {
+        const out = deps.oauth ? await deps.oauth.orderLookup(row, orderNumber, replyEmail, signal) : { kind: "unavailable" as const };
+        if (out.kind === "matched") return { outcome: "matched", connectionId: row.id, orderId: out.orderId, order: out.order };
+        if (out.kind !== "refused") return { outcome: out.kind };
+        const now = await afterRefusal(row, out.generation);
+        return { outcome: now === "gone" ? "not_connected" : now === "reconnect" ? "needs_reconnect" : "unavailable" };
+      },
+      report: (e) => report({ kind: "order_lookup", tenantId, toolkit, ...e }),
+    });
+  }
+
   async function run(
     input: { tenantId: string; connectionId: string; tool: string; arguments: Record<string, unknown> }, signal?: AbortSignal,
   ): Promise<ConnectorRunResponse> {
@@ -501,11 +530,8 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
       const ans = await deps.oauth.run(row, input.tool, args.data, signal);
       if (ans.kind === "ok") return finalize(ans.projected, null);
       if (ans.kind === "refused") {
-        // Tokens renewed since are not the ones that were refused: the owner has nothing to do.
-        const stands = await markReauthorize(row.tenant_id, row.id, "auth_error", ans.generation);
-        const status = (await loadConnection(row.tenant_id, row.id))?.status;
-        if (status !== "active" && status !== "reauthorize") return fail("not_found"); // disconnected meanwhile
-        return fail(stands || status !== "active" ? "connection_needs_reconnect" : "provider_unavailable");
+        const now = await afterRefusal(row, ans.generation);
+        return fail(now === "gone" ? "not_found" : now === "reconnect" ? "connection_needs_reconnect" : "provider_unavailable");
       }
       if (ans.code === "provider_permission_denied") {
         await updConn(row.tenant_id, row.id, "last_error_code='provider_permission_denied', updated_at=$3", [now()], " AND status='active'");
@@ -739,6 +765,6 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
     return { ...result, composioCalls: ctx.calls, failed: failedItems - failedBefore, succeeded: Math.max(0, succeeded), stopped };
   }
 
-  return { link, complete, cancel, run, disconnect, pass, takeNonce, config };
+  return { link, complete, cancel, run, disconnect, orderLookup, pass, takeNonce, config };
 }
 export type ConnectionsWorker = ReturnType<typeof createConnectionsWorker>;

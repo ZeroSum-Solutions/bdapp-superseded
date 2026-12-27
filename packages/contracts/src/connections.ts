@@ -174,5 +174,5 @@ export const connectorRunResponseSchema = z.discriminatedUnion("outcome", [
 export type ConnectorRunResponse = z.infer<typeof connectorRunResponseSchema>;
 export const connectorDisconnectRequestSchema = obj({ tenantId: idSchema, connectionId: idSchema });
 export const connectorDisconnectResponseSchema = obj({ outcome: z.enum(["disconnected", "pending", "not_found"]) });
-export const CONNECTOR_OPERATIONS = Object.freeze(["link", "complete", "cancel", "run", "disconnect"] as const);
+export const CONNECTOR_OPERATIONS = Object.freeze(["link", "complete", "cancel", "run", "disconnect", "order_lookup"] as const);
 export type ConnectorOperation = (typeof CONNECTOR_OPERATIONS)[number];

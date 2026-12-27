@@ -1,6 +1,9 @@
 // Connections C-37..C-41: Etsy Open API v3 (developers.etsy.com, read 2026-12-26).
 import { z } from "zod";
-import { ETSY_TOOLKIT, etsyGetOrderInputSchema, etsyListOrdersInputSchema } from "@zs/contracts";
+import {
+  ETSY_TOOLKIT, ORDER_MAX_SHIPMENTS, etsyGetOrderInputSchema, etsyListOrdersInputSchema, orderStatusSchema, trackingCarrierSchema,
+  trackingNumberSchema, type OrderStatus,
+} from "@zs/contracts";
 import { asObj } from "../../common.js";
 import { count, dateWindow, each, epoch, flag, idText, limitOf, listOf, lower, readRenewableTokens, text } from "./fields.js";
 import { authorizeAddress, formPost, type OauthProvider } from "./provider.js";
@@ -29,6 +32,37 @@ const receipt = z.object({
 const STATUS_QUERY = {
   any: {}, unshipped: { was_paid: true, was_shipped: false, was_canceled: false }, shipped: { was_shipped: true }, canceled: { was_canceled: true },
 } as const;
+
+const shopPath = (shop: string) => `/v3/application/shops/${shop}`;
+
+// C-43. Etsy has no way to ask for less than the whole receipt: what is not named here is dropped at once.
+const placedOrder = z.object({
+  receipt_id: idText, buyer_email: z.string().max(1000).nullable(), status: lower, is_shipped: flag, created_timestamp: epoch,
+  transactions: z.array(z.object({ is_digital: flag })).nullish(),
+  shipments: z.array(z.object({
+    carrier_name: trackingCarrierSchema.nullable().catch(null), tracking_code: trackingNumberSchema.nullable().catch(null), shipment_notification_timestamp: epoch,
+  })).nullish(),
+});
+type PlacedOrder = z.infer<typeof placedOrder>;
+function progressOf({ status, is_shipped: shipped, transactions, shipments }: PlacedOrder): OrderStatus["progress"] {
+  const items = transactions ?? [], sent = (shipments ?? []).length > 0;
+  if (!sent && items.length > 0 && items.every((i) => i.is_digital === true)) return "no_shipping_needed";
+  if (shipped === true) return "shipped";
+  if (shipped === null || sent || status === "fully refunded") return "unknown";
+  return items.some((i) => i.is_digital === false) ? "not_shipped" : "unknown";
+}
+function orderStatusOf(o: PlacedOrder): OrderStatus | undefined {
+  const shipments = o.shipments ?? [];
+  const p = orderStatusSchema.safeParse({
+    name: `#${o.receipt_id}`, placedAt: o.created_timestamp, cancelled: o.status === "canceled", progress: progressOf(o),
+    shipments: shipments.slice(0, ORDER_MAX_SHIPMENTS).map((s) => ({
+      status: o.is_shipped === true || s.shipment_notification_timestamp !== null ? "shipped" : "unknown",
+      parcels: s.carrier_name === null && s.tracking_code === null ? [] : [{ carrier: s.carrier_name, trackingNumber: s.tracking_code, trackingUrl: null }],
+    })),
+    truncated: shipments.length > ORDER_MAX_SHIPMENTS,
+  });
+  return p.success ? p.data : undefined;
+}
 
 export const etsy: OauthProvider = {
   toolkit: ETSY_TOOLKIT,
@@ -61,6 +95,16 @@ export const etsy: OauthProvider = {
       .safeParse(await read({ path: `/v3/application/shops/${me.data.shop_id}` }));
     return shop.success
       ? { externalAccountId: String(shop.data.shop_id), name: shop.data.shop_name, domain: `${shop.data.shop_name.toLowerCase()}.etsy.com` } : undefined;
+  },
+  orderLookup: {
+    known: (number) => /^[1-9][0-9]{0,19}$/.test(number),
+    order: (number, shop) => ({ path: `${shopPath(shop)}/receipts/${number}` }),
+    account: (shop) => ({ path: shopPath(shop) }),
+    isAccount: (data, shop) => String(asObj(data)?.["shop_id"]) === shop,
+    read(data, number) {
+      const p = placedOrder.safeParse(data), order = p.success && p.data.receipt_id === number ? orderStatusOf(p.data) : undefined;
+      return order && { email: p.data!.buyer_email, orderId: number, order };
+    },
   },
   tools: [
     {

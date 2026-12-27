@@ -1,9 +1,10 @@
 // Connections C-35..C-40: the worker side of the `oauth` tier. It alone opens tokens and calls the four
 // providers. No transaction is held across a provider call. Reports carry IDs, codes and statuses only.
 import { createHash, randomBytes } from "node:crypto";
-import { normalizeAccountLabel, type ConnectorCompleteResponse, type OauthToolkit } from "@zs/contracts";
+import { contactEmailInputSchema, normalizeAccountLabel, type ConnectorCompleteResponse, type OauthToolkit, type OrderStatus } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
 import { asObj, qFirst, safeReport } from "../../common.js";
+import { SHOP_DISCONNECTED, eraseOrderReplies } from "../../shopify/order-erasure.js";
 import { SealError, openToken, sealToken, type SealKeys, type Sealed } from "../../shopify/seal.js";
 import type { ConnectorLinkResult } from "../port.js";
 import { HOUR, MINUTE, PassLimit, SECOND, createWorkerStore, fetchBounded, sqlCols, type PassContext } from "../shared.js";
@@ -66,6 +67,10 @@ export type OauthRunResult =
   | { readonly kind: "error"; readonly retryAfterSeconds?: number; readonly code: "not_found" | "invalid_arguments"
     | "provider_rate_limited" | "provider_permission_denied" | "provider_unavailable" }
   /** `generation`: the stored tokens that were refused. Newer ones may have replaced them meanwhile. */
+  | { readonly kind: "refused"; readonly generation: string };
+export type OauthOrderResult =
+  | { readonly kind: "matched"; readonly orderId: string; readonly order: OrderStatus }
+  | { readonly kind: "not_matched" | "permission_denied" | "rate_limited" | "unavailable" }
   | { readonly kind: "refused"; readonly generation: string };
 export type OauthCancelResult = { readonly outcome: "cancelled"; readonly revokeFailed: boolean }
   | { readonly outcome: "not_found" | "unavailable" } | { readonly outcome: "in_progress"; readonly retryAfterSeconds: number };
@@ -440,6 +445,27 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
     return projected === undefined ? { kind: "error", code: "provider_unavailable" } : { kind: "ok", projected };
   }
 
+  /** C-43: the buyer email is compared here and goes no further: no answer, report or error has it. */
+  async function orderLookup(row: OauthConnectionRow, number: string, replyEmail: string, signal?: AbortSignal): Promise<OauthOrderResult> {
+    const s = setup(row.toolkit), find = s?.provider.orderLookup, account = row.external_account_id;
+    if (!s) report({ kind: "oauth_not_configured", toolkit: row.toolkit });
+    if (!s || !find) return { kind: "unavailable" };
+    const out = await withAccess(row, s, async (call) => {
+      try { return find.read(await call(find.order(number, account)), number); } catch (e) {
+        if (!(e instanceof CallFailed) || e.code !== "not_found") throw e;
+        return find.isAccount(await call(find.account(account)), account) ? "none" as const : undefined;
+      }
+    }, undefined, signal);
+    if (out.kind === "refused") return out;
+    if (out.kind === "failed") return { kind: out.code === "forbidden" ? "permission_denied" : out.code === "rate_limited" ? "rate_limited" : "unavailable" };
+    if (out.value === "none") return { kind: "not_matched" };
+    if (!out.value) return { kind: "unavailable" };
+    const { email, orderId, order } = out.value;
+    if (email === null) return { kind: "permission_denied" };
+    const buyer = contactEmailInputSchema.safeParse(email), asked = contactEmailInputSchema.safeParse(replyEmail);
+    return buyer.success && asked.success && buyer.data === asked.data ? { kind: "matched", orderId, order } : { kind: "not_matched" };
+  }
+
   /** C-39: the daily check. It also keeps a 90-day refresh token in use. */
   async function check(row: OauthConnectionRow, pass: PassContext, signal?: AbortSignal): Promise<OauthCheck> {
     const s = setup(row.toolkit);
@@ -456,10 +482,12 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
     const close = async (outcome: "revoked" | "failed") => {
       await service(async (tx) => {
         await tx.query("DELETE FROM connection_credentials WHERE tenant_id=$1 AND connection_id=$2", [row.tenant_id, row.id]);
-        await tx.query(
+        const ended = await tx.query(
           `UPDATE connections SET status='disconnected', account_label=NULL, revoke_outcome=$3, last_error_code=$4, last_checked_at=$5,
              claimed_until=NULL, updated_at=$5 WHERE tenant_id=$1 AND id=$2 AND status='disconnecting'`,
           [row.tenant_id, row.id, outcome, outcome === "failed" ? "revoke_failed" : null, now()]);
+        // C-34: what we drafted from its orders goes with it.
+        if (ended.rowCount === 1) await eraseOrderReplies(tx, { connections: [row], customer: null, note: SHOP_DISCONNECTED }, now());
       });
       return outcome;
     };
@@ -516,6 +544,6 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
     }
   }
 
-  return { has, link, hasAttempt, complete, cancel, run, check, finishDisconnect, sweep, reseal };
+  return { has, link, hasAttempt, complete, cancel, run, orderLookup, check, finishDisconnect, sweep, reseal };
 }
 export type OauthWorker = ReturnType<typeof createOauthWorker>;

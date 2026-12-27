@@ -1,4 +1,4 @@
-// Connections worker env (connections.md C-2, C-3, C-7, C-9, C-21..C-24, C-32, C-42). Never reads process.env.
+// Connections worker env (connections.md C-2, C-3, C-7, C-9, C-21..C-24, C-32, C-42, C-43). Never reads process.env.
 import { OAUTH_TOOLKITS, type OauthToolkit } from "@zs/contracts";
 import { parseSealKeys, type OauthClient, type ShopifySealKeys } from "@zs/core";
 import { z } from "zod";
@@ -19,7 +19,7 @@ const schema = z.object({
   CONNECTIONS_INTERNAL_SECRET: signingSecretVariable(REQ), CONNECTIONS_INTERNAL_PREVIOUS_SECRET: signingSecretVariable(REQ).optional(),
   CONNECTIONS_DATABASE_URL: z.string({ error: REQ }).min(1, REQ), DATABASE_CA_CERT: caCertSchema,
   CONNECTIONS_SHOPIFY_AUTH_CONFIG_ID: z.string({ error: REQ }).regex(/^[A-Za-z0-9_-]{1,128}$/, "must be a Composio auth config ID"),
-  CONNECTIONS_CALLBACK_URL: secureUrlVariable("CONNECTIONS_CALLBACK_URL", REQ),
+  CONNECTIONS_CALLBACK_URL: secureUrlVariable("CONNECTIONS_CALLBACK_URL", REQ), ORDER_REPLIES: switchSchema,
 });
 const nativeSchema = z.object({
   SHOPIFY_CLIENT_ID: z.string({ error: SREQ }).regex(/^[a-f0-9]{32}$/, "must be the app's client ID (32 hex characters)"),
@@ -68,6 +68,7 @@ export interface ConnectionsWorkerRuntimeEnv {
   readonly serviceDatabaseUrl: string; readonly databaseCaCert: string | undefined;
   readonly authConfigIds: Readonly<Record<string, string>>; readonly callbackUrl: string;
   readonly shopify: ShopifyNativeRuntimeEnv | null; readonly oauth: OauthRuntimeEnv | null;
+  /** C-43: the switch of C-32, for the `oauth` tier. */ readonly orderReplies: boolean;
 }
 interface ConnectionsEnv { readonly worker: ConnectionsWorkerRuntimeEnv | null; readonly cronSecret: string | null }
 
@@ -146,7 +147,7 @@ export function parseConnectionsEnv(env: Readonly<Record<string, string | undefi
       internalSecrets: optPair(d.CONNECTIONS_INTERNAL_SECRET, d.CONNECTIONS_INTERNAL_PREVIOUS_SECRET),
       serviceDatabaseUrl: d.CONNECTIONS_DATABASE_URL, databaseCaCert: d.DATABASE_CA_CERT,
       authConfigIds: { shopify: d.CONNECTIONS_SHOPIFY_AUTH_CONFIG_ID }, callbackUrl: d.CONNECTIONS_CALLBACK_URL,
-      shopify: parseShopifyNativeEnv(env), oauth: parseOauthEnv(env),
+      shopify: parseShopifyNativeEnv(env), oauth: parseOauthEnv(env), orderReplies: d.ORDER_REPLIES === "on",
     },
   };
 }

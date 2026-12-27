@@ -1,12 +1,17 @@
 # Connections: one place a business connects its outside accounts
 
-Status: revision 6 (2026-12-27). Built: the managed tier and the native Shopify tier (C-18 to
-C-30), and order replies of revision 5 (C-31 to C-34; matrix: `conformance.md`), which ship switched off;
+Status: revision 7 (2026-12-27). Built: the managed tier and the native Shopify tier (C-18 to
+C-30), and order replies of revisions 5 and 7 (C-31 to C-34, C-43; matrix: `conformance.md`), which ship switched off;
 the Etsy, Klaviyo, Shippo and Faire connections of revision 6 (C-35 to C-42), each off until its keys are set. The App Store listing was submitted on 2026-11-08
 and was awaiting review on 2026-11-20. Code follows this file; a change to a
 numbered rule needs a new revision of this file first. Extends `hub-access.md` (H-1..H-12):
 connection reads are new `/mcp` tools behind a new scope, under the same token guard,
 limits and usage rules. Reuses the connect shapes of `google-calendar.md` (G-1, G-2, G-4).
+
+Revision 7 (2026-12-27, part of ZSB-85): order replies also answer for Etsy. Added: C-43, after C-42. Changed: C-32 (Shopify's
+part only; what holds for every store moved to C-43 in words, not in meaning), C-33 (it asks every store that can answer), C-34 (a disconnect
+of Etsy erases, and one buyer can be erased on request), C-39 (that erasure) and C-42 (`ORDER_REPLIES` in the worker of this tier).
+Unchanged: C-31, the switch, the scopes, the `/mcp` tools. Faire and the one-time code are not in it.
 
 Revision 6 (2026-12-27, ZSB-73 and ZSB-85): Etsy, Klaviyo, Shippo and Faire connect through our own
 OAuth apps, read-only. Added: C-35 to C-42, after C-34, with a third tier, `oauth`. Changed: C-1 (three
@@ -60,7 +65,7 @@ Out of scope for this revision: any toolkit beyond those five (each needs a
 revision that names its tools and passes the pilot checks), writes into outside accounts (the one
 exception is the app uninstalling itself on disconnect, C-13),
 Composio webhooks and triggers, Tool Router sessions, moving Google Calendar onto the port,
-order replies for Etsy and Faire (the next revision), white-label consent, more than one live account per toolkit,
+order replies for Faire and the one-time code (later revisions), white-label consent, more than one live account per toolkit,
 per-token toolkit limits, a usage table and screen for connection runs, a dedicated database
 role for workers (all workers share one pattern today; Known limits).
 
@@ -1167,7 +1172,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   only to the address the order was placed from.
   - **The match.** The *reply address* is the contact's current email, the one the reply will be sent
     to (`delivery.md` D-6), read from the CRM on the server. The *buyer email* is the order's own
-    `email` at Shopify. Both pass `contactEmailInputSchema` (trim, ASCII, lower case; `crm.md` C-2: plus
+    `email` at Shopify, or the receipt's own `buyer_email` at Etsy (C-43). Both pass `contactEmailInputSchema` (trim, ASCII, lower case; `crm.md` C-2: plus
     tags and dots count). The requester matches when both are valid and exactly equal.
   - **What counts for nothing.** The number they quote, a name, a phone, an amount, a postcode, the
     address typed on a request (`submitted_email`, which can differ from the contact's after an owner
@@ -1190,7 +1195,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
     sees that the read failed; the customer sees nothing.
   - Not built: the one-time code to the buyer email, the other way that Q2 allows. A customer who writes
     from another address is answered by a person.
-- **C-32 The order lookup.** Worker operation `order_lookup` (`POST /internal/shopify/order_lookup`),
+- **C-32 The order lookup at Shopify.** Worker operation `order_lookup` (`POST /internal/shopify/order_lookup`),
   body `{tenantId, orderNumber, replyEmail}`, native tier only.
   - **Off by default.** `ORDER_REPLIES` (`on` or `off`, default `off`), in the worker project and in the API project. The worker, when
     off, answers `off` and reads nothing; a worker without the native tier has no such route (404). The API, when off, answers C-33's
@@ -1233,7 +1238,8 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
     from before `addressLocked` (C-33) cannot read a thread that has it.
 - **C-33 The drafted reply.** `POST /v1/inbox/order-replies {contactId, orderNumber}` with an
   `Idempotency-Key`, permission `inbox.drafts`. It runs one action, `inbox.order-reply.draft`, target the new reply, and
-  answers 201 `{actionId, result: {replyId, approvalId, matched, connectionId, orderId}}` (the last two null when not matched). Members only: no
+  answers 201 `{actionId, result: {replyId, approvalId, matched, connectionId, orderId}}` (the last two null when not matched). Which
+  store is asked, and what several answers make together, is C-43. Members only: no
   automation token has a scope for it, and it can never be a proposal (`approvals.md` A-5).
   - The API checks that it is switched on (404, C-32), reads the contact's address (409 `no_email` without one) and the plan (409 `plan_read_only`, PL-8), charges
     C-12's two buckets, asks the worker, and only then opens the action's transaction. No transaction is held while Shopify answers. A retry with the
@@ -1243,6 +1249,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   - **When the store cannot be read** nothing is written. `off`, and an API without the native tier: 404. `not_connected`: 409
     `store_not_connected`. `needs_reconnect`: 409 `store_needs_reconnect`. `permission_denied`: 409 `order_access_denied`.
     `rate_limited`, or a full bucket: 429. `busy` or `unavailable`, or a worker that does not answer: 503.
+    With no store that could answer, it is 409 `store_not_connected` before a limit is charged.
   - In the transaction, for a matched order, it locks the connection and requires it to be `active` (409
     `store_not_connected`) and unchanged since the lookup began (409 `concurrent_update`, C-34). Then it locks the contact and checks that the address is still the one the worker compared
     (409 `concurrent_update`). Otherwise nothing is written. Then it writes the reply (`draft`) and its send proposal together
@@ -1324,6 +1331,13 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
     lookup began is refused (409 `concurrent_update`).
   - If any part fails, nothing is erased, the event is not recorded and Shopify gets a 500, so it sends the event again.
   - The contact stays: it came from the business's own website, not from Shopify.
+  - **Etsy.** Etsy sends no such event. Its drafted replies are erased the same way, by the same code, in two cases:
+    - *The shop is disconnected* (C-39). The transaction that deletes the sealed tokens and ends the row also erases every reply drafted from that
+      connection's orders. If the erasure fails, the row stays `disconnecting` and the pass tries again.
+    - *A buyer asks the business.* An operator runs `db:hosted-order-erase` with the tenant and the buyer's email, or order numbers. Like `customers/redact` it locks the
+      tenant's `oauth` Etsy connections, moves their `updated_at` and erases that buyer's replies, so a lookup in flight drafts nothing. It has a dry run, and never
+      prints or records the address or a number: only how many replies.
+    - The withdrawn proposal's note says which it was.
   - **Agent tasks are not covered yet.** A task of type `order_reply` (`agents.md` G-27) would keep the contact, the connection and
     Shopify's order ID in its row, its actions and their events. Nothing queues or works one today, and no agent or seat may draft an
     order reply. Whoever turns that on extends this erasure first. It takes a migration: the service role may only read `agent_tasks`, its guard
@@ -1394,6 +1408,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   - Disconnect and cancel revoke at the provider, then delete the sealed tokens. Etsy, Klaviyo
     and Faire document a revoke call. Shippo documents none: the tokens are deleted, `revoke_outcome` is
     `failed` and the screen tells the owner to remove the app in Shippo.
+  - The transaction that ends a disconnected row erases the order replies drafted from it (C-34).
   - A revoke that fails for a passing reason is tried again by the pass for 24 hours. Then the tokens are deleted
     and the row ends `disconnected` with `revoke_outcome` `failed`. For an attempt that was never confirmed the 24 hours
     count from the end of its link. This clean-up also runs while the tier has no keys.
@@ -1425,6 +1440,38 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
     stops the API at start. `GET /v1/connections/offered` gives owners that list and the dashboard shows only those.
   - A toolkit opens on production after its pilot run on a real account and, for Etsy and Faire, the
     provider's approval of the app.
+  - The worker of this tier reads `ORDER_REPLIES` too, the same variable as C-32 with the same default.
+- **C-43 Order replies from Etsy, and from more than one store (added 2026-12-27).** C-31, C-33 and C-34 hold as they stand.
+  - **The operation.** `order_lookup` on the connections worker (`POST /internal/connections/order_lookup`), body
+    `{tenantId, toolkit: "etsy", orderNumber, replyEmail}`, signed like the others. It gives the answers of C-32, with the same bounds. Off by default:
+    `off`, and nothing is read. It loads the connection by `tenant_id`, tier `oauth` and toolkit; none is `not_connected`, one in `reauthorize` is
+    `needs_reconnect`, and Etsy is not called for either. After Etsy answers, the connection is read again as in C-32.
+  - **The number.** Etsy's order number is taken to be the `receipt_id`: 1 to 20 digits, not starting with 0. Any other
+    number cannot be an Etsy order: `not_matched`, with no call.
+  - **The read.** One `GET` of that receipt under the connected shop, a path that C-40 already has. Etsy cannot be asked for less than the whole receipt. The worker takes
+    from it only the fields named here and keeps none of the rest.
+  - **`not_matched` needs a complete answer.** It is said when the receipt was read and its buyer email is another one, or when Etsy
+    answers 404 for the receipt and a read of the shop itself then succeeds and is the connected shop. A 404 alone could be a shop that is gone. Any
+    other doubt is `unavailable`: a receipt with another ID, a missing `buyer_email` field, one that is not text, or no usable date.
+  - **A hidden email is not a mismatch.** Etsy sends `buyer_email: null` until it grants the app access to it. That is `permission_denied`, so nobody is told that
+    their order was not found.
+  - **Compare in the worker.** The buyer email never leaves it: not in an answer, a log, an error or a table.
+  - **Failures.** Tokens that Etsy refuses move the row to `reauthorize` by C-39's rules and answer `needs_reconnect`. A 403 is `permission_denied` and leaves
+    the row alone. A 429 is `rate_limited`. Everything else is `unavailable`.
+  - **The order in our words.** `name` is `#` and the number. `placedAt` is the created time. `cancelled` is Etsy's status `canceled`. Progress is the first that holds: only digital items
+    and no shipment, `no_shipping_needed`; marked shipped, `shipped`; a shipment on an order not marked shipped, or a full refund, `unknown`; a physical item,
+    `not_shipped`; otherwise `unknown`. Each Etsy shipment is one shipment with at most one parcel (carrier and tracking number, C-32's bounds) and is `shipped` when Etsy gives the
+    time it told the buyer, or when the order is marked shipped, else `unknown`. Etsy gives no tracking link, so none is made up.
+  - **More than one store.** The API asks each store that the business has connected and that can answer: Shopify on the native tier, and Etsy where `CONNECTIONS_OAUTH_TOOLKITS` has it. A row in
+    `reauthorize` counts. One request is charged once, however many stores it asks, and they are asked side by side.
+    - Exactly one match is the answer, whatever the other store said: only the buyer's own mailbox gets it.
+    - Two matches are no match, as two orders with one name are (C-31).
+    - With no match, one store that could not be read makes the whole request fail (C-33), since the order may be there. When several
+      failed, the first of this list is told: switched off, needs reconnecting, access denied, rate limited, unavailable, not connected.
+    - Only when every store said `not_matched` is the customer told so.
+    - The draft is bound to the connection that matched, and requires that it was there, and has not moved, since before the stores were asked.
+  - **Logs.** One `order_lookup` line as in C-32, with the toolkit.
+  - Deploy order: the workers first, then the API. A worker from before this revision has no such route, which reads as a store that does not answer (503).
 
 ## Acceptance
 
@@ -1443,13 +1490,21 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   an hour access token, a forced refresh rotates both; uninstall wipes the tokens and flips the
   connection; the three compliance webhooks and a bad HMAC behave as C-24; every C-27 case passes.
 
+## Known limits (revision 7)
+
+- Never tried against a live Etsy shop. That the number a buyer sees is the `receipt_id` is an assumption: Etsy's reference does not say so. Were it wrong, no order would be found, or
+  another buyer's order, whose email does not match. Try it in the pilot before turning it on.
+- A business with two stores and one of them unreadable cannot tell a customer "no match", even when the number only fits the other.
+- Shopify and Etsy can each hold an order with the same number from one buyer. That buyer is answered by a person.
+- A shop order placed as a guest or through Etsy's own mail relay may show an address that the customer does not write from. A person answers.
+
 ## Known limits (revision 6)
 
 - Never tried against a live account of any of the four. The shapes come from each provider's published documentation. A
   surprise fails closed.
 - Two documentation conflicts are open, each held in one constant or function: Etsy names two hosts for its token
   call, and Faire shows both snake case and camel case for its token request and does not say how several scopes are written.
-- Etsy hides `buyer_email` unless it grants the app access. No tool shows it.
+- Etsy hides `buyer_email` unless it grants the app access, case by case. No tool shows it. Until then every Etsy order reply is refused (`order_access_denied`).
 - A Shippo shipment shows no carrier name (its label record has none), so tracking asks for the carrier.
 - Klaviyo names come from the provider's screen, so two accounts of one organization look alike before confirming.
 - Faire gives no order total, and lists orders oldest first: by default the last 30 days, one page of up to 50, with
@@ -1461,7 +1516,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
 - Never tried against a live store. How Shopify's `name:` search treats a prefix, a suffix or a leading `#`, and what a denied
   `email` looks like on API `2026-10`, come from its documentation and community reports. A surprise fails closed: no match or an
   error, never a disclosure. Try it on the preview store before turning it on.
-- Native tier only. A store on the managed tier answers `not_connected`: its credentials show no buyer email (C-17).
+- For Shopify, native tier only. A store on the managed tier answers `not_connected`: its credentials show no buyer email (C-17).
 - A number that more than 50 names loosely match is never decided (`unavailable`); a person answers that customer.
 - A valid but unusual buyer address (non-ASCII, quoted local part) never matches.
 - A member could tell an unknown number from another buyer's order in two ways: the two answers take different time (one
@@ -1548,7 +1603,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   `CONNECTIONS_INTERNAL_PREVIOUS_SECRET` (optional), `CONNECTIONS_DATABASE_URL`,
   `CONNECTIONS_SHOPIFY_AUTH_CONFIG_ID`, `CONNECTIONS_CALLBACK_URL`,
   `CONNECTIONS_CRON_SCHEDULE`.
-  Revision 6 adds the names in C-42, each optional.
+  Revision 6 adds the names in C-42, each optional. Revision 7 adds `ORDER_REPLIES` (optional, C-43; a project that runs both workers sets it once).
 - API project: `CONNECTIONS_WORKER_URL`, `CONNECTIONS_ENV`, `CONNECTIONS_INTERNAL_SECRET`,
   `CONNECTIONS_INTERNAL_PREVIOUS_SECRET` (optional), `CONNECTIONS_STATE_SECRET`,
   `CONNECTIONS_STATE_PREVIOUS_SECRET` (optional), `CONNECTIONS_RETURN_URL`, `ORDER_REPLIES` (optional, C-32). The four secrets,

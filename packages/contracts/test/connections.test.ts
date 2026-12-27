@@ -32,6 +32,10 @@ describe("connections contracts (C-1, C-4..C-6, C-10, C-12, C-14, C-16, C-18)", 
     const req = { tenantId: ID, orderNumber: "1001", replyEmail: "ada@example.com" };
     expect(C.shopifyOrderLookupRequestSchema.parse({ ...req, replyEmail: " Ada@Example.com " }).replyEmail).toBe("ada@example.com");
     chk(C.shopifyOrderLookupRequestSchema, [req], [{ ...req, verified: true }, { ...req, replyEmail: "x" }, { ...req, tenantId: "x" }]);
+    // C-43: the same question, and only of a store the connections worker can ask.
+    const etsy = { ...req, toolkit: "etsy" };
+    chk(C.connectorOrderLookupRequestSchema, [etsy], [req, { ...etsy, toolkit: "shopify" }, { ...etsy, toolkit: "faire" }, { ...etsy, verified: true },
+      { ...etsy, orderNumber: "1 OR 2" }, { ...etsy, replyEmail: "x" }]);
     const link = (n: number) => `https://track.example.com/${"a".repeat(n - 26)}`;
     chk(C.trackingUrlSchema, ["https://track.example.com/a?b=1", link(500)], [link(501), "http://track.example.com/", "https://u:p@track.example.com/",
       "https://royalmail.com@track.example.com/", "https://a.myshopify.com/1", "https://A.MyShopify.com./1", "https://myshopify.com/1",

@@ -65,6 +65,10 @@ describe("oauth connection cards", () => {
       .toEqual([false, true, false]);
     expect(gone).toContain("Reconnecting is not available here right now.");
     expect(gone).not.toContain("until you reconnect it");
+    // C-34: only Etsy's orders are quoted in drafts, and both dialogs say that those go.
+    const erases = (["etsy", "klaviyo", "shippo", "faire"] as const).filter((k) =>
+      [oauthWords(k).disconnect, oauthWords(k).reconnect].every((l) => l.some((line) => line.includes("are erased here"))));
+    expect(erases).toEqual(["etsy"]);
     const ended = text(card("shippo", { connections: [conn("shippo", { status: "disconnected", accountLabel: null, revokeFailed: true })] }));
     expect(ended).toContain("Shippo account");
     expect(ended).toContain("We deleted our key. To end the app's access, remove it in your Shippo settings.");

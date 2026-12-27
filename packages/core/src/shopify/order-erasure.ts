@@ -9,7 +9,8 @@ import { SEND_REPLY_ACTION } from "../inbox/replies.js";
 export const ERASED = "[erased]";
 const eraserActor = serviceActor("shopify-order-erasure");
 const js = (v: unknown) => JSON.stringify(v);
-const NOTE = "The store asked us to erase this order";
+const STORE_ASKED = "The store asked us to erase this order", BUYER_ASKED = "The buyer asked us to erase this order";
+export const SHOP_DISCONNECTED = "The shop was disconnected";
 // Words that people type about a reply and its proposals. Each goes whole: it can name the order in any way.
 const TYPED: ReadonlySet<string | null> = new Set(["body", "note", "decisionNote", "revokeNote"]);
 /** Blanks what was typed, and every other string that holds the reply's text, at any depth. A proposal gets its ordinary summary. */
@@ -37,6 +38,7 @@ export interface OrderCustomer { readonly orderIds: readonly string[]; readonly 
 /** The store's connections, and which customer: null is every order of the store. */
 export interface OrderScope {
   readonly connections: readonly { readonly tenant_id: string; readonly id: string }[]; readonly customer: OrderCustomer | null;
+  /** What the withdrawn proposals say. */ readonly note?: string;
 }
 interface HeldReply { readonly id: string; readonly draft: string; readonly orderId: string; readonly number: string }
 /** Order replies whose order data is still here, by tenant. An erased one names no connection any more. */
@@ -54,7 +56,7 @@ export async function heldOrderReplies(tx: Transaction, { connections, customer 
 
 /** C-34: what was erased, by tenant. The caller holds the connections' locks and records the webhook in the same transaction. */
 export async function eraseOrderReplies(tx: Transaction, scope: OrderScope, now: Date) {
-  const held = (await heldOrderReplies(tx, scope)).filter((h) => h.replies.length > 0);
+  const note = scope.note ?? STORE_ASKED, held = (await heldOrderReplies(tx, scope)).filter((h) => h.replies.length > 0);
   for (const { tenantId: t, replies } of held) {
     const ids = replies.map((r) => r.id);
     // Lock order everywhere: approval, event, delivery, reply. Whoever decides, sends or proposes now commits first and is then found
@@ -68,12 +70,12 @@ export async function eraseOrderReplies(tx: Transaction, scope: OrderScope, now:
     await tx.query(
       `UPDATE approvals SET status='revoked', revoked_by=$3, revoked_at=$4, revoke_note=$5
         WHERE tenant_id=$1 AND target_type='inbox_reply' AND target_id=ANY($2::uuid[]) AND status IN ('pending','approved')`,
-      [t, ids, eraserActor(t), now, NOTE]);
+      [t, ids, eraserActor(t), now, note]);
     // Only a send's payload is the server's own (approvals.md A-16). Any other proposal keeps what the caller sent, whatever that is.
     await rewrite<{ action_type: string; target_id: string; decision_note: string | null; revoke_note: string | null }>(tx, "approvals",
       `target_type='inbox_reply' AND target_id=ANY($2::uuid[]) AND (summary<>$3 OR decision_note IS NOT NULL OR revoke_note<>$4 OR action_type<>$5)`,
-      [t, ids, ORDER_REPLY_SUMMARY, NOTE, SEND_REPLY_ACTION],
-      (r) => ({ summary: ORDER_REPLY_SUMMARY, decision_note: r.decision_note && ERASED, revoke_note: r.revoke_note === NOTE ? NOTE : r.revoke_note && ERASED,
+      [t, ids, ORDER_REPLY_SUMMARY, note, SEND_REPLY_ACTION],
+      (r) => ({ summary: ORDER_REPLY_SUMMARY, decision_note: r.decision_note && ERASED, revoke_note: r.revoke_note === note ? note : r.revoke_note && ERASED,
         ...(r.action_type === SEND_REPLY_ACTION ? {} : { payload: { replyId: r.target_id } }) }));
     // An event not taken in yet never will be; one being taken in commits its delivery before this returns.
     await tx.query(
@@ -113,6 +115,18 @@ export async function eraseOrderReplies(tx: Transaction, scope: OrderScope, now:
       [t, js(events.map((e) => ({ id: e.id, payload: blank(e.payload, textOf(replyOf.get(e.action_id)!)) })))]);
   }
   return held;
+}
+
+/**
+ * C-34: Etsy sends no privacy event, so an operator erases one buyer. The mark moves first, as in `customers/redact`: an answer that
+ * is on its way is then not drafted. Answers how many replies were erased.
+ */
+export async function eraseEtsyBuyer(tx: Transaction, tenantId: string, customer: OrderCustomer, now: Date): Promise<number> {
+  const connections = await qAll<{ tenant_id: string; id: string }>(tx,
+    "SELECT tenant_id, id FROM connections WHERE tenant_id=$1 AND tier='oauth' AND toolkit='etsy' ORDER BY id FOR UPDATE", [tenantId]);
+  await tx.query(`UPDATE connections SET updated_at=greatest($2, updated_at + interval '1 microsecond')
+    WHERE tenant_id=$1 AND tier='oauth' AND toolkit='etsy' AND status='active'`, [tenantId, now]);
+  return (await eraseOrderReplies(tx, { connections, customer, note: BUYER_ASKED }, now)).reduce((n, h) => n + h.replies.length, 0);
 }
 
 const ORDER_ID = /^(?:gid:\/\/shopify\/Order\/)?([0-9]{1,20})$/;

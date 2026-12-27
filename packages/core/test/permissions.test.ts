@@ -288,6 +288,10 @@ beforeAll(async () => {
   const pageId = await env.seedPage(env.a, publicResourceId);
   const owner = await env.addMember(env.a, "owner"), os = env.session(env.a, owner.userId, extra());
   const contactId = (await os.upsertContact({ displayName: "Ada", email: "ada@example.com" }, randomUUID())).result.contact.id;
+  // An order reply needs a connected store before it says anything else.
+  await env.rows(`INSERT INTO connections (tenant_id,id,tier,toolkit,external_account_id,account_domain,account_label,status,connected_by,
+      last_checked_at,created_at,updated_at) VALUES ($1,$2,'native','shopify','1','matrix.myshopify.com','Shop','active',$3,$4,$4,$4)`,
+  [env.a, randomUUID(), owner.memberId, NOW]);
   const dealId = (await os.createDeal({ contactId, pipelineId, stageId: stageIds[0]!, title: "Ring" }, randomUUID())).result.id;
   const siteId = (await os.createSite({ name: "Main" }, randomUUID())).result.id;
   const releaseId = (await os.publishSite(siteId, { spec }, randomUUID())).result.release.id;

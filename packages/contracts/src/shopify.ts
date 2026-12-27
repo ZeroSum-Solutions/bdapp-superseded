@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { shopDomainSchema } from "./connections.js";
 import { contactEmailInputSchema } from "./crm.js";
+import { ETSY_TOOLKIT } from "./oauth-toolkits.js";
 import { actionOutSchema, httpsUrl, idSchema, instantSchema, intRange, obj, str, targetCmd } from "./primitives.js";
 
 /** Native Shopify tier (connections.md C-21..C-33). */
@@ -145,6 +146,10 @@ export const shopifyOrderLookupResponseSchema = z.discriminatedUnion("outcome", 
   }),
 ]);
 export type ShopifyOrderLookupResponse = z.infer<typeof shopifyOrderLookupResponseSchema>;
+/** C-43: the same question to a store of the `oauth` tier, over the connections worker, with the same answers. */
+export const connectorOrderLookupRequestSchema = obj({ ...shopifyOrderLookupRequestSchema.shape, toolkit: z.enum([ETSY_TOOLKIT]) });
+export const connectorOrderLookupResponseSchema = shopifyOrderLookupResponseSchema;
+export type OrderLookupAnswer = ShopifyOrderLookupResponse;
 
 /** C-33: the drafted order reply. The stored action holds IDs, the number asked for and the outcome, never the order. */
 export const ORDER_REPLY_DRAFT_ACTION = "inbox.order-reply.draft";

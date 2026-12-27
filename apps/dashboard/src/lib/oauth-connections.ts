@@ -49,6 +49,8 @@ export function oauthWords(toolkit: OauthToolkit) {
   const { account, reads } = PROVIDERS[toolkit], name = toolkitName(toolkit), back = returnWords(toolkit);
   const alreadyConnected = `This business already has a ${name} ${account} connected.`;
   const canRevoke = toolkit !== "shippo";
+  /** C-34: ending a shop's connection erases the replies that quote its orders. */
+  const erased = toolkit === "etsy" ? ["Replies drafted from its orders are erased here. Emails already sent stay sent."] : [];
   const removeIt = `To end the app's access, remove it in your ${name} settings.`;
   const revokeFailed = canRevoke
     ? `We deleted our key, but ${name} did not confirm it ended our access. ${removeIt}`
@@ -60,11 +62,12 @@ export function oauthWords(toolkit: OauthToolkit) {
     disconnect: [
       canRevoke ? `Disconnecting deletes our key and asks ${name} to end our access.` : "Disconnecting deletes our key.",
       `Agents can no longer read this ${account}'s ${reads}.`,
+      ...erased,
       canRevoke ? `If ${name} does not confirm, we tell you how to end the access yourself.` : removeIt,
     ],
     reconnect: [
       `Reconnect disconnects the current link first, then sends you to ${name} to approve the app again.`,
-      `You confirm the ${account} again when you come back.`,
+      `You confirm the ${account} again when you come back.`, ...erased,
     ],
     disconnecting: canRevoke ? `Deleting our key and asking ${name} to end our access.` : "Deleting our key.",
     readBlocked: `${name} is blocking agents from reading this ${account}. Check the app's permissions in your ${name} settings.`,

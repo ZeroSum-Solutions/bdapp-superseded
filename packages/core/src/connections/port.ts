@@ -2,8 +2,9 @@
 import {
   CONNECTOR_OPERATIONS, connectorCancelRequestSchema, connectorCancelResponseSchema, connectorCompleteRequestSchema,
   connectorCompleteResponseSchema, connectorDisconnectRequestSchema, connectorDisconnectResponseSchema,
-  connectorLinkRequestSchema, connectorLinkResponseSchema, connectorRunRequestSchema, connectorRunResponseSchema,
-  type ConnectorCompleteResponse, type ConnectorLinkResponse, type ConnectorOperation, type ConnectorRunResponse,
+  connectorLinkRequestSchema, connectorLinkResponseSchema, connectorOrderLookupRequestSchema, connectorOrderLookupResponseSchema,
+  connectorRunRequestSchema, connectorRunResponseSchema,
+  type ConnectorCompleteResponse, type ConnectorLinkResponse, type ConnectorOperation, type ConnectorRunResponse, type OrderLookupAnswer,
 } from "@zs/contracts";
 import type { z } from "zod";
 import { ComposioError } from "./composio.js";
@@ -19,6 +20,7 @@ export type ConnectorCompleteRequest = z.infer<typeof connectorCompleteRequestSc
 export type ConnectorCancelRequest = z.infer<typeof connectorCancelRequestSchema>;
 export type ConnectorRunRequest = z.infer<typeof connectorRunRequestSchema>;
 export type ConnectorDisconnectRequest = z.infer<typeof connectorDisconnectRequestSchema>;
+export type ConnectorOrderLookupRequest = z.infer<typeof connectorOrderLookupRequestSchema>;
 export type ConnectorCancelResponse = z.infer<typeof connectorCancelResponseSchema>;
 export type ConnectorDisconnectResponse = z.infer<typeof connectorDisconnectResponseSchema>;
 /** C-4: `beforeProvider` travels in a header outside the strict contract for independent API/worker deploys. */
@@ -31,15 +33,17 @@ export interface ConnectorPort {
   cancel(request: ConnectorCancelRequest, signal?: AbortSignal): Promise<ConnectorCancelResponse>;
   run(request: ConnectorRunRequest, signal?: AbortSignal): Promise<ConnectorRunResponse>;
   disconnect(request: ConnectorDisconnectRequest, signal?: AbortSignal): Promise<ConnectorDisconnectResponse>;
+  /** C-43. */ orderLookup(request: ConnectorOrderLookupRequest, signal?: AbortSignal): Promise<OrderLookupAnswer>;
 }
 
-type WorkerOps = Pick<ConnectionsWorker, "link" | "complete" | "cancel" | "run" | "disconnect">;
+type WorkerOps = Pick<ConnectionsWorker, "link" | "complete" | "cancel" | "run" | "disconnect" | "orderLookup">;
 const RPC = {
   link: [connectorLinkRequestSchema, connectorLinkResponseSchema],
   complete: [connectorCompleteRequestSchema, connectorCompleteResponseSchema],
   cancel: [connectorCancelRequestSchema, connectorCancelResponseSchema],
   run: [connectorRunRequestSchema, connectorRunResponseSchema],
   disconnect: [connectorDisconnectRequestSchema, connectorDisconnectResponseSchema],
+  order_lookup: [connectorOrderLookupRequestSchema, connectorOrderLookupResponseSchema],
 } as const;
 const MAX_RESPONSE_BYTES = 256 * 1024;
 
@@ -50,12 +54,13 @@ export function createHttpConnectorPort(config: HttpConnectorPortConfig): Connec
   return {
     link: (r, s) => call<ConnectorLinkResult>("link", r, connectorLinkResponseSchema, s,
       (h, out) => (out.outcome === "refused" && h.get(BEFORE_PROVIDER_HEADER) === "1" ? { ...out, beforeProvider: true as const } : out)),
-    complete: rpc("complete"), cancel: rpc("cancel"), run: rpc("run"), disconnect: rpc("disconnect"),
+    complete: rpc("complete"), cancel: rpc("cancel"), run: rpc("run"), disconnect: rpc("disconnect"), orderLookup: rpc("order_lookup"),
   };
 }
 export const createLocalConnectorPort = (w: WorkerOps): ConnectorPort => ({
   link: (r, s) => w.link(r, s), complete: (r, s) => w.complete(r, s), cancel: (r, s) => w.cancel(r, s),
   run: (r, s) => w.run(r, s), disconnect: (r, s) => w.disconnect(r, s),
+  orderLookup: (r, s) => w.orderLookup(r, s),
 });
 export const isConnectorOperation = (v: string): v is ConnectorOperation => (CONNECTOR_OPERATIONS as readonly string[]).includes(v);
 
@@ -65,6 +70,7 @@ export async function handleConnectorOperation(
 ): Promise<{ readonly status: 200 | 400 | 502; readonly body: unknown; readonly headers?: Readonly<Record<string, string>> }> {
   try {
     const out = await dispatchRpc(RPC[operation][0], async (d, s) => {
+      if (operation === "order_lookup") return worker.orderLookup(d, s);
       if (operation !== "link") return worker[operation](d, s);
       return await worker.link(d, s);
     }, rawBody, signal);

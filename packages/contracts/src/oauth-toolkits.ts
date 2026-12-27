@@ -86,7 +86,7 @@ export const isOauthAccountDomain = (toolkit: OauthToolkit, domain: string): boo
 
 /** C-39, C-40: what an owner reads before connecting and before disconnecting. */
 export const OAUTH_RETENTION_LINES: Readonly<Record<OauthToolkit, string>> = Object.freeze({
-  etsy: "We read orders only. Disconnecting asks Etsy to end our access and deletes our key to your shop.",
+  etsy: "We read orders only. Disconnecting asks Etsy to end our access and deletes our key to your shop and any reply drafted from its orders.",
   klaviyo: "We read campaigns, lists and metrics only. Disconnecting asks Klaviyo to end our access and deletes our key to your account.",
   shippo: "Shippo has one permission for every app, so its screen also mentions buying labels. We only read shipments and tracking. "
     + "Disconnecting deletes our key; to end the app's access at Shippo, remove it in your Shippo settings.",

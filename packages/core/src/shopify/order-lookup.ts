@@ -7,6 +7,7 @@ import {
 } from "@zs/contracts";
 import { z } from "zod";
 import { asObj } from "../common.js";
+import { askStore } from "../connections/order-lookup.js";
 import type { ShopifyClient, ShopifyFailure } from "./client.js";
 import { FIND_ORDER_FIRST, findOrderQuery, findOrderSearch, orderStatusQuery } from "./orders.js";
 
@@ -119,26 +120,8 @@ export function createOrderLookup<Row extends { readonly shop_id: string }>(deps
     return order ? { outcome: "matched", connectionId: conn.id, orderId, order } : { outcome: "unavailable" };
   }
 
-  return async function orderLookup(input: OrderLookupInput, signal?: AbortSignal): Promise<Answer> {
-    const started = deps.nowMs();
-    let connectionId: string | null = null;
-    const report = (code: string) => deps.report({ tenantId: input.tenantId, connectionId, code, ms: Math.max(0, deps.nowMs() - started) });
-    const answer = async (): Promise<Answer> => {
-      if (!deps.enabled) return { outcome: "off" };
-      const conn = await deps.connectionOf(input.tenantId);
-      connectionId = conn?.id ?? null;
-      if (!conn) return { outcome: "not_connected" };
-      if (conn.status !== "active") return { outcome: "needs_reconnect" };
-      const out = await look(input, conn, signal);
-      if (out.outcome !== "matched" && out.outcome !== "not_matched") return out;
-      // A disconnect, an uninstall or another store that committed meanwhile wins over the order.
-      const after = await deps.connectionOf(input.tenantId);
-      if (!after || after.id !== conn.id || after.external_account_id !== conn.external_account_id) return { outcome: "not_connected" };
-      return after.status === "active" ? out : { outcome: "needs_reconnect" };
-    };
-    // A database that fails is a line in the log too, and still an error for the caller.
-    const out = await answer().catch((err: unknown) => { report("failed"); throw err; });
-    report(out.outcome === "matched" || out.outcome === "not_matched" ? "answered" : out.outcome);
-    return out;
-  };
+  return (input: OrderLookupInput, signal?: AbortSignal): Promise<Answer> => askStore({
+    enabled: deps.enabled, nowMs: deps.nowMs, connectionOf: () => deps.connectionOf(input.tenantId),
+    look: (conn) => look(input, conn, signal), report: (e) => deps.report({ tenantId: input.tenantId, ...e }),
+  });
 }

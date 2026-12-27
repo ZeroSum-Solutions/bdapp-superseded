@@ -1,7 +1,7 @@
 // Connections C-35..C-41: what one OAuth provider needs to say about itself. The worker owns the flow;
 // a provider only describes requests and reads answers. Reads are GET on a fixed list of paths (C-40).
 import type { z } from "zod";
-import type { OauthToolkit } from "@zs/contracts";
+import type { OauthToolkit, OrderStatus } from "@zs/contracts";
 
 export interface OauthClient { readonly id: string; readonly secret: string }
 export interface OauthTokens { readonly access: string; readonly refresh: string | null; readonly expiresInSeconds: number | null }
@@ -19,6 +19,16 @@ export interface OauthTool {
   readonly project: (data: unknown, input: Record<string, unknown>) => unknown;
   readonly listPath: readonly string[];
 }
+/** C-43: how one order is found by the number that a buyer sees. */
+export interface OauthOrderLookup {
+  /** Whether an order here can have this number at all. */ readonly known: (number: string) => boolean;
+  readonly order: (number: string, externalAccountId: string) => OauthRead;
+  /** Read when the order is not there: an account that is gone gives the same answer as an unknown order. */
+  readonly account: (externalAccountId: string) => OauthRead;
+  readonly isAccount: (data: unknown, externalAccountId: string) => boolean;
+  /** Undefined: not a usable answer about this order. `email: null`: the provider hides it from us. */
+  readonly read: (data: unknown, number: string) => { readonly email: string | null; readonly orderId: string; readonly order: OrderStatus } | undefined;
+}
 export interface OauthProvider {
   readonly toolkit: OauthToolkit;
   readonly pkce: boolean;
@@ -35,6 +45,7 @@ export interface OauthProvider {
   readonly headers: (input: { client: OauthClient; access: string }) => Readonly<Record<string, string>>;
   readonly identity: (read: OauthReader, access: string) => Promise<OauthIdentity | undefined>;
   readonly tools: readonly OauthTool[];
+  readonly orderLookup?: OauthOrderLookup;
 }
 
 export class OauthPathRefused extends Error { constructor(toolkit: string) { super(`${toolkit}: path is not on the read list`); this.name = "OauthPathRefused"; } }

@@ -146,6 +146,22 @@ workers, then the API. An older worker ignores holds and would send a held messa
 go after the API. Nobody uses the stop until the old API's last request has ended (30 seconds). To roll back, roll back the API only, and first settle the tenants that are stopped or
 have held messages: the older API can neither resume them nor stop their agents (G-28 has the steps).
 
+## Erase one buyer's Etsy order replies
+
+Etsy sends no privacy event, so when a buyer asks a business to forget an order, an operator runs
+`db:hosted-order-erase` (`src/hosted-order-erase.ts`; connections.md C-34). It erases every reply that was
+drafted from that buyer's Etsy orders in one tenant, and withdraws the proposals to send them. Emails already
+sent stay sent. Name the buyer by `--email`, by `--order` (as often as needed), or both. The email finds
+replies by the address they were drafted for. The guards, the backup and the receipt are those of
+`db:hosted-plan-grant`. Output and receipts hold the tenant and how many replies, never the address or a number.
+Your shell's history does hold them: delete that line afterwards.
+
+```sh
+mise exec -- pnpm --filter @zs/api db:hosted-order-erase --tenant <uuid> --email <address> --order <number> --dry-run
+mise exec -- pnpm --filter @zs/api db:hosted-order-erase --tenant <uuid> --email <address> --order <number> \
+  --apply --backup ~/Backups/zs-business/<ref>-<date>.dump --receipt ~/Backups/zs-business/receipts/<file>.json
+```
+
 ## Environment
 
 | Variable | Meaning |
@@ -297,7 +313,7 @@ The verifiers (`createHs256Verifier`, `createJwksVerifier`) and the steps above 
 | `GET /v1/inbox/threads?limit&(cursor|offset)` | page of `ThreadSummary`, latest activity first: one `customer` thread (`c_<contactId>`) per contact with a website request or a reply that is not discarded, one `visitor` thread (`v_<intakeItemId>`) per request not linked to a contact. Owners and staff |
 | `GET /v1/inbox/threads/:threadId` | the summary plus `phone`, `entries` (requests and replies, oldest first, the latest 200) and `olderEntries`; 400 for a malformed ID, 404 for an unknown or another tenant's thread. Owners and staff |
 | `POST /v1/inbox/replies` `{ contactId, body, subject? }` | 201 draft reply (body 1..5000 characters, subject one line 1..200, default "Message from <business name>"), plus a pending approval to send it (`inbox.reply.send`, see `/v1/approvals`); 403 for another tenant's contact. Owners and staff |
-| `POST /v1/inbox/order-replies` `{ contactId, orderNumber }` | 201 `{ actionId, result: { replyId, approvalId, matched, connectionId, orderId } }`: looks the order up in the connected native Shopify store and drafts a fixed-text reply plus its pending approval (connections.md C-33). `matched` is true only when the customer's email is the address the order was placed from; otherwise the draft names no order. 409 `no_email`, `plan_read_only`, `store_not_connected`, `store_needs_reconnect`, `order_access_denied` or `concurrent_update` (the customer's address changed meanwhile), 429, 503, and 404, with no limit charged, while `ORDER_REPLIES` is off (a repeated key still gets its first answer), or when the API has no native Shopify tier. Owners and staff. A matched reply can go only to that address. While the customer has another one or none, proposing, approving and sending it are 409 `order_reply_address`, and the delivery worker sends nothing (C-33) |
+| `POST /v1/inbox/order-replies` `{ contactId, orderNumber }` | 201 `{ actionId, result: { replyId, approvalId, matched, connectionId, orderId } }`: looks the order up in every connected store that can answer (native Shopify, and Etsy where `CONNECTIONS_OAUTH_TOOLKITS` offers it; connections.md C-43) and drafts a fixed-text reply plus its pending approval (connections.md C-33). `matched` is true only when the customer's email is the address the order was placed from; otherwise the draft names no order. 409 `no_email`, `plan_read_only`, `store_not_connected`, `store_needs_reconnect`, `order_access_denied` or `concurrent_update` (the customer's address changed meanwhile), 429, 503, and 404, with no limit charged, while `ORDER_REPLIES` is off (a repeated key still gets its first answer), or when the API has no store that can answer an order. Owners and staff. A matched reply can go only to that address. While the customer has another one or none, proposing, approving and sending it are 409 `order_reply_address`, and the delivery worker sends nothing (C-33) |
 | `POST /v1/inbox/replies/:id/approve` `{ destination? }` | 200 approved reply: approves the reply's open approval (proposing a new one if it expired or was withdrawn) and runs the send as this owner, writing one outbox event `message.send_requested` with the exact subject and text and the bound `destination` (approvals.md A-16); a same-key retry replays. 409 `not_draft` (with `status`), `no_email`, or `approved_by_other` (with `approvedBy`) when another owner approved it and must finish the send. 409 `destination_changed` (with the current `destination` and the new `approvalId`, and `replyId` for a redrafted copy) when the customer's address is not the one the proposal bound or the optional `destination` names: the stale proposal is withdrawn and a new one proposed, so approving again sends to the current address. A reply about a matched order is the exception: while the customer's address is not the matched one it is 409 `order_reply_address`, and nothing is withdrawn, proposed or redrafted; the way forward is a new `POST /v1/inbox/order-replies`. Owners only. Nothing is sent here (M3d) |
 | `POST /v1/inbox/replies/:id/discard` `{}` | 200 discarded reply, and its pending approval withdrawn where the caller may; 409 `not_draft` (with `status`). Owners and staff |
 | `GET /v1/approvals?[status&]limit&(cursor|offset)` | page of approvals, newest first (approvals.md A-11, A-17). `status=pending` leaves out expired requests before the page is cut; the other values are the stored status. Each record carries the exact `payload`, the `send` view for a reply (bound address, subject, text), `contact` (the customer's id and name) and `requester` (a member with role and email, an agent, or a named service). Owners see all, staff only their own requests |
@@ -778,7 +794,7 @@ required ones, and the `CONNECTIONS_` variables above. Errors name the variable,
 | `SHOPIFY_TOKEN_SEAL_KEY_PREVIOUS`, `SHOPIFY_TOKEN_SEAL_KEY_PREVIOUS_ID` | Optional pair, during a rotation: opens rows sealed with the old key. |
 | `SHOPIFY_API_VERSION` | Pinned Admin API version, default `2026-10` (a quarterly release). |
 | `SHOPIFY_PLAN_GRACE_DAYS` | Days of grace on a Shopify-billed plan (1 to 30, default 7). |
-| `ORDER_REPLIES` | `on` or `off`, default `off`. On, the worker answers the order lookup of connections.md C-32. Leave it off in production until the three conditions there are met. Setting it alone does not turn the tier on. The API project has the same switch (below). |
+| `ORDER_REPLIES` | `on` or `off`, default `off`. On, the worker answers the order lookup of connections.md C-32, and the connections worker answers the one for Etsy (C-43): one variable for both. Leave it off in production until the three conditions there are met. Setting it alone does not turn a tier on. The API project has the same switch (below). |
 | `ZS_TARGET_REF`, `SUPABASE_SERVICE_ROLE_KEY` | The Supabase project and its `service_role` key, for the hub the worker makes for a new merchant. |
 | `HUB_SIGN_IN_URL` | The dashboard's `/auth/confirm` URL (`https://<dashboard>/auth/confirm`). The worker builds the one-time sign-in link from it: `?token_hash=<generated>&type=magiclink&next=/`. |
 
@@ -1014,6 +1030,7 @@ against the pinned Supabase Root 2021 CA.
    `verify`) with ids and role facts only; errors are redacted, and the key is never printed.
    To include a plan in a client retainer or the operator's own tenant without a subscription,
    `db:hosted-plan-grant` takes the same guards ("Grant a plan to a tenant"); it needs no key.
+   So does `db:hosted-order-erase` ("Erase one buyer's Etsy order replies").
 5. **Deploy.** From the repo root (`.vercelignore` keeps secrets and build output out of the
    upload), with `VERCEL_TOKEN` in the environment:
    ```sh
@@ -1045,7 +1062,7 @@ against the pinned Supabase Root 2021 CA.
    | Project | Build command | Output |
    |---|---|---|
    | API (`prj_rQtMc5wZyNnH6MnVmFvfRwFepawQ`) | `pnpm build:vercel` | One Node 24 function from `src/vercel.ts` for every path. No cron functions, no crons. **The build fails while any `*_CRON_SCHEDULE` is set**, so a deploy cannot drop a live cron unnoticed. |
-   | Workers (`prj_9lJeWdmlzOJ8WMx99PaCU7l8UGdl`) | `pnpm build:vercel:worker` | Twenty-seven functions, `/cron/delivery`, `/cron/billing`, `/cron/calendar`, `/cron/activepieces`, `/cron/followup`, `/cron/connections`, `/cron/outreach`, `/cron/intake-sweep`, `/cron/approval-alerts`, the five `/internal/connections/<operation>` routes, the ten `/internal/shopify/<operation>` routes with `/webhooks/shopify`, and the two `/internal/sign-up/<operation>` routes, each reached only by its exact path (anchored routes, `^/cron/<name>$`), and the `crons` from the `*_CRON_SCHEDULE` build variables. No API app: any other path matches no route and is a 404. |
+   | Workers (`prj_9lJeWdmlzOJ8WMx99PaCU7l8UGdl`) | `pnpm build:vercel:worker` | Twenty-eight functions, `/cron/delivery`, `/cron/billing`, `/cron/calendar`, `/cron/activepieces`, `/cron/followup`, `/cron/connections`, `/cron/outreach`, `/cron/intake-sweep`, `/cron/approval-alerts`, the six `/internal/connections/<operation>` routes, the ten `/internal/shopify/<operation>` routes with `/webhooks/shopify`, and the two `/internal/sign-up/<operation>` routes, each reached only by its exact path (anchored routes, `^/cron/<name>$`), and the `crons` from the `*_CRON_SCHEDULE` build variables. No API app: any other path matches no route and is a 404. |
 
    `build-vercel.mjs <api|worker> [dir]` cleans only its default `.vercel/output`; a directory
    given as `dir` must not exist or be empty, or the script stops before writing anything.
