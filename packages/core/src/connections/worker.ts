@@ -498,7 +498,11 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
       if (!deps.oauth) return fail("provider_unavailable");
       const ans = await deps.oauth.run(row, input.tool, args.data, signal);
       if (ans.kind === "ok") return finalize(ans.projected, null);
-      if (ans.code === "connection_needs_reconnect") await markReauthorize(row.tenant_id, row.id, "auth_error");
+      if (ans.kind === "refused") {
+        // Tokens renewed since are not the ones that were refused: the owner has nothing to do.
+        const stands = await markReauthorize(row.tenant_id, row.id, "auth_error", ans.generation);
+        return fail(stands || (await loadConnection(row.tenant_id, row.id))?.status !== "active" ? "connection_needs_reconnect" : "provider_unavailable");
+      }
       if (ans.code === "provider_permission_denied") {
         await updConn(row.tenant_id, row.id, "last_error_code='provider_permission_denied', updated_at=$3", [now()], " AND status='active'");
       }
@@ -543,15 +547,18 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
   }
 
   /** C-8: auth_error outranks provider_status; disconnecting/disconnected rows never move. */
-  async function markReauthorize(tenantId: string, id: string, reason: "provider_status" | "auth_error"): Promise<void> {
+  async function markReauthorize(tenantId: string, id: string, reason: "provider_status" | "auth_error", generation: string | null = null): Promise<boolean> {
     const moved = await db.qOne(
       `UPDATE connections SET status='reauthorize', reauthorize_reason=$3::connection_reauthorize_reason,
          last_checked_at=$4, updated_at=$4,
          last_error_code=CASE WHEN last_error_code='provider_permission_denied' THEN NULL ELSE last_error_code END
        WHERE tenant_id=$1 AND id=$2
-         AND (status='active' OR ($3::text='auth_error' AND status='reauthorize' AND reauthorize_reason='provider_status'))`,
-      [tenantId, id, reason, now()]);
+         AND (status='active' OR ($3::text='auth_error' AND status='reauthorize' AND reauthorize_reason='provider_status'))
+         AND ($5::bigint IS NULL OR EXISTS (SELECT 1 FROM connection_credentials c
+           WHERE c.tenant_id=$1 AND c.connection_id=$2 AND c.generation=$5::bigint))`,
+      [tenantId, id, reason, now(), generation]);
     if (moved) report({ kind: "reauthorize", tenantId, connectionId: id, reason });
+    return moved;
   }
 
   async function finishDisconnect(
@@ -673,13 +680,13 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
     if (!oauth) return;
     await db.each<ConnectionRow>(ctx, "connections", CONNECTION_FIELDS, "tier='oauth' AND status='disconnecting'", "updated_at, id", [],
       async (row) => { if ((await finishDisconnect(row, ctx, signal)) === "disconnected") result.disconnected += 1; });
-    const swept = await oauth.sweep(ctx, config.sweepGraceMs, signal);
-    result.swept += swept.swept; failedItems += swept.failed;
+    await oauth.sweep(ctx, config.sweepGraceMs, (out) => { if (out === "swept") result.swept += 1; else failedItems += 1; }, signal);
+    await oauth.reseal(ctx);
     await db.each<OauthConnectionRow>(ctx, "connections", OAUTH_CONNECTION_FIELDS,
       "tier='oauth' AND status='active' AND last_checked_at <= $4", "last_checked_at, id", [later(-config.healthIntervalMs)], async (row) => {
         const ids = { tenantId: row.tenant_id, connectionId: row.id }, found = await oauth.check(row, ctx, signal);
         result.checked += 1;
-        if (found === "reauthorize") return markReauthorize(row.tenant_id, row.id, "auth_error");
+        if (typeof found === "object") { await markReauthorize(row.tenant_id, row.id, "auth_error", found.refused); return; }
         if (found === "ok") {
           await updConn(row.tenant_id, row.id, `last_checked_at=$3, updated_at=$3,
             last_error_code=CASE WHEN last_error_code=ANY($4::text[]) THEN NULL ELSE last_error_code END`, [now(), TRANSIENT_CODES], " AND status='active'");
@@ -696,7 +703,9 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
 
   async function pass(callerSignal?: AbortSignal): Promise<ConnectionsPassResult> {
     const failedBefore = failedItems, failedChecksBefore = failedChecks;
-    const ctx: PassContext = { deadline: nowMs() + config.passMs, calls: 0, maxCalls: config.passMaxCalls };
+    // C-9: each tier leaves time for the next, so a slow Composio cannot keep the oauth tier waiting for ever.
+    const until = (share: number) => started + config.passMs * (deps.oauth ? share : 1), started = nowMs();
+    const ctx: PassContext = { deadline: until(0.6), calls: 0, maxCalls: config.passMaxCalls };
     const signal = withDeadline(callerSignal, config.passMs);
     const result = { disconnected: 0, swept: 0, checked: 0 };
     let stopped: ConnectionsPassResult["stopped"] = null;
@@ -711,8 +720,8 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
         "last_checked_at, id", [later(-config.healthIntervalMs)],
         async (row) => { await healthCheck(row, ctx, signal); result.checked += 1; });
     } catch (e) { if (!(e instanceof PassLimit)) throw e; stopped = e.why; report({ kind: "pass_stopped", why: e.why }); }
-    if (deps.native) { try { await deps.native.pass({ deadline: ctx.deadline }); } catch (e) { if (!(e instanceof PassLimit)) throw e; } }
-    try { await oauthPass({ deadline: ctx.deadline, calls: 0, maxCalls: config.passMaxCalls }, result, signal); } catch (e) {
+    if (deps.native) { try { await deps.native.pass({ deadline: until(0.8) }); } catch (e) { if (!(e instanceof PassLimit)) throw e; } }
+    try { await oauthPass({ deadline: until(1), calls: 0, maxCalls: config.passMaxCalls }, result, signal); } catch (e) {
       if (!(e instanceof PassLimit)) throw e;
       stopped ??= e.why; report({ kind: "pass_stopped", why: e.why });
     }

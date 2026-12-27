@@ -47,6 +47,7 @@ export interface ConnectionsApiEnv {
 
 export function parseConnectionsApiEnv(env: Readonly<Record<string, string | undefined>>): ConnectionsApiEnv | null {
   const given = CONNECTIONS_API_VARIABLES.filter((n) => env[n] !== undefined && env[n] !== "");
+  const oauthToolkits = parseOffered(env["CONNECTIONS_OAUTH_TOOLKITS"]);
   if (given.length === 0) return null;
   const parsed = apiSchema.safeParse(Object.fromEntries(given.map((n) => [n, env[n]])));
   if (!parsed.success) throw new Error(formatIssues(parsed.error));
@@ -61,6 +62,6 @@ export function parseConnectionsApiEnv(env: Readonly<Record<string, string | und
     workerUrl: d.CONNECTIONS_WORKER_URL, env: d.CONNECTIONS_ENV, internalSecret: d.CONNECTIONS_INTERNAL_SECRET,
     stateSecrets: optPair(d.CONNECTIONS_STATE_SECRET, d.CONNECTIONS_STATE_PREVIOUS_SECRET),
     returnUrl: d.CONNECTIONS_RETURN_URL, embeddedAddressSecret: d.CONNECTIONS_EMBEDDED_ADDRESS_SECRET ?? null,
-    orderReplies: on.data.ORDER_REPLIES === "on", oauthToolkits: parseOffered(env["CONNECTIONS_OAUTH_TOOLKITS"]),
+    orderReplies: on.data.ORDER_REPLIES === "on", oauthToolkits,
   };
 }

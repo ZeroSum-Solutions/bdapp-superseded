@@ -25,7 +25,7 @@ let h: ApiHarness, staff: MemberSetup, composio: FakeComposio, fake: FakeOauth;
 const build = (oauthToolkits?: readonly OauthToolkit[], on = true): App => {
   const time = makeClock(Date.parse(NOW));
   const oauth = createOauthWorker({
-    service: (work) => asService(h.database.servicePool, work), newId: randomUUID, clock: time, fetch: fake.fetch,
+    service: (work) => asService(h.database.servicePool, work), newId: randomUUID, clock: time, sleep: async () => undefined, fetch: fake.fetch,
     config: { clients: OAUTH_CLIENTS, sealKeys: parseSealKeys({ current: TOKEN_KEY, currentId: "k1" }), callbackUrl: CALLBACK_URL },
   });
   return createApp({
@@ -112,6 +112,7 @@ describe("the oauth tier's environment (C-42)", () => {
     const list = (v: string) => parseConnectionsApiEnv({ ...API, CONNECTIONS_OAUTH_TOOLKITS: v })?.oauthToolkits;
     expect([list(""), list("etsy"), list("etsy, faire")]).toEqual([[], ["etsy"], ["etsy", "faire"]]);
     expect(parseConnectionsApiEnv({ CONNECTIONS_OAUTH_TOOLKITS: "etsy" })).toBeNull();
+    expect(() => parseConnectionsApiEnv({ CONNECTIONS_OAUTH_TOOLKITS: "etsy,amazon" })).toThrow("CONNECTIONS_OAUTH_TOOLKITS");
     checkBadEnv(parseConnectionsApiEnv, API, [[{ CONNECTIONS_OAUTH_TOOLKITS: "etsy,amazon" }, "CONNECTIONS_OAUTH_TOOLKITS"]]);
   });
 

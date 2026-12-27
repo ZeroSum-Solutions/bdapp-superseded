@@ -12,7 +12,7 @@ import { oauthProvider, oauthTool } from "./index.js";
 import { readUrl, type OauthClient, type OauthPost, type OauthProvider, type OauthRead, type OauthTokens } from "./provider.js";
 
 const CALL_TIMEOUT_MS = 6 * SECOND, CODE_LEASE_MS = 8 * SECOND, ROW_LEASE_MS = MINUTE, LOCK_MS = 15 * SECOND;
-const REFRESH_AHEAD_MS = 5 * MINUTE, REVOKE_GIVE_UP_MS = 24 * HOUR;
+const REFRESH_AHEAD_MS = 5 * MINUTE, REVOKE_GIVE_UP_MS = 24 * HOUR, BUSY_POLL_MS = 250, BUSY_POLLS = 20, RESEAL_MAX = 100;
 const TOKEN_BYTES = 64 * 1024, READ_BYTES = 4 * 1024 * 1024;
 const OPEN_ATTEMPT = "status IN ('started','verified','cancelling')";
 const BLANK = "verifier_sealed=NULL, verifier_key_id=NULL, access_sealed=NULL, access_key_id=NULL, refresh_sealed=NULL, refresh_key_id=NULL";
@@ -33,11 +33,11 @@ interface AttemptRow extends SealedPair {
   external_account_id: string | null; account_domain: string | null; account_label: string | null;
   revoke_outcome: "revoked" | "failed" | null; claimed_until: Date | null; expires_at: Date;
 }
-interface CredentialRow extends SealedPair { access_sealed: string; access_key_id: string; generation: string }
+interface CredentialRow extends SealedPair { access_sealed: string; access_key_id: string; held_until: Date | null; generation: string }
 const PAIR = ["access_sealed", "access_key_id", "access_expires_at", "refresh_sealed", "refresh_key_id"] as const;
 const ATTEMPT_FIELDS = ["tenant_id", "id", "connection_id", "toolkit", "state_hash", "status", "session_presented_at", "verifier_sealed",
   "verifier_key_id", ...PAIR, "external_account_id", "account_domain", "account_label", "revoke_outcome", "claimed_until", "expires_at"] as const;
-const ATTEMPT_COLUMNS = sqlCols(ATTEMPT_FIELDS), CREDENTIAL_COLUMNS = `${sqlCols(PAIR)}, generation::text AS generation`;
+const ATTEMPT_COLUMNS = sqlCols(ATTEMPT_FIELDS), CREDENTIAL_COLUMNS = `${sqlCols(PAIR)}, held_until, generation::text AS generation`;
 
 export type OauthStep = "exchange" | "refresh" | "revoke" | "read";
 export type OauthWorkerReport =
@@ -46,10 +46,11 @@ export type OauthWorkerReport =
   | { readonly kind: "oauth_not_configured"; readonly toolkit: string };
 export interface OauthWorkerDeps {
   readonly service: <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>;
-  readonly clock: { now(): Date }; readonly newId: () => string;
+  readonly clock: { now(): Date }; readonly newId: () => string; readonly sleep: (ms: number) => Promise<void>;
   readonly config: {
     readonly clients: Partial<Readonly<Record<OauthToolkit, OauthClient>>>;
-    readonly sealKeys: SealKeys;
+    /** Null when the tier is not set up: what is left is still given up on and cleaned after 24 hours. */
+    readonly sealKeys: SealKeys | null;
     /** C-5: the one callback every provider has registered. */
     readonly callbackUrl: string;
   };
@@ -63,10 +64,12 @@ class CallFailed extends Error {
 export type OauthRunResult =
   | { readonly kind: "ok"; readonly projected: unknown }
   | { readonly kind: "error"; readonly retryAfterSeconds?: number; readonly code: "not_found" | "invalid_arguments"
-    | "connection_needs_reconnect" | "provider_rate_limited" | "provider_permission_denied" | "provider_unavailable" };
+    | "provider_rate_limited" | "provider_permission_denied" | "provider_unavailable" }
+  /** `generation`: the stored tokens that were refused. Newer ones may have replaced them meanwhile. */
+  | { readonly kind: "refused"; readonly generation: string };
 export type OauthCancelResult = { readonly outcome: "cancelled"; readonly revokeFailed: boolean }
   | { readonly outcome: "not_found" | "unavailable" } | { readonly outcome: "in_progress"; readonly retryAfterSeconds: number };
-export type OauthCheck = "ok" | "reauthorize" | "forbidden" | "rate_limited" | "unavailable" | "not_configured";
+export type OauthCheck = "ok" | "forbidden" | "rate_limited" | "unavailable" | "not_configured" | { readonly refused: string };
 
 const sha = (v: string) => createHash("sha256").update(v, "utf8").digest("base64url");
 const isTransient = (status: number) => status === 0 || status === 408 || status === 429 || status >= 500;
@@ -84,16 +87,21 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
 
   const setup = (toolkit: string): { provider: OauthProvider; client: OauthClient } | null => {
     const provider = oauthProvider(toolkit), client = provider && config.clients[provider.toolkit];
-    return provider && client ? { provider, client } : null;
+    return provider && client && config.sealKeys ? { provider, client } : null;
   };
   // C-38: a sealed value opens only for its own tenant, connection and column.
   const sealContext = (tenantId: string, connectionId: string, column: "access" | "refresh" | "verifier") =>
     ({ shopId: `oauth:${tenantId.toLowerCase()}:${connectionId.toLowerCase()}`, column });
-  const seal = (t: string, c: string, column: "access" | "refresh" | "verifier", value: string) =>
-    sealToken(config.sealKeys, sealContext(t, c, column), value);
+  const seal = (t: string, c: string, column: "access" | "refresh" | "verifier", value: string) => {
+    if (!config.sealKeys) throw new SealError("No token key");
+    return sealToken(config.sealKeys, sealContext(t, c, column), value);
+  };
   function unseal(t: string, c: string, column: "access" | "refresh" | "verifier", text: string | null, keyId: string | null): string | null {
     if (text === null || keyId === null) return null;
-    try { return openToken(config.sealKeys, sealContext(t, c, column), { text, keyId }); } catch (e) {
+    try {
+      if (!config.sealKeys) throw new SealError("No token key");
+      return openToken(config.sealKeys, sealContext(t, c, column), { text, keyId });
+    } catch (e) {
       if (!(e instanceof SealError)) throw e;
       report({ kind: "oauth_unsealable", tenantId: t, connectionId: c });
       return null;
@@ -117,7 +125,7 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
       { timeoutMs: CALL_TIMEOUT_MS, ...(signal ? { signal } : {}), maxBytes: TOKEN_BYTES });
     const status = res.ok ? res.status : 0;
     if (status !== 200) report({ kind: "oauth_call_failed", toolkit, step, status: res.status ?? 0 });
-    return { status, data: res.ok && res.json.ok ? res.json.value : undefined };
+    return { status, data: res.ok && res.json.ok ? res.json.value : undefined, retryAfterSeconds: res.ok ? retryAfter(res.headers) : undefined };
   }
   async function get(p: OauthProvider, client: OauthClient, access: string, read: OauthRead, signal?: AbortSignal): Promise<unknown> {
     const res = await fetchBounded(doFetch, readUrl(p, read), { method: "GET", headers: { accept: "application/json", ...p.headers({ client, access }) } },
@@ -198,14 +206,23 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
       if (e.code === "unavailable") return refused("provider_unavailable");
     }
     // C-37: no account to name. The access is ended here; what fails is left to the pass.
-    if (!who) { await cancel(input, signal); return refused("not_connected"); }
+    if (!who) {
+      await endAttempt(input, ["started"], signal);
+      return (await storedAnswer(gate)) ?? refused("not_connected");
+    }
     const label = normalizeAccountLabel(who.name) ?? who.domain;
     const moved = await db.qOne(
       `UPDATE connection_oauth_attempts SET status='verified', external_account_id=$3, account_domain=$4, account_label=$5, updated_at=$6
-       WHERE tenant_id=$1 AND id=$2 AND status IN ('started','verified') AND access_sealed IS NOT NULL`,
+       WHERE tenant_id=$1 AND id=$2 AND status='started' AND access_sealed IS NOT NULL`,
       [gate.tenant_id, gate.id, who.externalAccountId, who.domain, label, now()]);
     return moved ? verifiedAnswer({ external_account_id: who.externalAccountId, account_domain: who.domain, account_label: label })
-      : refused("invalid_attempt");
+      : (await storedAnswer(gate)) ?? refused("invalid_attempt");
+  }
+  /** Another callback for the same attempt may have named the account first. Its answer stands. */
+  async function storedAnswer(a: Pick<AttemptRow, "tenant_id" | "id">): Promise<ConnectorCompleteResponse | null> {
+    const row = await db.qRow<AttemptRow>(
+      `SELECT ${ATTEMPT_COLUMNS} FROM connection_oauth_attempts WHERE tenant_id=$1 AND id=$2 AND status='verified'`, [a.tenant_id, a.id]);
+    return row && verifiedAnswer(row);
   }
   const verifiedAnswer = (a: Pick<AttemptRow, "external_account_id" | "account_domain" | "account_label">): ConnectorCompleteResponse => ({
     outcome: "verified", composioAccountId: null, externalAccountId: a.external_account_id!, accountDomain: a.account_domain!, accountLabel: a.account_label!,
@@ -221,6 +238,12 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
     if (ans.status !== 200) return refused(isTransient(ans.status) ? "provider_unavailable" : "not_connected");
     const tokens = s.provider.tokens(ans.data);
     if (!tokens) { report({ kind: "oauth_call_failed", toolkit: a.toolkit, step: "exchange", status: 200 }); return refused("provider_unavailable"); }
+    if (s.provider.refresh && tokens.refresh === null) {
+      // It would end within the hour with nothing to renew it.
+      report({ kind: "oauth_call_failed", toolkit: a.toolkit, step: "exchange", status: 200 });
+      if (s.provider.revoke) await send(a.toolkit, "revoke", s.provider.revoke.request({ client: s.client, ...tokens }), signal);
+      return refused("not_connected");
+    }
     const p = sealPair(a.tenant_id, a.connection_id, tokens);
     const status = (await db.qRow<{ status: string }>(
       `UPDATE connection_oauth_attempts SET access_sealed=$3, access_key_id=$4, refresh_sealed=$5, refresh_key_id=$6, access_expires_at=$7,
@@ -267,11 +290,16 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
     return outcome;
   }
 
-  async function cancel(input: { tenantId: string; attemptId: string }, signal?: AbortSignal): Promise<OauthCancelResult> {
+  const cancel = (input: { tenantId: string; attemptId: string }, signal?: AbortSignal) =>
+    endAttempt(input, ["started", "verified", "cancelling"], signal);
+  async function endAttempt(
+    input: { tenantId: string; attemptId: string }, from: readonly AttemptRow["status"][], signal?: AbortSignal,
+  ): Promise<OauthCancelResult> {
     const gate = await service(async (tx): Promise<AttemptRow | OauthCancelResult> => {
       const a = await loadAttempt(tx, input.tenantId, input.attemptId);
       if (!a || a.status === "confirmed") return { outcome: "not_found" };
       if (a.status === "cancelled" || a.status === "swept") return { outcome: "cancelled", revokeFailed: a.revoke_outcome === "failed" };
+      if (!from.includes(a.status)) return { outcome: "not_found" };
       const leased = a.claimed_until !== null && a.claimed_until.getTime() > nowMs(), until = leased ? a.claimed_until : later(ROW_LEASE_MS);
       await tx.query("UPDATE connection_oauth_attempts SET status='cancelling', claimed_until=$3, updated_at=$4 WHERE tenant_id=$1 AND id=$2",
         [a.tenant_id, a.id, until, now()]);
@@ -286,14 +314,15 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
   }
 
   type Ref = Pick<OauthConnectionRow, "tenant_id" | "id" | "toolkit">;
-  type Access = { kind: "ok"; token: string; generation: string; refreshed: boolean } | { kind: "reauth" | "unavailable" };
-  const loadCredential = (r: Ref) => db.qRow<CredentialRow>(
+  type Access = { kind: "ok"; token: string; generation: string; refreshed: boolean } | { kind: "reauth"; generation: string }
+    | { kind: "unavailable"; retryAfterSeconds?: number };
+  const loadCredential = (r: Pick<Ref, "tenant_id" | "id">) => db.qRow<CredentialRow>(
     `SELECT ${CREDENTIAL_COLUMNS} FROM connection_credentials WHERE tenant_id=$1 AND connection_id=$2`, [r.tenant_id, r.id]);
   const openAccess = (r: Ref, c: CredentialRow) => unseal(r.tenant_id, r.id, "access", c.access_sealed, c.access_key_id);
   const endsWithin = (c: CredentialRow, ms: number) => c.access_expires_at !== null && c.access_expires_at.getTime() - nowMs() <= ms;
 
   /** C-39: one holder per connection, for a refresh or a disconnect. */
-  async function withLock<T>(r: Ref, work: (c: CredentialRow) => Promise<T>): Promise<T | "busy" | "none"> {
+  async function withLock<T>(r: Pick<Ref, "tenant_id" | "id">, work: (c: CredentialRow) => Promise<T>): Promise<T | "busy" | "none"> {
     const holder = deps.newId();
     const c = await db.qRow<CredentialRow>(
       `UPDATE connection_credentials SET held_until=$3, holder=$4 WHERE tenant_id=$1 AND connection_id=$2
@@ -316,19 +345,24 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
     if (!seen) return { kind: "unavailable" };
     const fresh = usable(seen, REFRESH_AHEAD_MS);
     if (fresh) return fresh;
-    if (!s.provider.refresh || seen.refresh_sealed === null) return { kind: "reauth" };
+    // Only tokens that the provider refused or that ended ask for a reconnect. Ones that do not open are our problem.
+    if (!s.provider.refresh || seen.refresh_sealed === null) {
+      return usable(seen, 0) ?? (seen.generation === rejected || endsWithin(seen, 0)
+        ? { kind: "reauth", generation: seen.generation } : { kind: "unavailable" });
+    }
     const refreshRequest = s.provider.refresh;
     const out = await withLock(r, async (c): Promise<Access> => {
       const already = usable(c, REFRESH_AHEAD_MS);
       if (already) return already;
       const refresh = unseal(r.tenant_id, r.id, "refresh", c.refresh_sealed, c.refresh_key_id);
-      if (refresh === null) return { kind: "reauth" };
+      if (refresh === null) return usable(c, 0) ?? { kind: "unavailable" };
       count(pass);
       const ans = await send(r.toolkit, "refresh", refreshRequest({ client: s.client, refresh }), signal);
       const tokens = ans.status === 200 ? s.provider.tokens(ans.data) : undefined;
       if (!tokens) {
         const dead = ans.status >= 400 && ans.status < 500 && asObj(ans.data)?.["error"] === "invalid_grant";
-        return dead ? { kind: "reauth" } : usable(c, 0) ?? { kind: "unavailable" };
+        return dead ? { kind: "reauth", generation: c.generation } : usable(c, 0)
+          ?? { kind: "unavailable", ...(ans.status === 429 && ans.retryAfterSeconds !== undefined ? { retryAfterSeconds: ans.retryAfterSeconds } : {}) };
       }
       const p = sealPair(r.tenant_id, r.id, { ...tokens, refresh: tokens.refresh ?? refresh });
       const kept = await db.qRow<{ generation: string }>(
@@ -340,30 +374,48 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
       return { kind: "ok", token: tokens.access, generation: kept.generation, refreshed: true };
     });
     if (out === "none") return { kind: "unavailable" };
-    return out === "busy" ? usable(seen, 0) ?? { kind: "unavailable" } : out;
+    if (out !== "busy") return out;
+    // Someone else is renewing it. A token that still works will do; otherwise wait for theirs.
+    const still = usable(seen, 0);
+    if (still) return still;
+    for (let asked = 0; asked < BUSY_POLLS && !signal?.aborted; asked += 1) {
+      await deps.sleep(BUSY_POLL_MS);
+      const c = await loadCredential(r), renewed = c && usable(c, 0);
+      if (renewed) return renewed;
+      if (!c || c.held_until === null || c.held_until.getTime() <= nowMs()) break;
+    }
+    return { kind: "unavailable" };
   }
 
   /** Runs reads with a live token. A first 401 on a token that can be renewed gets one refresh and one more try. */
   async function withAccess<T>(
     r: Ref, s: { provider: OauthProvider; client: OauthClient }, work: (get: (read: OauthRead) => Promise<unknown>, token: string) => Promise<T>,
     pass?: PassContext, signal?: AbortSignal,
-  ): Promise<{ kind: "ok"; value: T } | { kind: "failed"; code: FailCode; retryAfterSeconds?: number }> {
+  ): Promise<{ kind: "ok"; value: T } | { kind: "refused"; generation: string }
+    | { kind: "failed"; code: Exclude<FailCode, "auth">; retryAfterSeconds?: number }> {
     let rejected: string | null = null;
     for (;;) {
       const a: Access = await access(r, s, rejected, pass, signal);
-      if (a.kind !== "ok") return { kind: "failed", code: a.kind === "reauth" ? "auth" : "unavailable" };
+      if (a.kind === "reauth") return { kind: "refused", generation: a.generation };
+      if (a.kind === "unavailable") {
+        return a.retryAfterSeconds === undefined ? { kind: "failed", code: "unavailable" }
+          : { kind: "failed", code: "rate_limited", retryAfterSeconds: a.retryAfterSeconds };
+      }
       try {
         return { kind: "ok", value: await work((read) => { count(pass); return get(s.provider, s.client, a.token, read, signal); }, a.token) };
       } catch (e) {
         if (!(e instanceof CallFailed)) throw e;
-        if (e.code === "auth" && !a.refreshed && rejected === null) { rejected = a.generation; continue; }
+        if (e.code === "auth") {
+          if (a.refreshed || rejected !== null) return { kind: "refused", generation: a.generation };
+          rejected = a.generation; continue;
+        }
         return { kind: "failed", code: e.code, ...(e.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: e.retryAfterSeconds }) };
       }
     }
   }
 
   const RUN_CODES = {
-    auth: "connection_needs_reconnect", forbidden: "provider_permission_denied", not_found: "not_found",
+    forbidden: "provider_permission_denied", not_found: "not_found",
     bad_request: "invalid_arguments", rate_limited: "provider_rate_limited", unavailable: "provider_unavailable",
   } as const;
   /** C-40, C-41: `args` were parsed by the tool's own input schema. */
@@ -373,6 +425,7 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
     if (!s) { report({ kind: "oauth_not_configured", toolkit: row.toolkit }); return { kind: "error", code: "provider_unavailable" }; }
     const read = tool.read(args, { externalAccountId: row.external_account_id }, now());
     const out = await withAccess(row, s, (call) => call(read), undefined, signal);
+    if (out.kind === "refused") return out;
     if (out.kind === "failed") {
       return { kind: "error", code: RUN_CODES[out.code], ...(out.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: out.retryAfterSeconds }) };
     }
@@ -386,7 +439,8 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
     if (!s) return "not_configured";
     const out = await withAccess(row, s, (call, token) => s.provider.identity(call, token), pass, signal);
     if (out.kind === "ok") return out.value ? "ok" : "unavailable";
-    return out.code === "auth" ? "reauthorize" : out.code === "forbidden" || out.code === "rate_limited" ? out.code : "unavailable";
+    if (out.kind === "refused") return { refused: out.generation };
+    return out.code === "forbidden" || out.code === "rate_limited" ? out.code : "unavailable";
   }
 
   /** C-39: revoke, then delete the tokens and close the row in one transaction. `updated_at` stays the time the owner asked. */
@@ -412,21 +466,42 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
     return outcome;
   }
 
-  /** C-9: cancelled attempts, and expired ones after the grace. */
-  async function sweep(ctx: PassContext, graceMs: number, signal?: AbortSignal): Promise<{ swept: number; failed: number }> {
-    const out = { swept: 0, failed: 0 };
+  /** C-9: cancelled attempts, and expired ones after the grace. `done` hears of each one, so a pass that runs out still counts them. */
+  async function sweep(ctx: PassContext, graceMs: number, done: (outcome: "swept" | "failed") => void, signal?: AbortSignal): Promise<void> {
     await db.each<AttemptRow>(ctx, "connection_oauth_attempts", ATTEMPT_FIELDS,
       "status='cancelling' OR (status IN ('started','verified') AND expires_at + ($4::bigint * interval '1 millisecond') <= $2)",
       "expires_at, id", [graceMs], async (a) => {
         // From here a confirm finds no verified attempt, so tokens being revoked cannot become a connection.
-        await db.q("UPDATE connection_oauth_attempts SET status='cancelling', updated_at=$3 WHERE tenant_id=$1 AND id=$2 AND status IN ('started','verified')",
-          [a.tenant_id, a.id, now()]);
-        const done = a.status === "cancelling" ? "cancelled" : "swept";
-        if ((await removeAttempt(a, done, ctx, signal)) === "retry") out.failed += 1; else out.swept += 1;
+        const held = await db.qRow<AttemptRow>(
+          `UPDATE connection_oauth_attempts SET status='cancelling', updated_at=$3 WHERE tenant_id=$1 AND id=$2 AND ${OPEN_ATTEMPT}
+           RETURNING ${ATTEMPT_COLUMNS}`, [a.tenant_id, a.id, now()]);
+        if (!held) return; // confirmed meanwhile
+        done((await removeAttempt(held, a.status === "cancelling" ? "cancelled" : "swept", ctx, signal)) === "retry" ? "failed" : "swept");
       });
-    return out;
   }
 
-  return { has, link, hasAttempt, complete, cancel, run, check, finishDisconnect, sweep };
+  /** C-38: moves what the previous key sealed to the current one, so the previous key can be retired. */
+  async function reseal(ctx: PassContext): Promise<void> {
+    const old = config.sealKeys?.previous?.id;
+    if (old === undefined) return;
+    const { rows } = await db.q<{ tenant_id: string; id: string }>(
+      `SELECT tenant_id, connection_id AS id FROM connection_credentials WHERE access_key_id=$1 OR refresh_key_id=$1
+       ORDER BY updated_at, connection_id LIMIT ${RESEAL_MAX}`, [old]);
+    for (const { tenant_id: t, id } of rows) {
+      if (nowMs() >= ctx.deadline) throw new PassLimit("time");
+      await withLock({ tenant_id: t, id }, async (c) => {
+        const access = unseal(t, id, "access", c.access_sealed, c.access_key_id);
+        const refresh = unseal(t, id, "refresh", c.refresh_sealed, c.refresh_key_id);
+        if (access === null || (c.refresh_sealed !== null && refresh === null)) return;
+        const p = sealPair(t, id, { access, refresh, expiresInSeconds: null });
+        await db.q(
+          `UPDATE connection_credentials SET access_sealed=$3, access_key_id=$4, refresh_sealed=$5, refresh_key_id=$6, updated_at=$7
+           WHERE tenant_id=$1 AND connection_id=$2 AND generation=$8`,
+          [t, id, p.access.text, p.access.keyId, p.refresh.text, p.refresh.keyId, now(), c.generation]);
+      });
+    }
+  }
+
+  return { has, link, hasAttempt, complete, cancel, run, check, finishDisconnect, sweep, reseal };
 }
 export type OauthWorker = ReturnType<typeof createOauthWorker>;

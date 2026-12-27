@@ -726,7 +726,7 @@ internal calls (`link`, `complete`, `cancel`, `run`, `disconnect`). The worker i
 internal routes and the pass are off (404, and 200 `ran:false` for the cron). Each call is signed over the
 environment, host, method, path, timestamp, a one-use ID and the body hash; the worker allows 60 seconds of
 skew, keeps IDs for 5 minutes and accepts the previous secret during a rotation. The cron makes one bounded
-pass (40 seconds, 200 Composio calls) that sweeps abandoned and expired attempts, finishes disconnects and
+pass (20 seconds, 200 Composio calls) that sweeps abandoned and expired attempts, finishes disconnects and
 checks the health of live connections.
 
 | Variable | Meaning |
@@ -747,6 +747,10 @@ docs/requirements/connections.md C-35 to C-42. Each provider needs an app that w
 `CONNECTIONS_CALLBACK_URL` as its redirect address. The worker holds the app's keys and seals every token. All of these are optional and
 worker only; any one of them requires the token key and the `CONNECTIONS_` variables above. A provider with no pair cannot be
 connected. Errors name the variable, never the value.
+
+Order on a hosted project: apply the migration first, because the worker's pass reads the new tables even when no key is set; then
+deploy the workers, the API and the dashboard; then set a provider's keys on the worker; and last add its name to
+`CONNECTIONS_OAUTH_TOOLKITS` on the API.
 
 | Variable | Meaning |
 |---|---|

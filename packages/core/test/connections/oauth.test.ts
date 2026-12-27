@@ -28,10 +28,10 @@ let reports: ConnectionsWorkerReport[], worker: ReturnType<typeof makeWorker>, d
 interface Who { tenantId: string; owner: { userId: string; memberId: string } }
 let a: Who & { staff: { userId: string; memberId: string } }, b: Who;
 
-const build = (o: { clients?: Partial<Record<OauthToolkit, OauthClient>>; keys?: ReturnType<typeof parseSealKeys> } = {}) => {
+const build = (o: { clients?: Partial<Record<OauthToolkit, OauthClient>>; keys?: ReturnType<typeof parseSealKeys> | null } = {}) => {
   const oauth = createOauthWorker({
-    service: (work) => asService(db.servicePool, work), newId: randomUUID, clock, fetch: fake.fetch, report: (e) => reports.push(e),
-    config: { clients: o.clients ?? OAUTH_CLIENTS, sealKeys: o.keys ?? parseSealKeys({ current: K1, currentId: "k1" }), callbackUrl: CALLBACK_URL },
+    service: (work) => asService(db.servicePool, work), newId: randomUUID, clock, sleep: () => new Promise((done) => { setTimeout(done, 20); }), fetch: fake.fetch, report: (e) => reports.push(e),
+    config: { clients: o.clients ?? OAUTH_CLIENTS, sealKeys: o.keys === undefined ? parseSealKeys({ current: K1, currentId: "k1" }) : o.keys, callbackUrl: CALLBACK_URL },
   });
   return makeWorker(db, composio, clock, {}, reports, NATIVE_TIER_STUB, oauth);
 };
@@ -65,6 +65,8 @@ const settle = async (s: { attempt: string; code: string; state: string }) => {
   if (out.kind !== "confirm") throw new Error(`expected confirm, got ${JSON.stringify(out)}`);
   return out.grant;
 };
+const settleDirect = (s: { claims: { attemptId: string }; code: string; state: string }) =>
+  worker.complete({ tenantId: a.tenantId, attemptId: s.claims.attemptId, sessionUri: null, oauth: { code: s.code, state: s.state } });
 const connect = async (toolkit: OauthToolkit, who: Who = a) => {
   const grant = await settle(await begin(toolkit, who)), pending = await sess(who).pending(grant);
   return { pending, connection: await sess(who).confirm(grant, { grantId: pending.grantId }) };
@@ -118,6 +120,7 @@ describe("connect (C-35..C-38)", () => {
     expect(await back(s.attempt, { error: "access_denied", state: s.state })).toMatchObject({ kind: "error", reason: "not_connected" });
     expect(await back(s.attempt, { code: s.code, state: s.state, error: "x" })).toMatchObject({ kind: "error", reason: "not_connected" });
     expect(await back(s.attempt, { state: s.state })).toMatchObject({ kind: "error", reason: "not_connected" });
+    for (const state of [{}, { state: "short" }]) expect(await back(s.attempt, { code: s.code, ...state })).toMatchObject({ kind: "error", reason: "attempt_changed" });
     expect(await back(s.attempt, { code: s.code, state: s.state }, randomBytes(32).toString("base64url"))).toMatchObject({ reason: "browser_mismatch" });
     expect(fake.calls).toEqual([]);
     // Nothing above used the attempt up.
@@ -164,6 +167,33 @@ describe("connect (C-35..C-38)", () => {
     expect(await back(s.attempt, s)).toMatchObject({ reason: "not_connected" });
     expect([fake.count("revoke"), fake.liveTokens(), await attemptRow(s.claims.attemptId)])
       .toEqual([1, 0, { status: "cancelled", access_sealed: null, refresh_sealed: null, verifier_sealed: null, revoke_outcome: "revoked" }]);
+  });
+
+  it("keeps the answer another callback stored first, and does not end its access", async () => {
+    for (const second of [{ status: 200, body: { user_id: 5 } }, { status: 200, body: { user_id: 6, shop_id: 78 } }]) {
+      const s = await begin("etsy");
+      fake.override({ step: "read", status: 503 });
+      await back(s.attempt, s);
+      if (second.body.shop_id) fake.reads["/v3/application/shops/78"] = { shop_id: 78, shop_name: "Other" };
+      fake.gate = async (step) => { if (step === "read") { fake.gate = null; await settleDirect(s); fake.override({ step: "read", path: /users\/me/, ...second }); } };
+      expect(await worker.complete({ tenantId: a.tenantId, attemptId: s.claims.attemptId, sessionUri: null, oauth: s })).toMatchObject({ outcome: "verified", externalAccountId: "77" });
+      expect([(await attemptRow(s.claims.attemptId)).status, fake.count("revoke")]).toEqual(["verified", 0]);
+    }
+  });
+
+  it("does not keep access that ends soon with nothing to renew it", async () => {
+    const s = await begin("etsy");
+    fake.override({ step: "exchange", body: { access_token: "only-this", expires_in: 3600 } });
+    expect(await back(s.attempt, s)).toMatchObject({ reason: "not_connected" });
+    expect([fake.count("revoke"), (await attemptRow(s.claims.attemptId)).access_sealed]).toEqual([1, null]);
+  });
+
+  it("leaves a newer connect alone when an older one of the other tier comes back", async () => {
+    const s = await begin("etsy"), cb = createConnectionsCallback(deps);
+    expect(await cb.callback({ attempt: s.attempt, browserKey: KEY, sessionUri: "https://x.example.test/s" })).toMatchObject({ reason: "attempt_changed" });
+    expect(await cb.callback({ attempt: s.attempt, browserKey: KEY, accountId: "ca_other" })).toMatchObject({ reason: "attempt_changed" });
+    expect(fake.calls).toEqual([]);
+    await settle(s);
   });
 
   it("refuses an expired attempt, and a second connection of the same app", async () => {
@@ -311,6 +341,25 @@ describe("refresh (C-39)", () => {
     expect([out.map((o) => o.outcome), fake.count("refresh"), (await credential(id))!.generation]).toEqual([["ok", "ok", "ok", "ok"], 1, 2]);
   });
 
+  it("waits for a refresh in progress when the old token has ended", async () => {
+    const { connection: { id } } = await connect("etsy");
+    clock.ms += 2 * HOUR;
+    const out = await Promise.all(Array.from({ length: 4 }, () => orders(id)));
+    expect([out.map((o) => o.outcome), fake.count("refresh")]).toEqual([["ok", "ok", "ok", "ok"], 1]);
+  });
+
+  it("does not ask for a reconnect over tokens that were replaced meanwhile", async () => {
+    const { connection: { id } } = await connect("etsy");
+    fake.override({ step: "read", status: 401, times: 2 });
+    fake.gate = async (step) => {
+      if (step !== "read" || fake.count("refresh") === 0) return;
+      fake.gate = null; await q("UPDATE connection_credentials SET generation=generation+1 WHERE connection_id=$1", [id]);
+    };
+    expect(await orders(id)).toMatchObject(ec("provider_unavailable"));
+    expect((await conn(id)).status).toBe("active");
+    expect((await orders(id)).outcome).toBe("ok");
+  });
+
   it("keeps using a token that still works when a refresh fails for a passing reason", async () => {
     const { connection: { id } } = await connect("etsy");
     clock.ms += 56 * MIN;
@@ -319,6 +368,8 @@ describe("refresh (C-39)", () => {
     clock.ms += 5 * MIN;
     fake.override({ step: "refresh", throws: true });
     expect(await orders(id)).toMatchObject(ec("provider_unavailable"));
+    fake.override({ step: "refresh", status: 429, headers: { "retry-after": "17" } });
+    expect(await orders(id)).toMatchObject({ ...ec("provider_rate_limited"), retryAfterSeconds: 17 });
     expect((await conn(id)).status).toBe("active");
     expect((await orders(id)).outcome).toBe("ok");
   });
@@ -364,6 +415,19 @@ describe("refresh (C-39)", () => {
     use(build());
     expect((await orders(id)).outcome).toBe("error");
     expect(reports.some((r) => r.kind === "oauth_unsealable")).toBe(true);
+    // A key we lost is ours to fix: the owner is not asked to reconnect.
+    expect((await conn(id)).status).toBe("active");
+  });
+
+  it("moves tokens to the current key on the next pass, so the previous one can go", async () => {
+    const ids = [(await connect("klaviyo")).connection.id, (await connect("faire")).connection.id];
+    use(build({ keys: parseSealKeys({ current: K2, currentId: "k2", previous: K1, previousId: "k1" }) }));
+    await worker.pass();
+    use(build({ keys: parseSealKeys({ current: K2, currentId: "k2" }) }));
+    expect([(await run(ids[0]!, "klaviyo_list_lists")).outcome, (await run(ids[1]!, "faire_list_orders")).outcome]).toEqual(["ok", "ok"]);
+    expect([(await credential(ids[0]!))!.generation, fake.count("refresh")]).toEqual([1, 0]);
+    clock.ms += HOUR;
+    expect((await run(ids[0]!, "klaviyo_list_lists")).outcome).toBe("ok");
   });
 
   it("does not open one connection's token in another's row", async () => {
@@ -420,6 +484,37 @@ describe("disconnect and the pass (C-9, C-39)", () => {
     await worker.pass();
     expect((await conn(id)).status).toBe("reauthorize");
     expect((await disconnect(id)).status).toBe("disconnected");
+  });
+
+  it("still ends what is left when the whole tier is switched off", async () => {
+    const { connection: { id } } = await connect("etsy"), s = await begin("klaviyo"); await settle(s);
+    use(build({ clients: {}, keys: null }));
+    expect((await disconnect(id)).status).toBe("disconnecting");
+    clock.ms += DAY + 10 * MIN;
+    await worker.pass();
+    expect([await conn(id), await credential(id)]).toEqual([{ status: "disconnected", revoke_outcome: "failed", last_error_code: "revoke_failed" }, undefined]);
+    clock.ms += DAY;
+    await worker.pass();
+    expect(await attemptRow(s.claims.attemptId)).toMatchObject({ status: "swept", access_sealed: null, revoke_outcome: "failed" });
+  });
+
+  it("counts what a pass finished before its time ran out", async () => {
+    for (const who of [a, b]) await settle(await begin("faire", who));
+    clock.ms += 10 * MIN + DAY;
+    fake.gate = async (step) => { if (step === "revoke") clock.ms += 30_000; };
+    expect(await worker.pass()).toMatchObject({ swept: 1, stopped: "time" });
+  });
+
+  it("does not take back a connect that the owner confirms while the pass runs", async () => {
+    const s = await begin("faire"); await settle(s);
+    clock.ms += 10 * MIN + DAY;
+    // The row changes between the pass choosing it and moving it.
+    await q(`CREATE FUNCTION test_confirm() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.claimed_until IS NOT NULL AND OLD.claimed_until IS NULL AND NEW.status='verified' THEN NEW.status='confirmed'; NEW.access_sealed=NULL; NEW.access_key_id=NULL; END IF;
+      RETURN NEW; END $$`);
+    await q("CREATE TRIGGER test_confirm BEFORE UPDATE ON connection_oauth_attempts FOR EACH ROW EXECUTE FUNCTION test_confirm()");
+    try { await worker.pass(); } finally { await q("DROP FUNCTION test_confirm() CASCADE"); }
+    expect([(await attemptRow(s.claims.attemptId)).status, fake.count("revoke")]).toEqual(["confirmed", 0]);
   });
 
   it("leaves a connection alone when its app's keys are gone", async () => {

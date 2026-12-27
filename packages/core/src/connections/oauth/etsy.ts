@@ -10,7 +10,7 @@ const TOKEN_URL = "https://openapi.etsy.com/v3/public/oauth/token";
 const REVOKE_URL = "https://openapi.etsy.com/v3/public/oauth/revoke";
 const EARLIEST_S = 946_684_800;
 
-const money = z.object({ amount: z.number().int(), divisor: z.number().int().positive(), currency_code: z.string().max(8) })
+const money = z.object({ amount: z.number().int(), divisor: z.number().int().positive().max(1_000_000), currency_code: z.string().max(8) })
   .nullish().transform((v) => {
     if (!v) return null;
     const digits = Math.round(Math.log10(v.divisor));
@@ -55,9 +55,9 @@ export const etsy: OauthProvider = {
   },
   headers: ({ client, access }) => ({ "x-api-key": `${client.id}:${client.secret}`, authorization: `Bearer ${access}` }),
   async identity(read) {
-    const me = z.object({ shop_id: z.number().int().positive() }).safeParse(await read({ path: "/v3/application/users/me" }));
+    const me = z.object({ shop_id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }).safeParse(await read({ path: "/v3/application/users/me" }));
     if (!me.success) return undefined;
-    const shop = z.object({ shop_id: z.literal(me.data.shop_id), shop_name: z.string().regex(/^[A-Za-z0-9-]{1,60}$/) })
+    const shop = z.object({ shop_id: z.literal(me.data.shop_id), shop_name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,59}$/) })
       .safeParse(await read({ path: `/v3/application/shops/${me.data.shop_id}` }));
     return shop.success
       ? { externalAccountId: String(shop.data.shop_id), name: shop.data.shop_name, domain: `${shop.data.shop_name.toLowerCase()}.etsy.com` } : undefined;

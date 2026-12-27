@@ -1,5 +1,6 @@
 // Builds the connections worker (and optional native Shopify worker) with its service pool (C-3, C-7, C-14, C-24).
 import { randomUUID } from "node:crypto";
+import { setTimeout } from "node:timers/promises";
 import {
   createComposioClient, createConnectionsWorker, createOauthWorker, createShopifyClient, createShopifyNativeWorker,
   type ConnectionsWorker, type ConnectionsWorkerReport, type ShopifyNativeReport, type ShopifyNativeWorker,
@@ -48,9 +49,10 @@ export const startConnectionsWorker = (
       report: shopifyNativeReporter(console),
     });
     const report = connectionsWorkerReporter(console);
-    const oauth = env.oauth === null ? null : createOauthWorker({
-      service, newId: randomUUID, clock: deps.clock, ...fetchOpt, report,
-      config: { clients: env.oauth.clients, sealKeys: env.oauth.sealKeys, callbackUrl: env.callbackUrl },
+    // Also without its settings: connections and attempts that are left still have to end (C-39).
+    const oauth = createOauthWorker({
+      service, newId: randomUUID, clock: deps.clock, sleep: (ms) => setTimeout(ms), ...fetchOpt, report,
+      config: { clients: env.oauth?.clients ?? {}, sealKeys: env.oauth?.sealKeys ?? null, callbackUrl: env.callbackUrl },
     });
     const worker = createConnectionsWorker({
       service, clock: deps.clock,
@@ -59,7 +61,7 @@ export const startConnectionsWorker = (
       ...(native === null ? {} : {
         native: { run: native.run, finishDisconnect: native.finishDisconnect, pass: native.pass },
       }),
-      ...(oauth === null ? {} : { oauth }),
+      oauth,
       report,
     });
     return { worker, native };

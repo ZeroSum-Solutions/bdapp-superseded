@@ -206,6 +206,10 @@ export function createConnectionsCallback(deps: EdgeDependencies) {
     // C-5: browser -> optional accountId -> membership -> rate limit -> existing row -> session_uri -> worker.
     if (!attemptBrowserMatches(a, input.browserKey)) return fail("browser_mismatch");
     if (!status && input.accountId !== undefined && input.accountId !== a.composioAccountId) return fail("attempt_changed");
+    // C-36: the signed attempt says which tier this is; the query never does. An answer in the other tier's shape
+    // belongs to a connect that this browser started earlier.
+    const oauthTier = isOauthToolkit(a.toolkit), answered = input.code !== undefined || input.state !== undefined;
+    if (!status && (oauthTier ? input.sessionUri && !answered && input.error === undefined : !input.sessionUri && answered)) return fail("attempt_changed");
     try { await deps.db.tenant(a.tenantId, (tx) => requireMember(tx, a.tenantId, a.actorId, "integrations")); }
     catch (e) { if (e instanceof TenantDenied) return fail("forbidden"); throw e; }
     const charges = status ? callbackStatusCharges(a.tenantId, a.attemptId) : callbackCharges(a.tenantId);
@@ -216,10 +220,10 @@ export function createConnectionsCallback(deps: EdgeDependencies) {
       return existing.status === "active" && existing.toolkit === a.toolkit && existing.composio_account_id === a.composioAccountId
         ? { kind: "connected" } : fail("conflict");
     }
-    // C-36: the signed attempt says which tier this is; the query never does.
-    const oauthTier = isOauthToolkit(a.toolkit);
     const answer = oauthTier ? connectorOauthSchema.safeParse({ code: input.code, state: input.state }).data : undefined;
-    if (!status && (oauthTier ? input.error !== undefined || !answer : !input.sessionUri)) return fail("not_connected");
+    if (!status && (oauthTier ? input.error !== undefined || input.code === undefined : !input.sessionUri)) return fail("not_connected");
+    // A code whose `state` is missing or malformed did not come from this attempt.
+    if (!status && oauthTier && !answer) return fail("attempt_changed");
     let ans;
     try {
       ans = await tryConnector(connections.connector.complete(
