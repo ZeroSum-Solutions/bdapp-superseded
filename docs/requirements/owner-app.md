@@ -80,7 +80,7 @@ so a second tap cannot decide the card that moved up.
 
 **OA-13 Alerts.** `approvals.md` A-21 holds the rules. A tap on an alert opens Approvals with that approval first, also after
 a start of the app or a sign-in. One that no longer waits, or that this member cannot see, says so. The app takes an alert only
-in the exact form of A-19, and each one once. Account turns alerts on and off, and Home says when they are off.
+in the exact form of A-19, and each one once: after a sign-in it leads again only if the owner had not seen where it led. Account turns alerts on and off, and Home says when they are off.
 
 ## Release steps
 

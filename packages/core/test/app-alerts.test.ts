@@ -138,6 +138,39 @@ it("asks again for a receipt that is not there yet, and drops it after a day", a
   expect(await row()).toMatchObject([{ ticket: null }]);
 });
 
+it("drops a ticket after a day also when the push service never answers", async () => {
+  await on(); await ask(); await run(); env.clk.add(24 * HOUR); expo.next.push(503);
+  expect(await run()).toMatchObject({ errors: 1 });
+  expect(await row()).toMatchObject([{ ticket: null }]);
+});
+
+it("settles nothing on a registration made while the message was on its way", async () => {
+  const phone = await on(), other = await env.addMember(env.a, "owner");
+  for (const [who, next] of [[s(), { error: "DeviceNotRegistered" }], [s(other.userId), { error: "DeviceNotRegistered" }], [s(), null]] as const) {
+    await ask(); if (next) expo.next.push(next);
+    const real = push(), late = { ...real, send: async (...a: Parameters<typeof real.send>) => {
+      const answer = await real.send(...a); await who.addAlertDevice({ token: phone.token }, uid()); return answer; } };
+    expect(await worker({ app: late }).run()).toMatchObject(next ? { gone: 1 } : { sent: 1 });
+    expect(await row()).toMatchObject([{ id: phone.id, ticket: null }]);
+    env.clk.add(GAP);
+  }
+});
+
+it("sends to the app alone when the server has no keys for browsers", async () => {
+  await on(); const browser = web.phone(); await s().addAlertDevice(browser, uid()); await ask();
+  const appOnly = createAlertWorker({ service: env.service, db: env.database.db, clock: env.clk.clock, app: push(), timeoutMs: 1000, budgetMs: 10_000 });
+  expect(await appOnly.run()).toMatchObject({ sent: 1, errors: 0 });
+  expect([expo.received.length, web.received.length]).toEqual([1, 0]);
+  expect(await run()).toMatchObject({ sent: 1 }); // The browser's turn was not used up.
+  expect(web.received).toHaveLength(1);
+});
+
+it("asks for receipts also when the sends use up all the time", async () => {
+  await on(); await ask(); await run(); env.clk.add(WAIT); await ask();
+  const real = push(), slow = { ...real, send: async (...a: Parameters<typeof real.send>) => { const answer = await real.send(...a); env.clk.add(20_000); return answer; } };
+  expect(await worker({ app: slow }).run()).toMatchObject({ sent: 1, delivered: 1 });
+});
+
 it("lets workers at once ask for one receipt between them", async () => {
   await on(); await on(); await ask(); await run(); env.clk.add(WAIT);
   const all = await Promise.all([run(), run(), run()]);
@@ -151,7 +184,7 @@ it("reads Expo's answers for what they are, and calls no other address", async (
   for (const next of [{ body: { data: [ok] } }, { error: "DeviceNotRegistered" }, { error: "MessageTooBig" }, 400, 307, 429, 503, 500, "timeout",
     { body: {} }, { body: [] }, { body: { data: [] } }, { body: { data: [ok, ok] } }, { body: { data: [{ status: "ok" }] } }, { body: { data: [{ status: "ok", id: "a b" }] } },
     { body: { data: "x".repeat(100_000) } }] as const) outcomes.push(await answer(next));
-  expect(outcomes).toEqual(["sent", "gone", "refused", "refused", "refused", "refused", "refused", ...Array<string>(9).fill("unknown")]);
+  expect(outcomes).toEqual(["sent", "gone", "refused", "refused", "unknown", "refused", ...Array<string>(10).fill("unknown")]);
   expect(expo.calls.every((c) => c.url === "https://exp.host/--/api/v2/push/send" && c.init.redirect === "manual")).toBe(true);
   expect(expo.calls.some((c) => new Headers(c.init.headers).has("authorization"))).toBe(false);
   expo.calls.length = 0;

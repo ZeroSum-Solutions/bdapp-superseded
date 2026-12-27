@@ -1076,7 +1076,8 @@ against the pinned Supabase Root 2021 CA.
    | `OUTREACH_WORKER`, `OUTREACH_DATABASE_URL`, `OUTREACH_RUNTIME_DATABASE_URL`, `OUTREACH_GOOGLE_CLIENT_ID`, `OUTREACH_GOOGLE_CLIENT_SECRET`, `OUTREACH_TOKEN_PRIVATE_KEY`, `OUTREACH_SEND_ENABLED`, `OUTREACH_GMAIL_BASE_URL`, `OUTREACH_MAILBOX_DAILY_LIMIT`, `OUTREACH_SENDS_PER_TICK`, `OUTREACH_MIN_GAP_MS`, `OUTREACH_PROBE_DELAY_MS`, `OUTREACH_RUN_BUDGET_MS` | **no** | yes |
    | `INTAKE_SWEEP_WORKER`, `INTAKE_SWEEP_DATABASE_URL`, `INTAKE_SWEEP_SERVICE_DATABASE_URL`, `INTAKE_SWEEP_BATCH`, `INTAKE_SWEEP_RUN_BUDGET_MS` (with `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, listed above) | **no** | yes |
    | `WEB_PUSH_PUBLIC_KEY` (no secret) | yes (lets owners turn alerts on) | yes (the same value) |
-   | `APPROVAL_ALERTS_WORKER`, `APPROVAL_ALERTS_DATABASE_URL`, `APPROVAL_ALERTS_SERVICE_DATABASE_URL`, `APPROVAL_ALERTS_RUN_BUDGET_MS`, `WEB_PUSH_PRIVATE_KEY`, `WEB_PUSH_CONTACT` | **no** | yes |
+   | `APP_ALERTS` (no secret) | yes (the same, in the owner app) | yes |
+   | `APPROVAL_ALERTS_WORKER`, `APPROVAL_ALERTS_DATABASE_URL`, `APPROVAL_ALERTS_SERVICE_DATABASE_URL`, `APPROVAL_ALERTS_RUN_BUDGET_MS`, `WEB_PUSH_PRIVATE_KEY`, `WEB_PUSH_CONTACT`, `EXPO_PUSH_ACCESS_TOKEN` | **no** | yes |
    | `OUTREACH_TENANTS` (the tenant allowlist, comma-separated tenant UUIDs; no secret) | yes (turns `/v1/outreach` on) | yes |
    | `ENRICHMENT_WORKER`, `ENRICHMENT_DATABASE_URL`, `ENRICHMENT_WORKER_ID`, `ENRICHMENT_CLAIM_LIMIT`, `ENRICHMENT_MAX_ATTEMPTS`, `ENRICHMENT_PROVIDER_TIMEOUT_MS`, `ENRICHMENT_INTERVAL_MS`, `TREG_TOKEN`, `TREG_BASE_URL` | **no** | no (the Mac's enrichment worker) |
    | `IMAGE_WORKER`, `IMAGE_DATABASE_URL`, `IMAGE_SERVICE_DATABASE_URL`, `IMAGE_INTERVAL_MS` | **no** | no (the Mac's image worker) |
@@ -1535,7 +1536,7 @@ Two overlapping calls never send the same alert twice. The log names IDs, the ou
 | `APPROVAL_ALERTS_DATABASE_URL` | The runtime LOGIN role (unprivileged). Alerts are claimed under RLS, so a privileged login is refused at start. |
 | `APPROVAL_ALERTS_SERVICE_DATABASE_URL` | A login that may `SET ROLE service_role`. It finds the companies with something to send and writes the cron alerts; it cannot read a phone's address or keys. Non-loopback hosts need `DATABASE_CA_CERT` and no query string on either URL. |
 | `WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY` | The key pair that signs the calls (P-256, base64url). The public half must be the same value as in the API project. The private half is a secret of the workers project. A pair that does not match is refused at start. |
-| `WEB_PUSH_CONTACT` | `mailto:<address>` or an `https` address that the push services may use to reach the operator. |
+| `WEB_PUSH_CONTACT` | `mailto:<address>` or an `https` address that the push services may use to reach the operator. The three `WEB_PUSH_*` values come together. Leave all three out to send to the owner app only. |
 | `APP_ALERTS` | `on` sends to the owner app. Set it in the workers project first, then in the API project. `off` or unset, no phone can turn alerts on and the worker leaves those that did alone. |
 | `EXPO_PUSH_ACCESS_TOKEN` | Optional secret of the workers project. Needed only when the Expo project has enhanced push security on. Use a robot token that can do nothing else, not a personal one. |
 | `APPROVAL_ALERTS_RUN_BUDGET_MS` | Optional: milliseconds one call may spend, 10000 to 20000, default 15000. |
@@ -1553,7 +1554,9 @@ node -e 'const c=require("node:crypto"),d=c.generateKeyPairSync("ec",{namedCurve
 
 For the owner app, in this order: apply the migrations; set `APP_ALERTS=on` in the workers project and deploy; set `APP_ALERTS=on` in the
 API project and deploy; add the Apple push key and the Google (FCM v1) key to the Expo project with `eas credentials`; then ship the app
-build. The worker reads columns that the migration adds, so a deploy before the migration stops the browsers' alerts too.
+build. The worker and the API both use columns that the migration adds, so deploying either one before the migration stops the browsers' alerts too.
+An Android build also needs the Firebase project's `google-services.json`, named by `android.googleServicesFile` in `apps/owner/app.json`. It is not
+there yet: without it an Android phone cannot turn alerts on.
 
 To stop, set `APPROVAL_ALERTS_WORKER=off` and redeploy the workers project. Approvals wait in the queue as before.
 

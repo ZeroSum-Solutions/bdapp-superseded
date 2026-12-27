@@ -1,4 +1,5 @@
 import { isApiError } from "@zs/client";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Linking, View } from "react-native";
 import { DASHBOARD_URL } from "../../../config";
@@ -11,13 +12,13 @@ import { SPACE } from "../../../ui/theme";
 const Row = ({ name, value }: { name: string; value: string }) => <View style={{ paddingVertical: SPACE[3], gap: 2 }}><Txt type="meta" tone="muted">{name}</Txt><Txt weight={700}>{value}</Txt></View>;
 
 export default function Account() {
-  const me = useMe(), { data } = me, alerts = useAlerts(), signOut = useSignOut(), [leaving, setLeaving] = useState(false), [problem, setProblem] = useState<string | null>(null);
+  const client = useQueryClient(), me = useMe(), { data } = me, alerts = useAlerts(), signOut = useSignOut(), [leaving, setLeaving] = useState(false), [problem, setProblem] = useState<string | null>(null);
   const leave = async () => {
     setLeaving(true); setProblem(null);
     try { await signOut(); } catch (error) { setProblem(`You are still signed in. ${isApiError(error) ? error.message : authMessage(error)}`); setLeaving(false); }
   };
   return (
-    <Screen testID="account" refresh={() => me.refetch()}>
+    <Screen testID="account" refresh={() => Promise.all([me.refetch(), client.invalidateQueries({ queryKey: ["alerts"] })])}>
       <Title>Account</Title>
       {alerts ? <AlertsCard here={alerts} /> : null}
       <Tray title="You">

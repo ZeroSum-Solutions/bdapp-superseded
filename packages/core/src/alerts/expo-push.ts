@@ -38,7 +38,7 @@ export function createExpoPush(cfg: {
       if (!appPushTokenSchema.safeParse(to).success) return { outcome: "refused", status: null };
       try {
         const { status, data } = await post("send", [{ to, title: alertTitle(message.count), data: message, ttl, priority: "high", sound: "default", channelId: CHANNEL }]);
-        if (status !== 200) return { outcome: status < 500 || status === 503 ? "refused" : "unknown", status };
+        if (status !== 200) return { outcome: status >= 400 && status < 500 ? "refused" : "unknown", status };
         const ticket = Array.isArray(data) && data.length === 1 ? asObj(data[0]) : undefined;
         if (ticket?.status === "ok" && typeof ticket.id === "string" && TICKET.test(ticket.id)) return { outcome: "sent", status, ticket: ticket.id };
         if (ticket?.status !== "error") return { outcome: "unknown", status };

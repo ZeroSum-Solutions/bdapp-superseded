@@ -53,9 +53,11 @@ export const alertHandlers: Readonly<Record<string, ActionHandler>> = Object.fre
       if (p256dh !== null && !isCurvePoint(p256dh)) throw new C.ValidationFailed("The subscription's key is not valid");
       // A takeover changes two members' lists. Serialize registration and trimming across the company.
       await lockKey(tx, `alert-devices:${t}`);
+      // Without `last_message_at`, a message still on its way to the registration before this one settles nothing here.
       const row = (await qFirst<DeviceRow>(tx, `INSERT INTO alert_devices AS d (tenant_id,id,member_id,endpoint,p256dh,auth,enabled_at)
         VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (tenant_id,id) DO UPDATE SET member_id=EXCLUDED.member_id,p256dh=EXCLUDED.p256dh,
-          auth=EXCLUDED.auth,ticket=NULL,ticket_at=NULL,receipt_due_at=NULL,enabled_at=CASE WHEN d.member_id=EXCLUDED.member_id THEN d.enabled_at ELSE EXCLUDED.enabled_at END
+          auth=EXCLUDED.auth,ticket=NULL,ticket_at=NULL,receipt_due_at=NULL,
+          last_message_at=CASE WHEN d.member_id=EXCLUDED.member_id AND d.kind='web' THEN d.last_message_at END,enabled_at=CASE WHEN d.member_id=EXCLUDED.member_id THEN d.enabled_at ELSE EXCLUDED.enabled_at END
         RETURNING id,endpoint,enabled_at`, [t, p.deviceId, memberId, endpoint, p256dh, auth, now]))!;
       // `member_id` again: a phone that another member takes over at this moment is theirs, and stays.
       await tx.query(`DELETE FROM alert_devices WHERE tenant_id=$1 AND member_id=$2 AND id IN (SELECT id FROM alert_devices

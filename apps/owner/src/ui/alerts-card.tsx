@@ -21,7 +21,7 @@ export function AlertsCard({ here: { offered, state } }: { here: AlertsHere }) {
   return (
     <Tray title="Alerts">
       <Card style={{ gap: SPACE[3] }} testID="alerts">
-        <Txt weight={700}>{SAYS[state]}</Txt>
+        <Txt weight={700}>{state === "on" && !offered ? "This phone is signed up for alerts, but none are being sent at the moment." : SAYS[state]}</Txt>
         {offered ? <Txt type="ui" tone="muted">One alert on this phone when something waits for your approval. It never says who or what it is about.</Txt> : null}
         {change.isError ? <ErrorNote error={change.error} message={change.variables
           ? "Alerts could not be turned on. Check your connection and try again." : "Alerts could not be turned off. Check your connection and try again."} /> : null}

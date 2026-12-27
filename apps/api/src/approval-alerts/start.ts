@@ -12,7 +12,7 @@ export const startApprovalAlerts = (
     const send = deps.fetch ?? ((url: string, init: RequestInit) => fetch(url, init));
     return { runner: createAlertWorker({
       service: serviceOf(servicePool), db, clock: deps.clock, timeoutMs: PUSH_TIMEOUT_MS, budgetMs: env.budgetMs,
-      send: createPushSender({ keys: env.keys, clock: deps.clock, timeoutMs: PUSH_TIMEOUT_MS, fetch: send }),
+      ...(env.keys === null ? {} : { send: createPushSender({ keys: env.keys, clock: deps.clock, timeoutMs: PUSH_TIMEOUT_MS, fetch: send }) }),
       ...(env.app === null ? {} : { app: createExpoPush({ ...env.app, timeoutMs: PUSH_TIMEOUT_MS, fetch: send }) }),
       report: (e) => console.error("Approval alert not sent", "error" in e ? { tenantId: e.tenantId, error: describeCronError(e.error) } : e),
     }) };

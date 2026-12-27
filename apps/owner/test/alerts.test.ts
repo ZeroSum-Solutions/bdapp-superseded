@@ -57,7 +57,8 @@ describe("A-21: turning alerts on", () => {
     const s = setup();
     s.record.write.mockRejectedValueOnce(new Error("locked"));
     await expect(s.alerts.turnOn(s.api)).rejects.toThrow("locked");
-    expect(s.steps).toEqual(["ask", "token", "add", "unregister"]);
+    expect(s.steps).toEqual(["ask", "token", "add", "remove", "unregister"]);
+    expect(s.api.removeAlertDevice).toHaveBeenCalledWith(id(1), expect.anything());
   });
 });
 

@@ -38,11 +38,13 @@ export function createAlerts({ push, record, newId }: { push: PushPort; record: 
     },
     turnOn: (api) => inTurn(async () => {
       if (!await push.ask()) return false;
+      let added: string | null = null;
       try {
-        const { id } = await api.addAlertDevice(await push.token(), { idempotencyKey: newId() });
-        await record.write(id);
+        added = (await api.addAlertDevice(await push.token(), { idempotencyKey: newId() })).id;
+        await record.write(added);
       } catch (error) {
         // Maybe saved, but nobody here knows it: the phone must not go on taking alerts that no screen can turn off.
+        if (added !== null) await api.removeAlertDevice(added, { idempotencyKey: newId() }).catch(() => undefined);
         await stop().catch(() => undefined);
         throw error;
       }

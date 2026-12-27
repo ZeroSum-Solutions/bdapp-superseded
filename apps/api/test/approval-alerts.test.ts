@@ -35,10 +35,13 @@ describe("parseApprovalAlertsEnv", () => {
       .toMatchObject({ databaseCaCert: CA_CERT });
     checkMissing(parseApprovalAlertsEnv, BASE, ["APPROVAL_ALERTS_DATABASE_URL", "APPROVAL_ALERTS_SERVICE_DATABASE_URL", "WEB_PUSH_PUBLIC_KEY",
       "WEB_PUSH_PRIVATE_KEY", "WEB_PUSH_CONTACT"], [pair.privateKey]);
+    const none = { WEB_PUSH_PUBLIC_KEY: undefined, WEB_PUSH_PRIVATE_KEY: undefined, WEB_PUSH_CONTACT: undefined };
+    expect(parseApprovalAlertsEnv({ ...BASE, ...none, APP_ALERTS: "on" }).runner).toMatchObject({ keys: null, app: {} });
     checkBadEnv(parseApprovalAlertsEnv, BASE, [
       [{ APPROVAL_ALERTS_WORKER: "yes" }, /on or off/], [{ WEB_PUSH_PRIVATE_KEY: other.privateKey }, /not the private half/],
       [{ WEB_PUSH_PRIVATE_KEY: "short" }, /not the private half/], [{ WEB_PUSH_CONTACT: "ops@example.com" }, /WEB_PUSH_CONTACT/],
       ...["9999", "20001", "soon"].map((v) => [{ APPROVAL_ALERTS_RUN_BUDGET_MS: v }, /RUN_BUDGET_MS/] as const),
+      [none, /WEB_PUSH_PUBLIC_KEY.*APP_ALERTS must be on/], [{ WEB_PUSH_CONTACT: undefined, APP_ALERTS: "on" }, /WEB_PUSH_CONTACT missing/],
       [{ APP_ALERTS: "yes" }, /APP_ALERTS/], [{ APP_ALERTS: "on", EXPO_PUSH_ACCESS_TOKEN: "a b" }, /EXPO_PUSH_ACCESS_TOKEN/],
       [{ APPROVAL_ALERTS_DATABASE_URL: REMOTE_SVC }, /DATABASE_CA_CERT.*APPROVAL_ALERTS_DATABASE_URL/],
       [{ APPROVAL_ALERTS_SERVICE_DATABASE_URL: REMOTE_SVC }, /DATABASE_CA_CERT.*SERVICE_DATABASE_URL/],

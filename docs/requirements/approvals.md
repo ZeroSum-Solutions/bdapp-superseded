@@ -388,6 +388,8 @@ A-18 to A-20 hold for it, with these differences:
 - The worker claims alerts only for the kinds that it can send, so a kind that is off uses up no attempts.
 - **The message is not encrypted to the phone.** Expo, Apple and Google can read it. It therefore holds what A-19 allows and
   one of two fixed titles that the server picks by count, and nothing else.
+- Turning on again for the same member keeps `enabled_at` and starts everything else over, the 5 minutes of A-19 too: the answer to
+  a message sent before it changes nothing on the new registration.
 - Expo first answers with a ticket: it has the message, not yet that Apple or Google took it. A clear refusal is `refused`. An
   answer that is not a ticket, a timeout or a server error is `unknown` and is never sent again.
 - About 15 minutes later the worker asks for the receipt of that ticket. `DeviceNotRegistered` deletes the device. Any other
@@ -398,6 +400,8 @@ A-18 to A-20 hold for it, with these differences:
 - Turning off, and signing out, first removes the device at the server. When that fails the owner stays signed in and is told.
 - A phone that still takes another member's alerts stops them itself: it ends its registration with Apple or Google. The
   other member's row goes when Expo next reports the phone as gone.
+- A phone that is signed up can always be turned off, also while the server offers no alerts in the app. Work begun in one sign-in
+  ends with it, and never registers or signs out whoever signs in next.
 
 ## Source record
 

@@ -85,6 +85,19 @@ describe("OA-7, OA-8 on the phone", () => {
     await expect(t.session.signOut()).rejects.toMatchObject({ reason: "unavailable" });
     expect([t.session.state().status, t.secret()]).toEqual(["signed_in", "refresh-1"]);
   });
+  it("work of one sign-in ends with it, and does nothing as whoever signs in next", async () => {
+    const t = setup();
+    await t.session.verify("a@example.com", "123456");
+    const first = t.session.bound();
+    expect(await first.accessToken()).toBe("access-1");
+    expect(await first.accessToken("access-1")).toBe("access-2"); // A refresh is the same sign-in.
+    await t.session.signOut();
+    await t.session.verify("b@example.com", "123456");
+    await expect(first.accessToken()).rejects.toMatchObject({ kind: "unauthorized" });
+    await first.signOut();
+    expect([t.session.state().status, vi.mocked(t.auth.signOut).mock.calls.length]).toEqual(["signed_in", 1]);
+    expect(await t.session.bound().accessToken()).toBe("access-1");
+  });
   it("sign-out waits for a refresh and ends the session with the newest token", async () => {
     let answer = (_: ReturnType<typeof grant>) => {};
     const t = setup("refresh-1", { refresh: () => new Promise((r) => { answer = r; }) });
