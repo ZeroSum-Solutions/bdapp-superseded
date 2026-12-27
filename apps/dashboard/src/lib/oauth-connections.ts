@@ -4,7 +4,7 @@ import { isApiError, type CancelManagedConnectResult, type ManagedConnection } f
 import {
   buildConfirmErrorNotice, buildConnectErrorMessage, buildReturnNotice, CANCELLED_MESSAGE, type ReturnNotice,
 } from "./calendar-sync";
-import { currentConnections, DisconnectPendingError } from "./managed-connections";
+import { currentConnections, DisconnectPendingError, NOTHING_WAITING_MESSAGE } from "./managed-connections";
 
 interface Provider { account: string; reads: string }
 const PROVIDERS: Readonly<Record<OauthToolkit, Provider>> = {
@@ -73,7 +73,7 @@ export function oauthWords(toolkit: OauthToolkit) {
       + (offered ? `Agents cannot read this ${account}'s ${reads} until you reconnect it.`
         : `Agents cannot read this ${account}'s ${reads}. Reconnecting is not available here right now. You can still disconnect it.`),
     tokens: (n: number) => n === 0 ? "None can read it yet." : `${n} ${n === 1 ? "token" : "tokens"} can read this ${account}'s ${reads}.`,
-    cancelNotice: (r: CancelManagedConnectResult): ReturnNotice => r.revokeFailed
+    cancelNotice: (r: CancelManagedConnectResult): ReturnNotice => !r.cancelled ? { tone: "info", message: NOTHING_WAITING_MESSAGE } : r.revokeFailed
       ? { tone: canRevoke ? "error" : "info", message: `${CANCELLED_MESSAGE} ${revokeFailed}` } : { tone: "info", message: CANCELLED_MESSAGE },
     confirmError: (error: unknown) => buildConfirmErrorNotice(error, {
       grantChanged: "Another account is now waiting here. Nothing was connected. Check it before you connect.",

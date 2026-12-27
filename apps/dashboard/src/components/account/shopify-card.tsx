@@ -2,7 +2,7 @@
 
 import { ArrowsClockwise, Clock, Plug, Plugs, Storefront } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type RefObject } from "react";
 import { CONNECTION_RETENTION_LINE, READ_SCOPE_DISCLOSURES, connectionToolkit } from "@zs/contracts";
 import { Button } from "@/components/ui/button";
 import { DisabledReason } from "@/components/ui/disabled-reason";
@@ -79,7 +79,7 @@ export function ShopifyCard({ notice, onNotice, waiting, arrived }: {
             {items.length > 0 ? (
               <ConnList label="Shopify stores" border="border-y">
                 {items.map((c) => <ShopRow key={c.id} connection={c} nativeState={nativeState} onAction={clear}
-                  onNotice={finish} onRelink={setRelink} />)}
+                  cardRef={titleRef} onNotice={finish} onRelink={setRelink} />)}
               </ConnList>
             ) : null}
             {hasLive ? null : <ShopifyClaim autoStart={relink} onAutoStarted={() => setRelink(false)} />}
@@ -160,9 +160,9 @@ function ConnectForm({ hasStores, onAction }: { hasStores: boolean; onAction: ()
   );
 }
 
-function ShopRow({ connection: c, nativeState, onAction, onNotice, onRelink }: {
+function ShopRow({ connection: c, nativeState, cardRef, onAction, onNotice, onRelink }: {
   connection: ManagedConnection; nativeState: NativeShopify; onAction: () => void; onNotice: (n: ReturnNotice) => void;
-  onRelink: (active: boolean) => void;
+  onRelink: (active: boolean) => void; cardRef: RefObject<HTMLHeadingElement | null>;
 }) {
   const [api, { keys }, toast, { leaving, go }] = [useApi(), useKeys(), useToast(), useLeave()];
   const [dialog, setDialog] = useState<"disconnect" | "reconnect" | null>(null);
@@ -172,7 +172,7 @@ function ShopRow({ connection: c, nativeState, onAction, onNotice, onRelink }: {
   const [payload, path] = [{ connectionId: c.id }, reconnectPath(c, nativeState)];
   const { mutation: disconnect, onCloseAutoFocus } = useDisconnectFlow({
     run: (id, opt) => api.disconnectManagedConnection(id, opt), listKey: keys.managedConnections,
-    toastText: `Disconnecting ${name}. Agents can no longer read its orders.`, headingRef, onDone: () => setDialog(null),
+    toastText: `Disconnecting ${name}. Agents can no longer read its orders.`, headingRef, cardRef, onDone: () => setDialog(null),
   });
   const onErr = (err: unknown) => {
     if (err instanceof ReconnectStartError) onNotice(reconnectStartNotice(err, connectErrorMessage));

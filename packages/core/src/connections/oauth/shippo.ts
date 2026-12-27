@@ -15,8 +15,8 @@ const label = z.object({
   id: v.object_id, createdAt: v.object_created, labelStatus: v.status, trackingNumber: v.tracking_number, trackingStatus: v.tracking_status,
   trackingUrl: v.tracking_url_provider, eta: v.eta,
 }));
-const step = z.object({ status: lower, status_date: text, status_details: text })
-  .transform((v) => ({ status: v.status, at: v.status_date, details: v.status_details }));
+// `status_details` and `location` stay out: a carrier writes there who signed and where.
+const step = z.object({ status: lower, status_date: text }).transform((v) => ({ status: v.status, at: v.status_date }));
 const track = z.object({ carrier: text, tracking_number: z.string().min(1).max(100), eta: text, tracking_status: z.unknown().optional(), tracking_history: z.unknown().optional() })
   .transform((v) => ({
     carrier: v.carrier, trackingNumber: v.tracking_number, eta: v.eta, current: each(step, [v.tracking_status], 1)[0] ?? null,

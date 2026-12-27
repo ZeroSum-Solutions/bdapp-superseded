@@ -332,9 +332,10 @@ role for workers (all workers share one pattern today; Known limits).
     with `Retry-After` when the budget is spent or Composio answers 429 (the attempt stays
     `cancelling` for a retry or the sweep); 409 `cancel_in_progress` while another cancel or
     the sweep holds the attempt's lease (the removal has no outcome yet; ask again); 503 when
-    Composio is unavailable. The dashboard drops the two cookies after a 2xx or 404 from the API only, so
-    every other answer leaves them for a retry.
-  - Cookies. The dashboard drops the grant after a confirm that names it answered 2xx, 403,
+    Composio is unavailable. The dashboard drops the grant after a 2xx or 404 from the API only, so
+    every other answer leaves it for a retry. The attempt cookie stays: it can belong to a newer connect by then. A grant
+    that does not verify is a 404, and the attempt beside it is left alone. A 404 tells the owner to look at the list, because another tab may have confirmed.
+  - Cookies. A `not_connected` answer drops none, because an older tab can get it while a newer connect waits. The dashboard drops the grant after a confirm that names it answered 2xx, 403,
     404 or 409, and after a 404 read. A callback that arrives without a usable attempt cookie
     answers `invalid_attempt` and drops the grant too. A cancel while the dashboard's live
     settings are invalid is a 503 that keeps both cookies. Sign-out, and any API 401, drop all
@@ -1352,7 +1353,8 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
     `not_connected` and calls no provider.
   - A code is presented once. The first presentation marks the attempt under a lease, exchanges the
     code and seals the tokens into the attempt before anything else, then asks the provider which
-    account it is. A repeat never sends the code again: it answers from the attempt.
+    account it is. A repeat never sends the code again: it answers from the attempt. When the provider cannot say which
+    account it is right now, the answer is `pending` and the browser asks again.
   - Cancel names the grant that was on the screen, on every tier (C-5). When another account is waiting by then, or a newer
     connect is under way, nothing is cancelled: `conflict` with `grant_changed`, or `not_found`.
   - The token cookie carries no Composio IDs for this tier; the signature covers that they are absent.
@@ -1371,8 +1373,8 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   with RLS and grant the runtime role nothing.
   - Sealing is C-22's (AES-256-GCM, a key ID, a previous key for rotation). The sealed text is bound to the tenant,
     the connection and the column, so it opens nowhere else.
-  - After a key change the pass seals the stored tokens again with the current key, up to 100 rows a pass. Keep the
-    previous key set until no row is left on it. Tokens that no configured key opens leave the connection `active` and
+  - After a key change the pass seals the stored tokens again with the current key, up to 100 rows a pass. Waiting attempts are not
+    sealed again. Keep the previous key set for at least 25 hours (an attempt's life and the 24 hours of C-39) and until no credential row is left on it. Tokens that no configured key opens leave the connection `active` and
     its reads answer `provider_unavailable`: the owner cannot fix that by connecting again.
   - Confirming inserts the connection as the runtime role. A trigger owned by the dispatcher role
     requires the matching verified attempt, moves the sealed tokens into `connection_credentials`,

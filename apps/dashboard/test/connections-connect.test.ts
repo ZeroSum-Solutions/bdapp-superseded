@@ -115,9 +115,9 @@ describe("managed connections & Google Calendar connect lifecycles (C-4, C-5, D-
     }
     const pend = await cbA(redirectTo("connection=pending"));
     expect([expectLanding(pend), setCookies(pend).size]).toEqual([{ connection: "pending" }, 0]);
-    const clears = ["invalid_attempt", "browser_mismatch", "forbidden", "not_connected", "expired", "conflict"];
+    const clears = ["invalid_attempt", "browser_mismatch", "forbidden", "expired", "conflict"];
     for (const [api, reason, clr] of [
-      ...[...clears, "attempt_changed", "rate_limited", "provider_unavailable"].map((r): [ApiFn, string, boolean] =>
+      ...[...clears, "not_connected", "attempt_changed", "rate_limited", "provider_unavailable"].map((r): [ApiFn, string, boolean] =>
         [redirectTo(`connection=error&reason=${r}`), r, clears.includes(r)]),
       [redirectTo("connection=error&reason=%3Cscript%3E"), "unavailable", false], [redirectTo("connection=error"), "unavailable", false],
       [redirectTo("connection=whatever"), "unavailable", false], [errApi(400, "ValidationFailed"), "invalid_attempt", true],
@@ -162,7 +162,7 @@ describe("managed connections & Google Calendar connect lifecycles (C-4, C-5, D-
       const r = await stA(redirectTo(q)); expect(await r.json()).toEqual(body); ckCleared(r, CPATH, ATTEMPT_COOKIE, GRANT_COOKIE);
     }
     for (const api of [
-      ...["attempt_changed", "rate_limited", "provider_unavailable"].map((r) => redirectTo(`connection=error&reason=${r}`)),
+      ...["attempt_changed", "not_connected", "rate_limited", "provider_unavailable"].map((r) => redirectTo(`connection=error&reason=${r}`)),
       errApi(503, "Internal"), boomApi,
     ]) { const r = await stA(api); expect((await r.json() as { connection: string }).connection).toBe("error");
       noCookies(r, ATTEMPT_COOKIE, GRANT_COOKIE); }
@@ -209,7 +209,7 @@ describe("managed connections & Google Calendar connect lifecycles (C-4, C-5, D-
     expect([cr.status, await cr.json(), cr.headers.get("cache-control"), ds.url, ds.init.method, hdr(ds, "x-zs-connect-attempt"),
       hdr(ds, "x-zs-connect-grant"), hdr(ds, "cookie")]).toEqual([200, { cancelled: true, revokeFailed: false }, "no-store",
       `${API_URL}/v1/connections/pending`, "DELETE", ATT, GRANT, null]);
-    ckCleared(cr, CPATH, GRANT_COOKIE, ATTEMPT_COOKIE); noCookies(cr, BROWSER_COOKIE);
+    ckCleared(cr, CPATH, GRANT_COOKIE); noCookies(cr, BROWSER_COOKIE, ATTEMPT_COOKIE);
     expect(hdr(ds, "authorization")).toMatch(/^Bearer /);
     const rev = await cnA(okJson({ cancelled: true, revokeFailed: true }));
     expect([await rev.json(), ckVal(rev, GRANT_COOKIE)]).toEqual([{ cancelled: true, revokeFailed: true }, null]);
@@ -223,7 +223,7 @@ describe("managed connections & Google Calendar connect lifecycles (C-4, C-5, D-
     chkNo(await cancel("DELETE", {}, undefined, h.setup, jar, {}), 409, GRANT_COOKIE, ATTEMPT_COOKIE);
     chkNo(await cancel("DELETE", {}, { [ATTEMPT_COOKIE]: ATT }), 404, GRANT_COOKIE, ATTEMPT_COOKIE);
     expect(h.apiCalls.length).toBe(before);
-    chkClr(await cnA(errApi(404, "NotFound")), 404, CPATH, GRANT_COOKIE, ATTEMPT_COOKIE);
+    const gone = await cnA(errApi(404, "NotFound")); chkClr(gone, 404, CPATH, GRANT_COOKIE); noCookies(gone, ATTEMPT_COOKIE);
     for (const [stCode, code, extra] of [[429, "RateLimited", { "Retry-After": "30" }], [409, "Conflict", {}],
       [403, "Forbidden", {}], [500, "Internal", {}], [503, "Unavailable", {}]] as const) {
       const rr = await cnA(errApi(stCode, code, extra)); expect([rr.status, await errCode(rr)], `${stCode}`).toEqual([stCode, code]);

@@ -203,7 +203,8 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
     try { who = await s.provider.identity((read) => get(s.provider, s.client, token, read, signal), token); } catch (e) {
       if (!(e instanceof CallFailed)) throw e;
       if (e.code === "rate_limited") return refused("rate_limited");
-      if (e.code === "unavailable") return refused("provider_unavailable");
+      // The code is spent and its token is stored, so the browser asks again instead of starting over.
+      if (e.code === "unavailable") return { outcome: "pending" };
     }
     // C-37: no account to name. The access is ended here; what fails is left to the pass.
     if (!who) {
@@ -443,27 +444,30 @@ export function createOauthWorker(deps: OauthWorkerDeps) {
     return out.code === "forbidden" || out.code === "rate_limited" ? out.code : "unavailable";
   }
 
-  /** C-39: revoke, then delete the tokens and close the row in one transaction. `updated_at` stays the time the owner asked. */
+  /** C-39: revoke, then delete the tokens and close the row in one transaction, all under the lock: a read that waits
+   *  for it cannot refresh in between. `updated_at` stays the time the owner asked. */
   async function finishDisconnect(row: OauthConnectionRow, pass: PassContext | undefined, signal?: AbortSignal): Promise<"pending" | "revoked" | "failed"> {
+    const close = async (outcome: "revoked" | "failed") => {
+      await service(async (tx) => {
+        await tx.query("DELETE FROM connection_credentials WHERE tenant_id=$1 AND connection_id=$2", [row.tenant_id, row.id]);
+        await tx.query(
+          `UPDATE connections SET status='disconnected', account_label=NULL, revoke_outcome=$3, last_error_code=$4, last_checked_at=$5,
+             claimed_until=NULL, updated_at=$5 WHERE tenant_id=$1 AND id=$2 AND status='disconnecting'`,
+          [row.tenant_id, row.id, outcome, outcome === "failed" ? "revoke_failed" : null, now()]);
+      });
+      return outcome;
+    };
     const ended = await withLock(row, async (c) => {
       const out = await endAccess({ tenantId: row.tenant_id, connectionId: row.id, toolkit: row.toolkit }, c, pass, signal);
-      if (out !== "retry") return out;
-      return nowMs() < row.updated_at.getTime() + REVOKE_GIVE_UP_MS ? "retry" as const : "failed" as const;
+      if (out === "retry" && nowMs() < row.updated_at.getTime() + REVOKE_GIVE_UP_MS) return "retry" as const;
+      return close(out === "retry" ? "failed" : out);
     });
     if (ended === "busy") return "pending";
     if (ended === "retry") {
       await db.q("UPDATE connections SET last_error_code='delete_failed' WHERE tenant_id=$1 AND id=$2 AND status='disconnecting'", [row.tenant_id, row.id]);
       return "pending";
     }
-    const outcome = ended === "revoked" ? "revoked" : "failed";
-    await service(async (tx) => {
-      await tx.query("DELETE FROM connection_credentials WHERE tenant_id=$1 AND connection_id=$2", [row.tenant_id, row.id]);
-      await tx.query(
-        `UPDATE connections SET status='disconnected', account_label=NULL, revoke_outcome=$3, last_error_code=$4, last_checked_at=$5,
-           claimed_until=NULL, updated_at=$5 WHERE tenant_id=$1 AND id=$2 AND status='disconnecting'`,
-        [row.tenant_id, row.id, outcome, outcome === "failed" ? "revoke_failed" : null, now()]);
-    });
-    return outcome;
+    return ended === "none" ? close("failed") : ended;
   }
 
   /** C-9: cancelled attempts, and expired ones after the grace. `done` hears of each one, so a pass that runs out still counts them. */

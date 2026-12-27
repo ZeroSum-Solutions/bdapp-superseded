@@ -175,7 +175,10 @@ export function reauthorizeHomeLine(items: readonly ManagedConnection[] | undefi
   const said = listed(names.map((n) => connectionToolkit(n)?.displayName ?? n));
   return `${said} ${names.length === 1 ? "needs" : "need"} you to reconnect. Agents cannot read ${names.length === 1 ? "it" : "them"} until you do.`;
 }
-export const cancelNotice = (result: CancelManagedConnectResult): ReturnNotice => result.revokeFailed
+/** The API found nothing to cancel: it ended, or another tab confirmed it. */
+export const NOTHING_WAITING_MESSAGE = "Nothing was waiting to cancel. Check the list here for what is connected.";
+export const cancelNotice = (result: CancelManagedConnectResult): ReturnNotice => !result.cancelled
+  ? { tone: "info", message: NOTHING_WAITING_MESSAGE } : result.revokeFailed
   ? { tone: "error", message: `${CANCELLED_MESSAGE} ${REVOKE_FAILED_MESSAGE}` }
   : { tone: "info", message: CANCELLED_MESSAGE };
 export const reauthorizeMessage = (reason: ManagedConnection["reauthorizeReason"]) =>

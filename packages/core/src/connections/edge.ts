@@ -144,15 +144,15 @@ export function createConnectionsSession(deps: EdgeDependencies, principal: Prin
         throw e;
       }
     },
-    /** C-5: staged grant wins over attempt cookie (D-2). */
+    /** C-5: a staged grant wins over the attempt cookie (D-2). One that no longer verifies ends nothing: the attempt beside it can be newer. */
     async cancel(
       tokens: { readonly grant?: unknown; readonly attempt?: unknown }, signal?: AbortSignal,
     ): Promise<{ readonly cancelled: true; readonly revokeFailed: boolean }> {
       const connections = configOf(deps);
       const attemptId = await read(async () => {
         const open = (t: unknown) => (typeof t === "string" ? t : undefined);
-        const found = owned(verifyConnectGrant(connections.stateSecrets, open(tokens.grant), now()))
-          ?? owned(verifyConnectAttempt(connections.stateSecrets, open(tokens.attempt), now()));
+        const found = typeof tokens.grant === "string" ? owned(verifyConnectGrant(connections.stateSecrets, tokens.grant, now()))
+          : owned(verifyConnectAttempt(connections.stateSecrets, open(tokens.attempt), now()));
         if (!found) throw new NotFound();
         return found.attemptId;
       });

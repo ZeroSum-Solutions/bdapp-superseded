@@ -66,7 +66,7 @@ export class FakeOauth {
       tracking_number: "9400", tracking_status: { status: "TRANSIT" }, tracking_url_provider: "https://tools.example.test/9400", eta: null,
       label_url: "https://labels.example.test/x", qr_code_url: "https://labels.example.test/q" }] },
     "/tracks/usps/9400100": { carrier: "usps", tracking_number: "9400100", eta: null, address_to: { city: BUYER.street },
-      tracking_status: { status: "DELIVERED", status_date: "2026-10-03T00:00:00Z", status_details: "Delivered" },
+      tracking_status: { status: "DELIVERED", status_date: "2026-10-03T00:00:00Z", status_details: `Signed by ${BUYER.name}` },
       tracking_history: [{ status: "TRANSIT", status_date: "2026-10-02T00:00:00Z", status_details: "In transit" }] },
     "/external-api/v2/brands/profile": { brand_id: "b_brand1", name: "Hatchery Wholesale" },
     "/external-api/v2/orders": { orders: [faireOrder] },

@@ -22,7 +22,8 @@ export const CONNECTIONS_RETURN_PATH = "/account/connections";
 const MAX_PARAM_LENGTH = 2048; const UNAVAILABLE = "unavailable"; const RELAY_HEADERS = ["content-type", "retry-after"];
 /** Composio returns the first two; Etsy, Klaviyo and Shippo `code`, Faire `authorizationCode` (C-36). */
 const CALLBACK_NAMES = ["connected_account_id", "session_uri", "code", "authorizationCode", "state", "error"];
-const ATTEMPT_STANDS = new Set(["attempt_changed", "rate_limited", "provider_unavailable", UNAVAILABLE]);
+/** The cookies can belong to a newer connect than the answer: a refusal in an older tab, or a tab that still asks. */
+const ATTEMPT_STANDS = new Set(["attempt_changed", "not_connected", "rate_limited", "provider_unavailable", UNAVAILABLE]);
 
 const callApi = (ctx: LiveSession, path: string, method: string, extra: Record<string, string> = {}, body?: Uint8Array<ArrayBuffer>) =>
   fetchUpstream(`${ctx.config.apiUrl}${path}`, {
@@ -123,9 +124,8 @@ export async function cancelPendingConnection(req: Request, setup: LiveSetup | n
   if (!isSameOrigin(req, trustProxy)) return apiReply(403, "Forbidden");
   // Keep cookies intact when live settings are invalid so the owner can retry later (D-2).
   if (!setup.ok) { reportSetupProblem(setup.problem); return apiReply(503, "Internal"); }
-  const drop = dropAll(isHttps(req, trustProxy));
   const [attempt, grant] = [attemptOf(req), grantOf(req)];
-  if (attempt === undefined && grant === undefined) return emptyNoStore(204, drop);
+  if (attempt === undefined && grant === undefined) return emptyNoStore(204, dropAll(isHttps(req, trustProxy)));
   return withLiveSession(req, setup, "DELETE", async (ctx) => {
     const bytes = await readJsonBody(req, undefined, undefined, timing);
     if (bytes instanceof Response) return ctx.auth.finish(bytes);
@@ -133,7 +133,7 @@ export async function cancelPendingConnection(req: Request, setup: LiveSetup | n
     if (!namesGrant(bytes, grant)) return ctx.auth.finish(jsonAnswer(409, demoErrorBody("Conflict", { reason: "grant_changed" }), API_HEADERS));
     return relayApi(ctx, "/v1/connections/pending", "DELETE", {
       [CONNECT_GRANT_HEADER]: grant, ...(attempt !== undefined ? { [CONNECT_ATTEMPT_HEADER]: attempt } : {}),
-    }, undefined, (u) => (u.ok || u.status === 404 ? drop : []));
+    }, undefined, (u) => (u.ok || u.status === 404 ? [expiredConnectCookie(GRANT_COOKIE, ctx.secure)] : []));
   });
 }
 

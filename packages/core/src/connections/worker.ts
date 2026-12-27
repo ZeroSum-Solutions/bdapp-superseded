@@ -546,17 +546,21 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
     }
   }
 
-  /** C-8: auth_error outranks provider_status; disconnecting/disconnected rows never move. */
+  /** C-8: auth_error outranks provider_status; disconnecting/disconnected rows never move.
+   *  With a generation, the token row is locked first, so a renewal in flight lands before the check, not after it. */
   async function markReauthorize(tenantId: string, id: string, reason: "provider_status" | "auth_error", generation: string | null = null): Promise<boolean> {
-    const moved = await db.qOne(
+    const moved = await service(async (tx) => {
+      if (generation !== null && (await tx.query(
+        "SELECT 1 FROM connection_credentials WHERE tenant_id=$1 AND connection_id=$2 AND generation=$3::bigint FOR UPDATE",
+        [tenantId, id, generation])).rowCount !== 1) return false;
+      return (await tx.query(
       `UPDATE connections SET status='reauthorize', reauthorize_reason=$3::connection_reauthorize_reason,
          last_checked_at=$4, updated_at=$4,
          last_error_code=CASE WHEN last_error_code='provider_permission_denied' THEN NULL ELSE last_error_code END
        WHERE tenant_id=$1 AND id=$2
-         AND (status='active' OR ($3::text='auth_error' AND status='reauthorize' AND reauthorize_reason='provider_status'))
-         AND ($5::bigint IS NULL OR EXISTS (SELECT 1 FROM connection_credentials c
-           WHERE c.tenant_id=$1 AND c.connection_id=$2 AND c.generation=$5::bigint))`,
-      [tenantId, id, reason, now(), generation]);
+         AND (status='active' OR ($3::text='auth_error' AND status='reauthorize' AND reauthorize_reason='provider_status'))`,
+      [tenantId, id, reason, now()])).rowCount === 1;
+    });
     if (moved) report({ kind: "reauthorize", tenantId, connectionId: id, reason });
     return moved;
   }
@@ -706,19 +710,19 @@ export function createConnectionsWorker(deps: ConnectionsWorkerDeps) {
     // C-9: each tier leaves time for the next, so a slow Composio cannot keep the oauth tier waiting for ever.
     const until = (share: number) => started + config.passMs * (deps.oauth ? share : 1), started = nowMs();
     const ctx: PassContext = { deadline: until(0.6), calls: 0, maxCalls: config.passMaxCalls };
-    const signal = withDeadline(callerSignal, config.passMs);
+    const signal = withDeadline(callerSignal, config.passMs), early = withDeadline(callerSignal, config.passMs * (deps.oauth ? 0.7 : 1));
     const result = { disconnected: 0, swept: 0, checked: 0 };
     let stopped: ConnectionsPassResult["stopped"] = null;
     try {
       await db.each<ConnectionRow>(ctx, "connections", CONNECTION_FIELDS, "tier<>'oauth' AND status='disconnecting'", "updated_at, id", [],
-        async (row) => { if ((await finishDisconnect(row, ctx, signal)) === "disconnected") result.disconnected += 1; });
+        async (row) => { if ((await finishDisconnect(row, ctx, early)) === "disconnected") result.disconnected += 1; });
       await db.each<AttemptRow>(ctx, "connection_attempts", ATTEMPT_FIELDS,
         "status='cancelling' OR (status IN ('started','verified') AND expires_at + ($4::bigint * interval '1 millisecond') <= $2)",
-        "expires_at, id", [config.sweepGraceMs], async (a) => { if (await sweepAttempt(a, ctx, signal)) result.swept += 1; });
+        "expires_at, id", [config.sweepGraceMs], async (a) => { if (await sweepAttempt(a, ctx, early)) result.swept += 1; });
       await db.each<ConnectionRow>(ctx, "connections", CONNECTION_FIELDS,
         "tier='composio' AND status IN ('active','reauthorize') AND last_checked_at <= $4",
         "last_checked_at, id", [later(-config.healthIntervalMs)],
-        async (row) => { await healthCheck(row, ctx, signal); result.checked += 1; });
+        async (row) => { await healthCheck(row, ctx, early); result.checked += 1; });
     } catch (e) { if (!(e instanceof PassLimit)) throw e; stopped = e.why; report({ kind: "pass_stopped", why: e.why }); }
     if (deps.native) { try { await deps.native.pass({ deadline: until(0.8) }); } catch (e) { if (!(e instanceof PassLimit)) throw e; } }
     try { await oauthPass({ deadline: until(1), calls: 0, maxCalls: config.passMaxCalls }, result, signal); } catch (e) {

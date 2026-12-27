@@ -2,7 +2,7 @@
 
 import { ArrowsClockwise, Clock, EnvelopeSimple, Handshake, Package, Plug, Plugs, ShoppingBag } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { READ_SCOPE_DISCLOSURES, type OauthToolkit } from "@zs/contracts";
 import { Button } from "@/components/ui/button";
 import { ErrorNote } from "@/components/ui/states";
@@ -55,7 +55,7 @@ export function OauthCard({ toolkit, offered, connections, pending, notice, onNo
       ) : null}
       {items.length > 0 ? (
         <ConnList label={`${words.name} connections`} border={canConnect ? "border-y" : "border-t"}>
-          {items.map((c) => <AccountRow key={c.id} toolkit={toolkit} words={words} connection={c} offered={offered} onAction={clear} onNotice={finish} />)}
+          {items.map((c) => <AccountRow key={c.id} toolkit={toolkit} words={words} connection={c} offered={offered} cardRef={titleRef} onAction={clear} onNotice={finish} />)}
         </ConnList>
       ) : null}
       {!canConnect ? null : <Connect toolkit={toolkit} words={words} spaced={items.length > 0} onAction={clear} />}
@@ -110,9 +110,9 @@ function Connect({ toolkit, words, spaced, onAction }: { toolkit: OauthToolkit; 
   );
 }
 
-function AccountRow({ toolkit, words, connection: c, offered, onAction, onNotice }: {
+function AccountRow({ toolkit, words, connection: c, offered, cardRef, onAction, onNotice }: {
   toolkit: OauthToolkit; words: Words; connection: ManagedConnection; offered: boolean; onAction: () => void;
-  onNotice: (n: ReturnNotice) => void;
+  onNotice: (n: ReturnNotice) => void; cardRef: RefObject<HTMLHeadingElement | null>;
 }) {
   const [api, { keys }, toast, { leaving, go }] = [useApi(), useKeys(), useToast(), useLeave()];
   const [dialog, setDialog] = useState<"disconnect" | "reconnect" | null>(null);
@@ -121,7 +121,7 @@ function AccountRow({ toolkit, words, connection: c, offered, onAction, onNotice
   const name = c.accountLabel ?? `${words.name} ${words.account}`;
   const { mutation: disconnect, onCloseAutoFocus } = useDisconnectFlow({
     run: (id, opt) => api.disconnectManagedConnection(id, opt), listKey: keys.managedConnections,
-    toastText: `Disconnecting ${name}. Agents can no longer read it.`, headingRef, onDone: () => setDialog(null),
+    toastText: `Disconnecting ${name}. Agents can no longer read it.`, headingRef, cardRef, onDone: () => setDialog(null),
   });
   const reconnect = useIntentMutation<void, { authorizeUrl: string }>({
     keyOf: () => ({ connectionId: c.id }), run: (_i, opt) => reconnectStore(api, c, opt.idempotencyKey),

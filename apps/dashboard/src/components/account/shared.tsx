@@ -191,6 +191,8 @@ export function useLeave() {
 export function useDisconnectFlow<T extends { id: string }>(opts: {
   run: (id: string, options: { idempotencyKey: string }) => Promise<T>;
   listKey: QueryKey; toastText: string; headingRef: RefObject<HTMLHeadingElement | null>; onDone: () => void;
+  /** The card's heading, for a row that left the list before the dialog closed. */
+  cardRef?: RefObject<HTMLHeadingElement | null>;
 }) {
   const [qc, toast, disconnected] = [useQueryClient(), useToast(), useRef(false)];
   const mutation = useIntentMutation<string, T>({
@@ -202,7 +204,7 @@ export function useDisconnectFlow<T extends { id: string }>(opts: {
   });
   const onCloseAutoFocus = (event: Event) => {
     if (!disconnected.current) return;
-    disconnected.current = false; event.preventDefault(); opts.headingRef.current?.focus();
+    disconnected.current = false; event.preventDefault(); (opts.headingRef.current ?? opts.cardRef?.current)?.focus();
   };
   return { mutation, onCloseAutoFocus };
 }
@@ -271,7 +273,7 @@ export function ConfirmGrantPanel<TCancel>(p: {
   const cancel = useMutation({
     mutationFn: p.cancelFn, onSuccess: (r) => settled(p.cancelNotice(r)),
     onError: (err) => { const n = p.isGrantChanged(err) ? p.errorNotice(err) : null; if (n) p.onDone(n); },
-    onSettled: () => invalidateAll(qc, [p.pendingKey]),
+    onSettled: () => invalidateAll(qc, [p.pendingKey, p.connectionsKey]),
   });
   const [busy, error] = [confirm.isPending || cancel.isPending, confirm.isError ? confirm.error : cancel.isError ? cancel.error : null];
   return (

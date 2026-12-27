@@ -345,6 +345,8 @@ describe("cancel and disconnect (C-5, C-13, D-2, B-10)", () => {
     expect([await s.cancel({ grant: first.grant, attempt: newer.attempt }), fake.accounts.get(first.claims.composioAccountId),
       fake.accounts.get(claimsOf(newer.attempt).composioAccountId)!.deleted]).toMatchObject([
       { cancelled: true, revokeFailed: false }, { deleted: true, revoked: true }, false,]);
+    await expect(s.cancel({ grant: "zcg1.old", attempt: newer.attempt })).rejects.toBeInstanceOf(NotFound);
+    expect(fake.accounts.get(claimsOf(newer.attempt).composioAccountId)!.deleted).toBe(false);
     fake.override(PROXY_RE, { status: 500, times: 1 }); let overlap: unknown;
     fake.gate = async (c) => { if (c.path.endsWith("/tools/execute/proxy") && overlap === undefined) {
         overlap = null; overlap = await s.cancel({ attempt: newer.attempt }).catch((e) => e);

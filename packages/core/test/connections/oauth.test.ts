@@ -156,7 +156,7 @@ describe("connect (C-35..C-38)", () => {
   it("reads the account again after a passing failure, with the token it kept", async () => {
     const s = await begin("etsy");
     fake.override({ step: "read", status: 503 });
-    expect(await back(s.attempt, s)).toMatchObject({ reason: "provider_unavailable" });
+    expect(await back(s.attempt, s)).toMatchObject({ kind: "pending" });
     await settle(s);
     expect(fake.count("exchange")).toBe(1);
   });
