@@ -8,7 +8,7 @@ import {
   DisconnectPendingError, GRANT_CHANGED_MESSAGE, RETURN_REASONS, REVOKE_FAILED_MESSAGE, SHOP_DOMAIN_HELP,
   STATUS_POLL_MS, STATUS_POLLS, cancelNotice, confirmErrorNotice, connectErrorMessage, currentConnections,
   disconnectForNativeInstall, forgetPending, needsReauthorize, parseShopDomain, pendingRemembered,
-  pollConnectStatus, reauthorizeMessage, reconnectPath, reconnectStore, rememberPending, returnNotice, waitUntilDisconnected,
+  pollConnectStatus, reauthorizeMessage, reconnectPath, ReconnectStartError, reconnectStartNotice, reconnectStore, rememberPending, returnNotice, waitUntilDisconnected,
 } from "../src/lib/managed-connections";
 
 const DOM = "halden-rowe.myshopify.com";
@@ -125,6 +125,11 @@ describe("managed connections", () => { it.each([ [DOM, DOM], [`  Halden-Rowe.My
     const failApi = mk(async () => { throw err(403, "Forbidden"); }, async () => []);
     await expect(reconnectStore(failApi, conn("reauthorize"), "key-1", instant)).rejects.toMatchObject({ kind: "forbidden" });
     expect(failApi.startManagedConnect).not.toHaveBeenCalled();
+    const half = { ...now, startManagedConnect: vi.fn(async () => { throw err(429, "RateLimited"); }) };
+    const lost = await reconnectStore(half, conn("reauthorize"), "key-1", instant).catch((e: unknown) => e);
+    expect(lost).toBeInstanceOf(ReconnectStartError);
+    expect(reconnectStartNotice(lost as ReconnectStartError, connectErrorMessage)).toEqual({ tone: "error", message:
+      `The old connection is disconnected, but the new one did not start. ${connectErrorMessage(err(429, "RateLimited"))}` });
     await expect(waitUntilDisconnected(conn("active").id, async () => [], instant)).resolves.toBeUndefined();
     expect([ reconnectPath({ tier: "composio" }, "native"), reconnectPath({ tier: "native" }, "native"),
       reconnectPath({}, "native"), reconnectPath({ tier: "composio" }, "off"), reconnectPath({}, "off"),

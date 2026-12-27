@@ -69,8 +69,12 @@ export function createDemoManagedConnections(ctx: S.DemoCtx) {
         tier: C.isOauthToolkit(g.toolkit) ? "oauth" : "composio", reauthorizeReason: null, revokeFailed: false, readBlocked: false, lastCheckedAt: now, createdAt: now,
       });
     },
-    cancelManagedConnect: async () => {
-      await ctx.wait(); const cancelled = grants.clear(); return { cancelled, revokeFailed: cancelled && revokeFails };
+    cancelManagedConnect: async (grantId: string) => {
+      await ctx.wait();
+      const g = grants.active();
+      if (g && g.grantId !== grantId) throw S.conflict("grant_changed");
+      const cancelled = grants.clear();
+      return { cancelled, revokeFailed: cancelled && (revokeFails || g?.toolkit === C.SHIPPO_TOOLKIT) };
     },
     checkManagedConnectStatus: async (): Promise<ManagedConnectOutcome> => {
       await ctx.wait(); needCfg(); return grants.active() ? { connection: "confirm" } : { connection: "error", reason: "expired" };

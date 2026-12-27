@@ -1,9 +1,9 @@
-import { isOauthToolkit, OAUTH_TOOLKITS, type OauthToolkit } from "@zs/contracts";
+import { isOauthToolkit, OAUTH_TOOLKITS, SHIPPO_TOOLKIT, type OauthToolkit } from "@zs/contracts";
 import type { QueryStatus } from "@tanstack/react-query";
 import type { CalendarConnection, ManagedConnection } from "./api";
 import { currentConnection, disconnectingStatus, syncErrorMessage } from "./calendar-sync";
 import { currentConnections, REAUTHORIZE_HOME_LINE } from "./managed-connections";
-import { toolkitName } from "./oauth-connections";
+import { oauthWords, toolkitName } from "./oauth-connections";
 import { listed, plural } from "./plural";
 
 export type ChecklistStatus = "ok" | "action" | "warn" | "pending" | "off";
@@ -59,11 +59,13 @@ function shopifyItem(items: readonly ManagedConnection[]): ChecklistItem {
 }
 /** Only what is connected: Home does not nag about a service the owner never chose. */
 function oauthItems(items: readonly ManagedConnection[]): ChecklistItem[] {
-  const live = items.filter((i) => i.status !== "disconnected" && isOauthToolkit(i.toolkit));
+  const shown = currentConnections(items).filter((i) => isOauthToolkit(i.toolkit));
   return OAUTH_TOOLKITS.flatMap((id) => {
-    const c = live.find((i) => i.toolkit === id);
+    const mine = shown.filter((i) => i.toolkit === id), c = mine.find((i) => i.status !== "disconnected");
+    if (c?.status === "reauthorize") return [itemOf(id, "action", "Needs action", `${labelOf(id)} stopped. Reconnect it so agents can read it.`, "Reconnect")];
+    // Shippo cannot be asked to end access, so every disconnect ends this way: its card says so, and Home does not nag.
+    if (id !== SHIPPO_TOOLKIT && mine.some((i) => i.revokeFailed)) return [itemOf(id, "action", "Needs action", oauthWords(id).revokeFailed, "See steps")];
     if (!c) return [];
-    if (c.status === "reauthorize") return [itemOf(id, "action", "Needs action", `${labelOf(id)} stopped. Reconnect it so agents can read it.`, "Reconnect")];
     if (c.status === "disconnecting") return [itemOf(id, "pending", "Disconnecting", `Disconnecting ${c.accountLabel ?? labelOf(id)}.`)];
     if (c.readBlocked) return [itemOf(id, "action", "Needs action", `The app's permissions in ${labelOf(id)} block reads.`, "Check access")];
     return [itemOf(id, "ok", "Connected", c.accountLabel ?? c.accountDomain)];

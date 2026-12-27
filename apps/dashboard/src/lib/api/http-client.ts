@@ -276,8 +276,8 @@ export function createHttpClient(config: HttpClientConfig): HttpApi {
       kl(`/connections/${enc(tk)}/connect`, shopDomain === undefined ? {} : { shopDomain }, C.connectConnectionResponseSchema, "attempt_scoped"),
     getPendingManagedConnect: (o) => getNull("/connections/pending", C.pendingConnectionSchema, o),
     confirmManagedConnect: (grantId) => kl("/connections/confirm", { grantId }, C.connectionSchema, "server_keyed"),
-    async cancelManagedConnect() {
-      try { return (await kl("/connections/pending", undefined, cancelManagedSchema, "repeatable", "DELETE")) ?? NOTHING_CANCELLED; }
+    async cancelManagedConnect(grantId) {
+      try { return (await kl("/connections/pending", { grantId }, cancelManagedSchema, "repeatable", "DELETE")) ?? NOTHING_CANCELLED; }
       catch (e) { if (isApiError(e, "not_found")) return NOTHING_CANCELLED; throw e; }
     },
     checkManagedConnectStatus: g("/connections/callback/status", managedOutcomeSchema),

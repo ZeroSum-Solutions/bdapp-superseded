@@ -6,6 +6,7 @@ import {
   CONNECT_ATTEMPT_HEADER, CONNECT_ATTEMPT_PATTERN, CONNECT_GRANT_HEADER,
   CONNECT_GRANT_PATTERN, connectConnectionResponseSchema, connectErrorReasonSchema, toolkitSchema,
 } from "@zs/contracts";
+import { demoErrorBody } from "../api/errors";
 import { type BodyTiming } from "./body";
 import {
   ATTEMPT_COOKIE, BROWSER_COOKIE, GRANT_COOKIE, attemptOf, browserKeyOf, connectCookie, expiredConnectCookie, grantOf, namesGrant,
@@ -114,7 +115,8 @@ export const readPendingConnection = (req: Request, setup: LiveSetup | null) =>
   withGrant(req, setup, "GET", (ctx, grant) => relayApi(ctx, "/v1/connections/pending", "GET",
     { [CONNECT_GRANT_HEADER]: grant }, undefined, (u) => (u.status === 404 ? [expiredConnectCookie(GRANT_COOKIE, ctx.secure)] : [])));
 
-export async function cancelPendingConnection(req: Request, setup: LiveSetup | null): Promise<Response> {
+/** Ends the account the owner was looking at. A newer connect in this browser, waiting or under way, is left alone. */
+export async function cancelPendingConnection(req: Request, setup: LiveSetup | null, timing: BodyTiming = {}): Promise<Response> {
   if (!setup) return apiReply(404, "NotFound");
   const trustProxy = setup.ok ? setup.config.trustProxy : trustProxyFromEnv();
   if (req.method !== "DELETE") return apiReply(405, "NotFound", { Allow: "DELETE" });
@@ -124,10 +126,15 @@ export async function cancelPendingConnection(req: Request, setup: LiveSetup | n
   const drop = dropAll(isHttps(req, trustProxy));
   const [attempt, grant] = [attemptOf(req), grantOf(req)];
   if (attempt === undefined && grant === undefined) return emptyNoStore(204, drop);
-  return withLiveSession(req, setup, "DELETE", (ctx) => relayApi(ctx, "/v1/connections/pending", "DELETE", {
-    ...(grant !== undefined ? { [CONNECT_GRANT_HEADER]: grant } : {}),
-    ...(attempt !== undefined ? { [CONNECT_ATTEMPT_HEADER]: attempt } : {}),
-  }, undefined, (u) => (u.ok || u.status === 404 ? drop : [])));
+  return withLiveSession(req, setup, "DELETE", async (ctx) => {
+    const bytes = await readJsonBody(req, undefined, undefined, timing);
+    if (bytes instanceof Response) return ctx.auth.finish(bytes);
+    if (grant === undefined) return ctx.auth.finish(apiReply(404, "NotFound"));
+    if (!namesGrant(bytes, grant)) return ctx.auth.finish(jsonAnswer(409, demoErrorBody("Conflict", { reason: "grant_changed" }), API_HEADERS));
+    return relayApi(ctx, "/v1/connections/pending", "DELETE", {
+      [CONNECT_GRANT_HEADER]: grant, ...(attempt !== undefined ? { [CONNECT_ATTEMPT_HEADER]: attempt } : {}),
+    }, undefined, (u) => (u.ok || u.status === 404 ? drop : []));
+  });
 }
 
 export const confirmManagedConnect = (req: Request, setup: LiveSetup | null, timing: BodyTiming = {}) =>

@@ -268,7 +268,11 @@ export function ConfirmGrantPanel<TCancel>(p: {
     onError: (err) => { const n = p.errorNotice(err); if (n && p.isGrantChanged(err)) p.onDone(n); else if (n) settled(n); },
     onSettled: () => invalidateAll(qc, [p.pendingKey, p.connectionsKey]),
   });
-  const cancel = useMutation({ mutationFn: p.cancelFn, onSuccess: (r) => settled(p.cancelNotice(r)) });
+  const cancel = useMutation({
+    mutationFn: p.cancelFn, onSuccess: (r) => settled(p.cancelNotice(r)),
+    onError: (err) => { const n = p.isGrantChanged(err) ? p.errorNotice(err) : null; if (n) p.onDone(n); },
+    onSettled: () => invalidateAll(qc, [p.pendingKey]),
+  });
   const [busy, error] = [confirm.isPending || cancel.isPending, confirm.isError ? confirm.error : cancel.isError ? cancel.error : null];
   return (
     <div role="region" aria-labelledby={`${p.prefix}-confirm-label`} aria-describedby={`${p.prefix}-confirm-hint`}

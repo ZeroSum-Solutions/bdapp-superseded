@@ -28,3 +28,15 @@ test("connects Etsy, shows the account to confirm, then disconnects it", async (
   await expect(card.getByTestId("etsy-status")).toHaveText("Disconnecting");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test("cancels a waiting Shippo account and says what is left to do there", async ({ page }) => {
+  await page.goto("/account/connections");
+  const card = page.getByTestId("shippo-card");
+  await card.getByTestId("shippo-connect").click();
+  await expect(card.getByTestId("shippo-confirm-question")).toBeFocused();
+  await card.getByTestId("shippo-confirm").getByRole("button", { name: "Cancel" }).click();
+  await expect(card.getByTestId("shippo-return")).toContainText("Shippo");
+  await expect(card.getByTestId("shippo-confirm-facts")).toHaveCount(0);
+  await expect(page.getByTestId("etsy-return")).toHaveCount(0);
+  await expect(card.getByTestId("shippo-connect")).toBeVisible();
+});

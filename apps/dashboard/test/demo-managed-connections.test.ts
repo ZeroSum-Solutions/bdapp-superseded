@@ -59,13 +59,16 @@ describe("demo adapter: managed connections", () => {
     e.api.expireManagedPendingGrant();
     expect(await e.pending()).toBeNull();
     await e.start();
-    expect([await e.api.checkManagedConnectStatus(), await e.api.cancelManagedConnect(), await e.pending(),
-      await e.api.cancelManagedConnect(), await e.api.checkManagedConnectStatus()]).toEqual([
+    const waiting = (await e.pending())!.grantId;
+    await expectFail(e.api.cancelManagedConnect("another-account"), { kind: "conflict", reason: "grant_changed" });
+    expect((await e.pending())?.grantId).toBe(waiting);
+    expect([await e.api.checkManagedConnectStatus(), await e.api.cancelManagedConnect(waiting), await e.pending(),
+      await e.api.cancelManagedConnect(waiting), await e.api.checkManagedConnectStatus()]).toEqual([
       { connection: "confirm" }, { cancelled: true, revokeFailed: false }, null,
       { cancelled: false, revokeFailed: false }, { connection: "error", reason: "expired" }]);
     e.api.setManagedRevokeFails(true);
     await e.start();
-    await expect(e.api.cancelManagedConnect()).resolves.toEqual({ cancelled: true, revokeFailed: true });
+    await expect(e.api.cancelManagedConnect((await e.pending())!.grantId)).resolves.toEqual({ cancelled: true, revokeFailed: true });
   });
 
   it("disconnects with replay/worker/revokeFailed, trims retired rows to 20, and handles reauthorize", async () => {

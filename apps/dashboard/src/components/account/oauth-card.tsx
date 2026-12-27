@@ -11,7 +11,8 @@ import type { ManagedConnection, PendingManagedConnection } from "@/lib/api";
 import { useApi } from "@/lib/api/react";
 import type { ReturnNotice } from "@/lib/calendar-sync";
 import {
-  currentConnections, DisconnectPendingError, isGrantChanged, pendingStorage, reconnectStore, rememberStarted,
+  currentConnections, DisconnectPendingError, isGrantChanged, pendingStorage, ReconnectStartError, reconnectStartNotice, reconnectStore,
+  rememberStarted,
 } from "@/lib/managed-connections";
 import { oauthWords, upper } from "@/lib/oauth-connections";
 import { useKeys } from "@/lib/queries";
@@ -54,7 +55,7 @@ export function OauthCard({ toolkit, offered, connections, pending, notice, onNo
       ) : null}
       {items.length > 0 ? (
         <ConnList label={`${words.name} connections`} border={canConnect ? "border-y" : "border-t"}>
-          {items.map((c) => <AccountRow key={c.id} toolkit={toolkit} words={words} connection={c} offered={offered} onAction={clear} />)}
+          {items.map((c) => <AccountRow key={c.id} toolkit={toolkit} words={words} connection={c} offered={offered} onAction={clear} onNotice={finish} />)}
         </ConnList>
       ) : null}
       {!canConnect ? null : <Connect toolkit={toolkit} words={words} spaced={items.length > 0} onAction={clear} />}
@@ -75,7 +76,7 @@ function ConfirmAccount({ toolkit, words, pending, arrived, onDone }: {
     <ConfirmGrantPanel prefix={toolkit} label={`Confirm ${words.name} ${words.account}`} question={`Connect ${pending.accountLabel}?`}
       hint={`Check that this is your ${words.account}. If you did not just connect ${words.name}, choose Cancel.`}
       confirmLabel={`Connect ${words.account}`} pendingKey={keys.managedPending} connectionsKey={keys.managedConnections}
-      confirmFn={() => api.confirmManagedConnect(pending.grantId)} cancelFn={() => api.cancelManagedConnect()}
+      confirmFn={() => api.confirmManagedConnect(pending.grantId)} cancelFn={() => api.cancelManagedConnect(pending.grantId)}
       cancelNotice={words.cancelNotice} connectedMessage={words.connected}
       errorNotice={words.confirmError} isGrantChanged={isGrantChanged} arrived={arrived} onDone={onDone}>
       <FactList rows={rows} testId={`${toolkit}-confirm-facts`} rowCls="space-y-0.5 sm:contents" dtCls="text-meta"
@@ -93,7 +94,7 @@ function Connect({ toolkit, words, spaced, onAction }: { toolkit: OauthToolkit; 
   const [api, { leaving, go }] = [useApi(), useLeave()];
   const connect = useMutation({
     mutationFn: () => api.startManagedConnect(toolkit),
-    onSuccess: ({ authorizeUrl }) => { rememberStarted(pendingStorage(), toolkit); go(authorizeUrl); },
+    onSuccess: ({ authorizeUrl }) => { rememberStarted(pendingStorage(), toolkit, Date.now()); go(authorizeUrl); },
   });
   const busy = connect.isPending || leaving;
   return (
@@ -109,8 +110,9 @@ function Connect({ toolkit, words, spaced, onAction }: { toolkit: OauthToolkit; 
   );
 }
 
-function AccountRow({ toolkit, words, connection: c, offered, onAction }: {
+function AccountRow({ toolkit, words, connection: c, offered, onAction, onNotice }: {
   toolkit: OauthToolkit; words: Words; connection: ManagedConnection; offered: boolean; onAction: () => void;
+  onNotice: (n: ReturnNotice) => void;
 }) {
   const [api, { keys }, toast, { leaving, go }] = [useApi(), useKeys(), useToast(), useLeave()];
   const [dialog, setDialog] = useState<"disconnect" | "reconnect" | null>(null);
@@ -124,8 +126,11 @@ function AccountRow({ toolkit, words, connection: c, offered, onAction }: {
   const reconnect = useIntentMutation<void, { authorizeUrl: string }>({
     keyOf: () => ({ connectionId: c.id }), run: (_i, opt) => reconnectStore(api, c, opt.idempotencyKey),
     invalidate: () => [keys.managedConnections],
-    onError: (err) => { if (err instanceof DisconnectPendingError) toast(words.connectError(err), "info"); },
-    onSuccess: ({ authorizeUrl }) => { rememberStarted(pendingStorage(), toolkit); setDialog(null); go(authorizeUrl); },
+    onError: (err) => {
+      if (err instanceof ReconnectStartError) onNotice(reconnectStartNotice(err, words.connectError));
+      else if (err instanceof DisconnectPendingError) toast(words.connectError(err), "info");
+    },
+    onSuccess: ({ authorizeUrl }) => { rememberStarted(pendingStorage(), toolkit, Date.now()); setDialog(null); go(authorizeUrl); },
   });
   const canReconnect = c.status === "reauthorize" && offered;
   const actions = live ? (
@@ -155,10 +160,10 @@ function AccountRow({ toolkit, words, connection: c, offered, onAction }: {
         busy={disconnect.isPending} onConfirm={() => { onAction(); disconnect.mutate(c.id); }} onCloseAutoFocus={onCloseAutoFocus} />
       <ActionDialog open={canReconnect && dialog === "reconnect"} onOpenChange={(o) => setDialog(o ? "reconnect" : null)}
         title={`Reconnect ${words.name}?`} description={name} listTestId={`${toolkit}-reconnect-copy`} bullets={words.reconnect}
-        error={reconnect.isError ? (
+        error={reconnect.isError && !(reconnect.error instanceof ReconnectStartError) ? (
           <p role="alert" className="text-sm text-danger" data-testid={`${toolkit}-reconnect-error`}>{words.connectError(reconnect.error)}</p>
         ) : null}
-        cancelLabel="Not now" confirmLabel="Reconnect" busyLabel="Reconnecting…" confirmIcon={<ArrowsClockwise aria-hidden />}
+        cancelLabel="Not now" confirmVariant="ink" confirmLabel="Reconnect" busyLabel="Reconnecting…" confirmIcon={<ArrowsClockwise aria-hidden />}
         busy={reconnect.isPending} onConfirm={() => { onAction(); reconnect.mutate(); }} />
     </ConnRow>
   );

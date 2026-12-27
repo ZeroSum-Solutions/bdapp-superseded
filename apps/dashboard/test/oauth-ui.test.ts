@@ -8,7 +8,10 @@ import { OauthCard } from "../src/components/account/oauth-card";
 import { ReconnectNotice } from "../src/components/home/reconnect-notice";
 import type { ManagedConnection, PendingManagedConnection } from "../src/lib/api";
 import { ApiError } from "../src/lib/api/errors";
-import { reauthorizeHomeLine, reconnectStore, rememberStarted, startedToolkit } from "../src/lib/managed-connections";
+import { connectionChecklist } from "../src/lib/connection-rows";
+import {
+  forgetPending, pendingRemembered, reauthorizeHomeLine, reconnectStore, rememberPending, rememberStarted, startedToolkit,
+} from "../src/lib/managed-connections";
 import { oauthWords, returnWords, shownToolkits } from "../src/lib/oauth-connections";
 import { failQuery, keys, renderScreen } from "./helpers/render";
 
@@ -27,10 +30,11 @@ const flat = (line: string) => line.replace(/\s+/g, " ");
 type Props = Parameters<typeof OauthCard>[0];
 const card = (toolkit: OauthToolkit, props: Partial<Props> = {}) =>
   renderScreen(h(OauthCard, { toolkit, offered: true, connections: [], pending: null, notice: null, onNotice: () => undefined, waiting: false, arrived: false, ...props }), {});
-const view = (items: ManagedConnection[], offered: OauthToolkit[] | Error, o: { pending?: PendingManagedConnection; staff?: boolean } = {}) =>
+const view = (items: ManagedConnection[] | Error, offered: OauthToolkit[] | Error, o: { pending?: PendingManagedConnection | Error; staff?: boolean } = {}) =>
   renderScreen(h(ConnectionsView), { staff: o.staff ?? false, fill: (c: QueryClient) => {
     c.setQueryData(keys.setup, { templates: [], applied: null });
-    c.setQueryData(keys.managedConnections, items); c.setQueryData(keys.managedPending, o.pending ?? null);
+    if (items instanceof Error) failQuery(c, keys.managedConnections, items); else c.setQueryData(keys.managedConnections, items);
+    if (o.pending instanceof Error) failQuery(c, keys.managedPending, o.pending); else c.setQueryData(keys.managedPending, o.pending ?? null);
     if (offered instanceof Error) failQuery(c, keys.managedOffered, offered); else c.setQueryData(keys.managedOffered, offered);
   } });
 const cards = (html: string) => [...html.matchAll(/data-testid="(\w+)-card"/g)].map((m) => m[1]);
@@ -85,14 +89,36 @@ describe("oauth connection cards", () => {
     expect([pending.includes("etsy-confirm-label"), pending.includes("shopify-confirm-label")]).toEqual([true, false]);
   });
 
+  it("keeps the waiting account in reach when the list or the wait cannot be read", () => {
+    const down = new ApiError("server", "x", 500), blind = view(down, ["etsy", "faire"], { pending: waitingFor("etsy") });
+    expect([cards(blind).filter((id) => OAUTH_TOOLKITS.some((t) => t === id)), blind.includes("etsy-confirm-label")]).toEqual([["etsy"], true]);
+    const unsure = "We couldn't check whether an account is waiting for you to confirm.";
+    expect(text(view([], ["etsy"], { pending: down }))).toContain(unsure);
+    expect(text(view([], ["etsy"], { pending: new ApiError("not_found", "x", 404) }))).not.toContain(unsure);
+    expect(text(view([], ["etsy"], { pending: down, staff: true }))).not.toContain(unsure);
+  });
+
+  it("keeps an unconfirmed disconnect on Home until it is replaced, except Shippo's", () => {
+    const left = (toolkit: string) => conn(toolkit, { status: "disconnected", revokeFailed: true });
+    const row = (items: ManagedConnection[], id: string) => connectionChecklist([], items).find((i) => i.id === id);
+    for (const id of ["etsy", "klaviyo", "faire"] as const) {
+      expect(row([left(id)], id)).toMatchObject({ status: "action", detail: oauthWords(id).revokeFailed, actionLabel: "See steps" });
+    }
+    expect([row([left("shippo")], "shippo"), row([conn("etsy", { status: "disconnected" })], "etsy")]).toEqual([undefined, undefined]);
+    const newer = conn("etsy", { id: "b7d9f1a3-5c7e-4a9b-8d1f-000000000002", createdAt: "2026-11-06T12:00:00.000Z" });
+    expect(row([left("etsy"), newer], "etsy")).toMatchObject({ status: "ok" });
+  });
+
   it("remembers which service was opened, and stays neutral when it does not know", () => {
     const kept = new Map<string, string>();
     const store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v),
       removeItem: (k: string) => void kept.delete(k) };
-    expect(startedToolkit(store)).toBeNull();
-    rememberStarted(store, "faire"); expect(startedToolkit(store)).toBe("faire");
-    for (const odd of ["gmail", "<b>", ""]) { rememberStarted(store, odd); expect(startedToolkit(store)).toBeNull(); }
-    expect(startedToolkit(undefined)).toBeNull();
+    expect(startedToolkit(store, 0)).toBeNull();
+    rememberPending(store, 0); rememberStarted(store, "faire", 0);
+    expect([startedToolkit(store, 599_999), startedToolkit(store, 600_000), pendingRemembered(store, 1)]).toEqual(["faire", null, false]);
+    forgetPending(store); expect(startedToolkit(store, 1)).toBeNull();
+    for (const odd of ["gmail", "<b>", ""]) { rememberStarted(store, odd, 0); expect(startedToolkit(store, 1)).toBeNull(); }
+    expect(startedToolkit(undefined, 0)).toBeNull();
     expect(returnWords("faire").notice("connected", null)).toMatchObject({ tone: "success", message: expect.stringContaining("wholesale orders") });
     for (const reason of Object.keys(returnWords(null).reasons)) {
       expect(returnWords(null).notice("error", reason)!.message).not.toMatch(/Shopify|Etsy|Klaviyo|Shippo|Faire/);

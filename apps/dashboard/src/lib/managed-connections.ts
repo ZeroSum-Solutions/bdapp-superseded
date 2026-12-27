@@ -105,19 +105,27 @@ export const rememberPending = (s: PendingStorage | undefined, now: number) =>
 export const pendingRemembered = (s: PendingStorage | undefined, now: number) => tryStore(() => {
   const until = Number(s?.getItem(PENDING_KEY)); return Number.isFinite(until) && until > now;
 }, false);
-export const forgetPending = (s: PendingStorage | undefined) => tryStore(() => s?.removeItem(PENDING_KEY), undefined);
+/** Forgets the wait and what was opened: the connect is over. */
+export const forgetPending = (s: PendingStorage | undefined) =>
+  tryStore(() => { s?.removeItem(PENDING_KEY); s?.removeItem(STARTED_KEY); }, undefined);
 
 /** The provider's answer does not say which toolkit it was for, so this tab remembers what it opened. */
-export const rememberStarted = (s: PendingStorage | undefined, toolkit: string) =>
-  tryStore(() => s?.setItem(STARTED_KEY, toolkit), undefined);
-export const startedToolkit = (s: PendingStorage | undefined) => tryStore(() => {
-  const name = toolkitSchema.safeParse(s?.getItem(STARTED_KEY));
-  return name.success && connectionToolkit(name.data) ? name.data : null;
+export const rememberStarted = (s: PendingStorage | undefined, toolkit: string, now: number) =>
+  tryStore(() => { s?.removeItem(PENDING_KEY); s?.setItem(STARTED_KEY, `${now + PENDING_REMEMBER_MS} ${toolkit}`); }, undefined);
+export const startedToolkit = (s: PendingStorage | undefined, now: number) => tryStore(() => {
+  const [until, opened] = (s?.getItem(STARTED_KEY) ?? "").split(" "), name = toolkitSchema.safeParse(opened);
+  return Number(until) > now && name.success && connectionToolkit(name.data) ? name.data : null;
 }, null);
 
 export class DisconnectPendingError extends Error {
   constructor() { super(RECONNECT_STILL_DISCONNECTING); this.name = "DisconnectPendingError"; }
 }
+/** The old link is gone and the new one did not start: the row that asked is gone too, so the card says it. */
+export class ReconnectStartError extends Error {
+  constructor(override readonly cause: unknown) { super("The new connection did not start"); this.name = "ReconnectStartError"; }
+}
+export const reconnectStartNotice = (error: ReconnectStartError, words: (cause: unknown) => string): ReturnNotice =>
+  ({ tone: "error", message: `The old connection is disconnected, but the new one did not start. ${words(error.cause)}` });
 export async function waitUntilDisconnected(
   connectionId: string, read: () => Promise<readonly ManagedConnection[]>,
   { sleep = defaultSleep, polls = RECONNECT_POLLS, delayMs = RECONNECT_POLL_MS }: Pick<PollOptions, "sleep" | "polls" | "delayMs"> = {},
@@ -143,8 +151,10 @@ export async function reconnectStore(
   wait: Pick<PollOptions, "sleep" | "polls" | "delayMs"> = {},
 ): Promise<{ authorizeUrl: string }> {
   await disconnectForNativeInstall(api, connection, idempotencyKey, wait);
-  return isOauthToolkit(connection.toolkit) ? api.startManagedConnect(connection.toolkit)
-    : api.startManagedConnect(connection.toolkit, connection.accountDomain);
+  try {
+    return await (isOauthToolkit(connection.toolkit) ? api.startManagedConnect(connection.toolkit)
+      : api.startManagedConnect(connection.toolkit, connection.accountDomain));
+  } catch (error) { throw new ReconnectStartError(error); }
 }
 
 // Live row in same ms counts as newer too (reconnect under fixed clock).

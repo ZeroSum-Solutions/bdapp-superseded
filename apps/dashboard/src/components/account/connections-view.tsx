@@ -1,14 +1,15 @@
 "use client";
 
+import { Clock } from "@phosphor-icons/react";
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Fragment, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { isOauthToolkit } from "@zs/contracts";
 import { ErrorNote, LoadingRows, PageHeader } from "@/components/ui/states";
 import { returnNotice, type ReturnNotice } from "@/lib/calendar-sync";
 import {
   forgetPending, MANAGE_MANAGED_CONNECTIONS, PENDING_TIMEOUT_MESSAGE, pendingRemembered, pendingStorage, rememberPending,
-  returnNotice as shopifyReturnNotice, startedToolkit,
+  rememberStarted, returnNotice as shopifyReturnNotice, startedToolkit,
 } from "@/lib/managed-connections";
 import { returnWords, shownToolkits, toolkitName } from "@/lib/oauth-connections";
 import { listed } from "@/lib/plural";
@@ -18,67 +19,80 @@ import { useCan } from "@/lib/session";
 import { isApiError } from "@/lib/api";
 import { GoogleCalendarCard } from "./google-calendar-card";
 import { OauthCard } from "./oauth-card";
-import { ReturnBanner, useNoticeFocus } from "./shared";
+import { ReturnBanner, useArrival } from "./shared";
 import { ShopifyCard } from "./shopify-card";
 import { useConnectStatus, type ConnectStatusWords } from "./use-connect-status";
 
 const OFFERED = ["google_calendar", "shopify"] as const;
 const SHOPIFY_WORDS: ConnectStatusWords = { timeout: PENDING_TIMEOUT_MESSAGE, notice: shopifyReturnNotice };
+const oauthOrNull = (toolkit: string | null) => (toolkit !== null && isOauthToolkit(toolkit) ? toolkit : null);
 const wordsFor = (toolkit: string | null): ConnectStatusWords =>
-  toolkit === "shopify" ? SHOPIFY_WORDS : returnWords(toolkit !== null && isOauthToolkit(toolkit) ? toolkit : null);
+  toolkit === "shopify" ? SHOPIFY_WORDS : returnWords(oauthOrNull(toolkit));
 
 export function ConnectionsView() {
   const [notice, setNotice] = useState<ReturnNotice | null>(null);
-  // `toolkit` is null when this tab does not know which service came back; the page then says it, not a card.
-  const [managed, setManaged] = useState<{ toolkit: string | null; notice: ReturnNotice | null }>({ toolkit: null, notice: null });
-  const [waiting, setWaiting] = useState(false);
+  // `at` is null when this tab does not know which service came back; the page then says it, not a card.
+  const [managed, setManaged] = useState<{ at: string | null; notice: ReturnNotice } | null>(null);
+  // Kept apart from the notice: acting on one card must not change whose answer is awaited.
+  const [waiting, setWaiting] = useState<{ on: string | null } | null>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const [arrived, setArrived] = useState(false);
   const canManage = useCan(MANAGE_MANAGED_CONNECTIONS);
   const [offered, connections, pending] = [useOfferedToolkits(canManage), useManagedConnections(canManage), usePendingManagedConnect(canManage)];
   const grant = canManage ? pending.data ?? null : null;
-  const toolkits = canManage && connections.data ? shownToolkits(offered.data ?? [], connections.data, grant?.toolkit ?? null) : [];
-  const back = managed.toolkit;
+  // An account waiting for a yes is shown even when the list cannot be read: it ends in ten minutes.
+  const rows = connections.data ?? (connections.isError && grant ? [] : null);
+  const toolkits = canManage && rows ? shownToolkits(connections.data ? offered.data ?? [] : [], rows, grant?.toolkit ?? null) : [];
   useEffect(() => {
-    if (!pendingRemembered(pendingStorage(), Date.now())) return;
-    setManaged({ toolkit: startedToolkit(pendingStorage()), notice: null }); setWaiting(true);
+    if (pendingRemembered(pendingStorage(), Date.now())) setWaiting({ on: startedToolkit(pendingStorage(), Date.now()) });
   }, []);
-  useConnectStatus(waiting && canManage, wordsFor(back), (n) => {
-    forgetPending(pendingStorage()); setWaiting(false); setManaged({ toolkit: back, notice: n }); setArrived(true);
+  useConnectStatus(waiting !== null && canManage, wordsFor(waiting?.on ?? null), (n) => {
+    forgetPending(pendingStorage()); setWaiting(null); setManaged(n && { at: waiting?.on ?? null, notice: n }); setArrived(true);
   });
-  const noticeOf = (id: string) => (back === id ? managed.notice : null);
-  const setNoticeOf = useCallback((id: string) => (n: ReturnNotice | null) => setManaged({ toolkit: id, notice: n }), []);
+  const noticeOf = (id: string) => (managed?.at === id ? managed.notice : null);
+  const setNoticeOf = useCallback((id: string) => (n: ReturnNotice | null) =>
+    setManaged((now) => (n ? { at: id, notice: n } : now?.at === id ? null : now)), []);
   const settledCards = !canManage || ((connections.isSuccess || connections.isError) && !offered.isLoading);
-  const onPage = back === null || (back !== "shopify" && settledCards && !toolkits.some((t) => t === back));
-  const names = toolkits.length > 0 ? listed(["Google Calendar", "Shopify", ...toolkits.map(toolkitName)]) : "Google Calendar and Shopify";
+  const onPage = (id: string | null) => id === null || (id !== "shopify" && settledCards && !toolkits.some((t) => t === id));
+  const names = listed(["Google Calendar", "Shopify", ...toolkits.filter((t) => offered.data?.includes(t)).map(toolkitName)]);
   const setup = useSetup();
   const settled = !(setup.isPending && setup.fetchStatus === "fetching");
   const template = setup.isError ? undefined : setup.data?.templates.find((t) => t.id === setup.data?.applied?.templateId);
   const { keys } = useKeys();
   const cards: Record<(typeof OFFERED)[number], ReactNode> = {
     google_calendar: <GoogleCalendarCard notice={notice} onNotice={setNotice} />,
-    shopify: <ShopifyCard notice={noticeOf("shopify")} onNotice={setNoticeOf("shopify")} waiting={waiting && back === "shopify"} arrived={arrived} />,
+    shopify: <ShopifyCard notice={noticeOf("shopify")} onNotice={setNoticeOf("shopify")} waiting={waiting?.on === "shopify"} arrived={arrived} />,
   };
   return (
     <>
-      <PageHeader title="Connections" description={`Accounts this business uses. Connect ${names} here.`} />
+      <PageHeader titleRef={titleRef} title="Connections" description={`Accounts this business uses. Connect ${names} here.`} />
       <Suspense fallback={null}>
         <ReturnSync param="calendar"
           invalidate={(out) => [keys.calendarPending, keys.calendarConnections, ...(out === "connected" ? [keys.slotsAll] : [])]}
           onReturn={(out, reason) => { const n = returnNotice(out, reason); if (n || out === "confirm") setNotice(n); }} />
         <ReturnSync param="connection" invalidate={() => [keys.managedPending, keys.managedConnections]}
           onReturn={(out, reason) => {
-            const toolkit = startedToolkit(pendingStorage());
-            setManaged({ toolkit, notice: wordsFor(toolkit).notice(out, reason) });
-            if (out === "pending") rememberPending(pendingStorage(), Date.now()); else forgetPending(pendingStorage());
-            setWaiting(out === "pending"); setArrived(out !== "pending");
+            const [store, now] = [pendingStorage(), Date.now()], at = startedToolkit(store, now), n = wordsFor(at).notice(out, reason);
+            setManaged(n && { at, notice: n });
+            if (out !== "pending") forgetPending(store);
+            else { if (at) rememberStarted(store, at, now); rememberPending(store, now); }
+            setWaiting(out === "pending" ? { on: at } : null); setArrived(out !== "pending");
           }} />
       </Suspense>
-      {onPage && managed.notice ? (
+      {managed && onPage(managed.at) ? (
         <PageNotice notice={managed.notice} staffError={returnWords(null).staffError} canManage={canManage}
-          onNotice={(n) => setManaged({ toolkit: null, notice: n })} />
+          titleRef={titleRef} onDismiss={() => setManaged(null)} />
       ) : null}
-      {onPage && waiting && canManage ? (
-        <p role="status" className="mb-4 text-sm text-fg-2" data-testid="connection-waiting">{returnWords(null).waiting}</p>
+      {waiting && onPage(waiting.on) && canManage ? (
+        <p role="status" className="mb-4 flex items-center gap-2 text-sm text-fg-2" data-testid="connection-waiting">
+          <Clock size={16} aria-hidden className="shrink-0 text-muted" />{returnWords(oauthOrNull(waiting.on)).waiting}
+        </p>
+      ) : null}
+      {canManage && pending.isError && !isApiError(pending.error, "not_found") ? (
+        <div className="mb-4" data-testid="connection-pending-error">
+          <ErrorNote error={pending.error} retry={() => void pending.refetch()}
+            message="We couldn't check whether an account is waiting for you to confirm." />
+        </div>
       ) : null}
       {settled ? orderConnections(OFFERED, template?.recommendedConnections ?? []).map(({ id, recommended }) => (
         <Fragment key={id}>
@@ -88,9 +102,9 @@ export function ConnectionsView() {
           {cards[id]}
         </Fragment>
       )) : <LoadingRows rows={2} label="Loading connections" />}
-      {settled && connections.data ? toolkits.map((id) => (
-        <OauthCard key={id} toolkit={id} offered={offered.data?.includes(id) ?? false} connections={connections.data} pending={grant}
-          notice={noticeOf(id)} onNotice={setNoticeOf(id)} waiting={waiting && back === id} arrived={arrived} />
+      {settled && rows ? toolkits.map((id) => (
+        <OauthCard key={id} toolkit={id} offered={offered.data?.includes(id) ?? false} connections={rows} pending={grant}
+          notice={noticeOf(id)} onNotice={setNoticeOf(id)} waiting={waiting?.on === id} arrived={arrived} />
       )) : null}
       {settled && canManage && (connections.isLoading || offered.isLoading) ? <LoadingRows rows={2} label="Loading other services" /> : null}
       {canManage && offered.isError && !isApiError(offered.error, "not_found") ? (
@@ -100,13 +114,14 @@ export function ConnectionsView() {
   );
 }
 
-function PageNotice({ notice, staffError, canManage, onNotice }: {
-  notice: ReturnNotice; staffError: string; canManage: boolean; onNotice: (n: ReturnNotice | null) => void;
+function PageNotice({ notice, staffError, canManage, titleRef, onDismiss }: {
+  notice: ReturnNotice; staffError: string; canManage: boolean; titleRef: RefObject<HTMLHeadingElement | null>; onDismiss: () => void;
 }) {
-  const { noticeRef, titleRef, clear } = useNoticeFocus(onNotice);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  useArrival(noticeRef, true);
   return (
     <ReturnBanner notice={notice} noticeRef={noticeRef} titleRef={titleRef} testId="connection-return"
-      canManage={canManage} staffError={staffError} onDismiss={clear} />
+      canManage={canManage} staffError={staffError} onDismiss={onDismiss} />
   );
 }
 

@@ -145,7 +145,8 @@ describe("managed connections & Google Calendar connect lifecycles (C-4, C-5, D-
     const conf = (gid = sha256(GRANT), extra?: Record<string, string>) =>
       confirmManagedConnect(cReq(jar, { grantId: gid }, extra), h.setup);
     const cancel = (m = "DELETE", hd?: Record<string, string>, extra?: Record<string, string>,
-      setup: typeof h.setup | null = h.setup, j = jar) => cancelPendingConnection(pReq(j, m, hd, extra), setup);
+      setup: typeof h.setup | null = h.setup, j = jar, body: unknown = { grantId: sha256(GRANT) }) => cancelPendingConnection(
+      liveReq("/api/connections/pending", m, j, body, extra ?? BOTH, { ...sameOrigin(), ...hd }), setup);
     const stA = (api: ApiFn) => runApi(h, api, () => st());
     const rdA = (api: ApiFn, hd?: Record<string, string>) => runApi(h, api, () => read(hd));
     const cfA = (api: ApiFn, gid?: string) => runApi(h, api, () => conf(gid));
@@ -212,10 +213,16 @@ describe("managed connections & Google Calendar connect lifecycles (C-4, C-5, D-
     expect(hdr(ds, "authorization")).toMatch(/^Bearer /);
     const rev = await cnA(okJson({ cancelled: true, revokeFailed: true }));
     expect([await rev.json(), ckVal(rev, GRANT_COOKIE)]).toEqual([{ cancelled: true, revokeFailed: true }, null]);
-    for (const [extra, eg, ea] of [[{ [GRANT_COOKIE]: GRANT }, GRANT, null], [{ [ATTEMPT_COOKIE]: ATT }, null, ATT]] as const) {
-      await cancel("DELETE", {}, extra); const c = h.apiCalls.at(-1)!;
-      expect([hdr(c, "x-zs-connect-grant"), hdr(c, "x-zs-connect-attempt")]).toEqual([eg, ea]);
-    }
+    await cancel("DELETE", {}, { [GRANT_COOKIE]: GRANT }); const only = h.apiCalls.at(-1)!;
+    expect([hdr(only, "x-zs-connect-grant"), hdr(only, "x-zs-connect-attempt"), only.init.body ?? null]).toEqual([GRANT, null, null]);
+    // A newer connect, waiting or still under way, is not ended by a page that shows an older account.
+    before = h.apiCalls.length;
+    const older = await cancel("DELETE", {}, undefined, h.setup, jar, { grantId: sha256(OTHER) });
+    expect(await older.clone().json()).toMatchObject({ error: { code: "Conflict", details: { reason: "grant_changed" } } });
+    chkNo(older, 409, GRANT_COOKIE, ATTEMPT_COOKIE);
+    chkNo(await cancel("DELETE", {}, undefined, h.setup, jar, {}), 409, GRANT_COOKIE, ATTEMPT_COOKIE);
+    chkNo(await cancel("DELETE", {}, { [ATTEMPT_COOKIE]: ATT }), 404, GRANT_COOKIE, ATTEMPT_COOKIE);
+    expect(h.apiCalls.length).toBe(before);
     chkClr(await cnA(errApi(404, "NotFound")), 404, CPATH, GRANT_COOKIE, ATTEMPT_COOKIE);
     for (const [stCode, code, extra] of [[429, "RateLimited", { "Retry-After": "30" }], [409, "Conflict", {}],
       [403, "Forbidden", {}], [500, "Internal", {}], [503, "Unavailable", {}]] as const) {

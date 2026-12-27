@@ -85,16 +85,16 @@ describe("http client: Google Calendar & managed connections", () => {
     expect([await api.checkManagedConnectStatus(), await api.checkManagedConnectStatus(), await api.checkManagedConnectStatus()])
       .toEqual([{ connection: "pending" }, { connection: "error", reason: "expired" }, { connection: "connected" }]);
     await rej(api.checkManagedConnectStatus(), INVALID);
-    expect([await api.cancelManagedConnect(), await api.cancelManagedConnect(), await api.cancelManagedConnect(),
-      await api.cancelManagedConnect()]).toEqual([{ cancelled: true, revokeFailed: false }, { cancelled: true, revokeFailed: true },
+    expect([await api.cancelManagedConnect(GRANT_ID), await api.cancelManagedConnect(GRANT_ID), await api.cancelManagedConnect(GRANT_ID),
+      await api.cancelManagedConnect(GRANT_ID)]).toEqual([{ cancelled: true, revokeFailed: false }, { cancelled: true, revokeFailed: true },
       { cancelled: false, revokeFailed: false }, { cancelled: false, revokeFailed: false }]);
-    await rej(api.cancelManagedConnect(), INVALID);
+    await rej(api.cancelManagedConnect(GRANT_ID), INVALID);
     expect(await api.disconnectManagedConnection(CONN_ID, ikey(1))).toEqual(off);
     expectCalls([0, 3, 7, 11, 14, 18, 23].map((i) => calls[i]!), [
       ["GET", "/api/v1/connections", { cache: "no-store" }],
       ["POST", "/api/connections/shopify/connect", { noKey: true, body: { shopDomain: mConn.accountDomain } }],
       ["GET", "/api/connections/pending"], ["POST", "/api/connections/confirm", { noKey: true, body: { grantId: GRANT_ID } }],
-      ["GET", "/api/connections/callback/status"], ["DELETE", "/api/connections/pending"],
+      ["GET", "/api/connections/callback/status"], ["DELETE", "/api/connections/pending", { noKey: true, body: { grantId: GRANT_ID } }],
       ["POST", `/api/v1/connections/${CONN_ID}/disconnect`, { key: ikey(1).idempotencyKey, body: {} }]]);
     await checkErrs((r) => httpClient([r]).api.startManagedConnect("shopify", "a.myshopify.com"), [
       [notFound(), { ...NF, status: 404 }], [forbidden(), { ...FB, status: 403 }],
@@ -109,7 +109,7 @@ describe("http client: Google Calendar & managed connections", () => {
     await rej(oauth.api.getPendingManagedConnect(), INVALID);
     expectCalls(oauth.calls.slice(0, 2), [["POST", "/api/connections/etsy/connect", { noKey: true, body: {} }],
       ["GET", "/api/v1/connections/offered", { cache: "no-store" }]]);
-    await checkErrs((r) => httpClient([r]).api.cancelManagedConnect(), [
+    await checkErrs((r) => httpClient([r]).api.cancelManagedConnect(GRANT_ID), [
       [apiErr(429, "RateLimited"), { kind: "rate_limited", status: 429 }],
       [conflict({ reason: "conflict" }), { kind: "conflict", status: 409 }],
       [apiErr(503, "Internal"), { status: 503 }], [apiErr(502, "Internal"), { status: 502 }]]);

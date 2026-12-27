@@ -137,7 +137,8 @@ export interface ZsApi {
   startManagedConnect(toolkit: string, shopDomain?: string): Promise<{ authorizeUrl: string }>;
   getPendingManagedConnect(o?: ReadOptions): Promise<C.PendingConnection | null>;
   confirmManagedConnect(grantId: string): Promise<C.Connection>;
-  cancelManagedConnect(): Promise<CancelManagedConnectResult>;
+  /** Cancels only the account that was on screen; another one waiting now is a `grant_changed` conflict. */
+  cancelManagedConnect(grantId: string): Promise<CancelManagedConnectResult>;
   checkManagedConnectStatus(o?: ReadOptions): Promise<ManagedConnectOutcome>;
   disconnectManagedConnection(connectionId: string, o: WriteOptions): Promise<C.Connection>;
   listTranscriptions(o?: ReadOptions): Promise<C.TranscriptionSummary[]>;
