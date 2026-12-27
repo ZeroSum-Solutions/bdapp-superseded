@@ -8,7 +8,7 @@ export { FAKE_MODEL_PRICES, ModelBillOverrun, priceUsage, worstCase, type ModelP
 export {
   CEREBRAS_DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, createCerebrasModel, createDeepSeekModel, type FetchLike,
 } from "./adapters/chat-completions.js";
-export { AGENT_KIND_LANES, assertKindModel, modelForLane, VENDOR_MODEL_PRICES, type NoPersonalDataSource, type PersonalDataSource } from "./lanes.js";
+export { AGENT_KIND_LANES, CEREBRAS_MODEL_PRICES, assertKindModel, modelForLane, VENDOR_MODEL_PRICES, type NoPersonalDataSource, type PersonalDataSource } from "./lanes.js";
 export { getRun, listRuns } from "./records.js";
 export { seatActorId } from "./principals.js";
 export { AGENT_STOP_PERMISSIONS, agentStopHandlers, agentStopStatus } from "./stop.js";

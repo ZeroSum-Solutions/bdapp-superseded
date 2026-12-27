@@ -15,7 +15,8 @@ its own, off by default, which stays off until the owner of this product accepts
 (what the link holds, and its erasure), C-40 (one more Faire scope and path), C-42 (the switch) and C-43 (which stores are asked). Nothing changes for Shopify or Etsy.
 
 Revision 7 (2026-12-27, part of ZSB-85): order replies also answer for Etsy. Added: C-43, after C-42. Changed: C-32 (Shopify's
-part only; what holds for every store moved to C-43 in words, not in meaning), C-33 (it asks every store that can answer), C-34 (a disconnect
+part only; what holds for every store moved to C-43 in words, not in meaning; one behaviour changed for Shopify too: a lookup that fails while the store is being
+disconnected now says that no store is connected, not "unavailable"), C-33 (it asks every store that can answer), C-34 (a disconnect
 of Etsy erases, and one buyer can be erased on request), C-39 (that erasure) and C-42 (`ORDER_REPLIES` in the worker of this tier).
 Unchanged: C-31, the switch, the scopes, the `/mcp` tools. Faire and the one-time code are not in it.
 

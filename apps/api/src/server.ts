@@ -3,11 +3,13 @@ import { assertRuntimeLogin, checkDatabase, createRuntimePool, createScopedDatab
 import {
   createGoogleClient, createHttpConnectorPort, createHttpShopifyPort, createHttpSignUpPort, createKindSiteCompiler, createMemorySiteStore,
   createSessionCheckFromConfig, createStripeClient, createStripePlansClient, plainSiteCompiler, readLiveUser,
-  type EnrichmentConfigInput, type SiteCompiler,
+  createFakeCompanionModel, FAKE_MODEL_PRICES, modelForLane, VENDOR_MODEL_PRICES,
+  type CompanionModelConfig, type EnrichmentConfigInput, type SiteCompiler,
 } from "@zs/core";
 import { createApp, DEFAULT_RATE_LIMITS, type RateLimits, type ResendInboundWebhookConfig } from "./app.js";
 import { createVerifierFromConfig } from "./auth.js";
 import type { ServerEnv } from "./config.js";
+import type { CompanionModelEnv } from "./companion-env.js";
 import { createIntakeFileStore } from "./intake-sweep/store.js";
 import { createPostgresRateLimiter } from "./public/postgres-limiter.js";
 import { createR2SiteStore } from "./sites/r2-s3.js";
@@ -26,6 +28,16 @@ const reportInboundEmail: NonNullable<ResendInboundWebhookConfig["report"]> = ({
   if (outcome.receivedForUnrouted > 0)
     warn("Resend inbound email received_for unrouted", { id, emailId, receivedForUnrouted: outcome.receivedForUnrouted });
 };
+
+const companionModel = (choice: CompanionModelEnv): CompanionModelConfig => ({
+  provider: choice.provider,
+  ...(choice.provider === "fake" ? { model: createFakeCompanionModel(), prices: FAKE_MODEL_PRICES } : {
+    model: modelForLane("personal_data", { provider: "cerebras", apiKey: choice.apiKey, model: choice.model, fetch: globalThis.fetch }),
+    prices: VENDOR_MODEL_PRICES,
+  }),
+  // The error's name only: a message could quote what the member typed.
+  report: ({ tenantId, error }) => warn("Companion model", { tenantId, error: error instanceof Error ? error.name : "unknown" }),
+});
 
 /** Builds the runtime pool (assertRuntimeLogin-verified) and Hono app for main.ts and vercel.ts. */
 export async function createServer(
@@ -113,7 +125,8 @@ export async function createServer(
           warn("Twilio webhook not applied", { kind: e.kind, messageSid: e.messageSid, reason: e.outcome.reason });
       },
     } }),
-    ...(env.outreach === null ? {} : { outreach: env.outreach }), ...(env.alerts === null ? {} : { alerts: env.alerts }),
+    ...(env.outreach === null ? {} : { outreach: env.outreach }), ...(env.alerts === null ? {} : { alerts: env.alerts }), companion: env.companion,
+    ...(env.companionModel === null ? {} : { companionModel: companionModel(env.companionModel) }),
     ...(ap === null ? {} : { activepieces: { keySecrets: ap.keySecrets, urlPolicy: { allowLoopback: ap.allowLoopback } } }),
     onError: (error) => console.error("Unhandled API error", error), ready: () => checkDatabase(pool),
   });

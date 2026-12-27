@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { actionOutSchema, idSchema, instantSchema, obj, posInt, sha256Schema, targetCmd } from "./primitives.js";
 
-/** Push alerts for waiting approvals (approvals.md A-18..A-20). */
+/** Push alerts for waiting approvals (approvals.md A-18..A-21). */
 export const ALERT_DEVICE_ADD_ACTION = "alert.device.add", ALERT_DEVICE_REMOVE_ACTION = "alert.device.remove";
 export const ALERT_DEVICES_MAX = 10;
 
@@ -21,13 +21,20 @@ export const alertSubscriptionSchema = obj({
   keys: obj({ p256dh: webPushPublicKeySchema, auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/) }),
 });
 export type AlertSubscription = z.infer<typeof alertSubscriptionSchema>;
+/** A-21: the owner app on one phone, as Expo's push service names it. */
+export const appPushTokenSchema = z.string().regex(/^Expo(?:nent)?PushToken\[[A-Za-z0-9_-]{10,100}\]$/, "Expected an Expo push token");
+export const appAlertDeviceSchema = obj({ token: appPushTokenSchema });
+export type AppAlertDevice = z.infer<typeof appAlertDeviceSchema>;
 
 /** `fingerprint`: SHA-256 of the endpoint, so a phone finds itself without the server showing any address. */
 export const alertDeviceSchema = obj({ id: idSchema, fingerprint: sha256Schema, enabledAt: instantSchema });
 export type AlertDevice = z.infer<typeof alertDeviceSchema>;
-/** `publicKey` null: this server sends no alerts. */
+/** Browsers only. `publicKey` null: this server sends them no alerts. */
 export const alertStatusSchema = obj({ publicKey: webPushPublicKeySchema.nullable(), devices: z.array(alertDeviceSchema).max(ALERT_DEVICES_MAX) });
 export type AlertStatus = z.infer<typeof alertStatusSchema>;
+/** Phones with the owner app only. */
+export const appAlertStatusSchema = obj({ offered: z.boolean(), devices: z.array(alertDeviceSchema).max(ALERT_DEVICES_MAX) });
+export type AppAlertStatus = z.infer<typeof appAlertStatusSchema>;
 
 const deviceCmd = targetCmd("alert_device", "deviceId");
 export const addAlertDeviceCommandSchema = deviceCmd(ALERT_DEVICE_ADD_ACTION, obj({ deviceId: idSchema, subscriptionSha256: sha256Schema }));

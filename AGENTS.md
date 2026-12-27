@@ -14,10 +14,11 @@ Layout (pnpm workspaces are `packages/*` and `apps/*`):
 - `packages/contracts` (zod request, response and error types), `packages/db` (schema,
   migration runner, scoped access, isolation tests), `packages/core` (the one action path and
   every feature's handlers: CRM, booking, billing and plans, connections and the native
-  Shopify tier, delivery, outreach, sites and more), `packages/mcp` (thin adapter over core).
+  Shopify tier, delivery, outreach, sites and more), `packages/mcp` (thin adapter over core),
+  `packages/client` (what the dashboard and the owner app share: errors, retry keys, wording).
 - `apps/api` (Hono HTTP API and the Vercel cron workers), `apps/dashboard` (Next.js 16 phone
   PWA, with Playwright e2e), `apps/site-worker` (Cloudflare Worker that serves published
-  tenant sites from R2). `apps/transcription-worker` holds a setup guide only: it has no
+  tenant sites from R2), `apps/owner` (Expo app for iOS and Android). `apps/transcription-worker` holds a setup guide only: it has no
   `package.json` and no code yet.
 - `services/browser-runner` (Python 3.12 or newer, standard library, tested with `unittest`; not a pnpm
   package), `shopify/preview` and `shopify/production` (the `shopify.app.toml` of each Shopify

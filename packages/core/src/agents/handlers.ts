@@ -35,6 +35,8 @@ export const AGENT_KIND_ACTIONS: Readonly<Record<AgentKind, readonly string[]>> 
   appointment_reminder: Object.freeze([REMINDER_QUEUE_ACTION, KIND_RUN_START_ACTION, KIND_RUN_FINISH_ACTION, KIND_SKIP_ACTION]),
   review_request: Object.freeze([REVIEW_QUEUE_ACTION, KIND_RUN_START_ACTION, KIND_RUN_FINISH_ACTION, KIND_SKIP_ACTION]),
   document_intake: Object.freeze([]), voice_receptionist: Object.freeze([]),
+  // CP-17: every intent of the companion runs as the member.
+  companion: Object.freeze([]),
 });
 export const AGENT_ACTIONS: readonly string[] = Object.freeze([
   ...new Set([...Object.values(AGENT_KIND_ACTIONS).flat(), ...AGENT_COMMON_ACTIONS]),
@@ -138,6 +140,9 @@ export const agentHandlers: Readonly<Record<string, ActionHandler>> = Object.fre
       // The voice kind waits for calls that reserve against the company budget (G-22).
       if (p.enabled && (p.agentKind === "document_intake" || p.agentKind === "voice_receptionist"))
         throw new Conflict("This agent kind is not available yet", { reason: "kind_not_available" });
+      // CP-16: only an owner's Agree turns the companion's model on, because nobody has read the wording here.
+      if (p.enabled && p.agentKind === "companion" && !(await loadControls(tx, binding.tenantId, true, p.agentKind)).settings.enabled)
+        throw new Conflict("The companion's model is turned on by agreeing to its wording", { reason: "kind_not_available" });
       if (p.enabled && p.agentKind === "review_request" && !(cfg as { reviewUrl?: string }).reviewUrl)
         throw new ValidationFailed("Review requests need a review link before they can be turned on");
       const updCols = [...BASE_COLS, "max_cost_micros_per_day", "config"];

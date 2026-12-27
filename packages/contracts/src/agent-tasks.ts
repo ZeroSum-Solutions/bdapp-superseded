@@ -28,7 +28,7 @@ export interface SeatDefinition {
 const seat = (lane: AgentLane, agentKinds: readonly AgentKind[] = [], actions: readonly string[] = []): SeatDefinition =>
   Object.freeze({ lane, agentKinds: Object.freeze([...agentKinds]), actions: Object.freeze([...actions]) });
 export const SEAT_CATALOG: Readonly<Record<Seat, SeatDefinition>> = Object.freeze({
-  chief_of_staff: seat("personal_data", [], [TASK_QUEUE_ACTION, TASK_CANCEL_ACTION]),
+  chief_of_staff: seat("personal_data", ["companion"], [TASK_QUEUE_ACTION, TASK_CANCEL_ACTION]),
   assistant: seat("personal_data", ["inquiry_followup", "document_intake"], [TASK_QUEUE_ACTION, TASK_CANCEL_ACTION, ...TASK_WORK_ACTIONS]),
   sales: seat("personal_data"),
   front_desk: seat("personal_data", ["appointment_reminder", "review_request", "voice_receptionist"]),

@@ -10,9 +10,9 @@ import {
   apiErrorBody, AuthUnavailable, authenticate, ConnectionsRefused, createBookingLinkProvider, createBrowserSession,
   createBuyerLinkSession, createConnectionsSession, createDocumentIntakeSession, createEnrichmentSession, createExportSession, createFollowUpAgent,
   createOutreachSession, createShopifyClaimsSession, createTemplateSession, createTemplatedAgents, createTranscriptionSession, DatabaseUnavailable,
-  mapError, SiteStoreUnavailable, type AutomationEdgeConfig, type DocumentIntakeConfig, type EnrichmentConfigInput,
+  mapError, SiteStoreUnavailable, type AutomationEdgeConfig, type DocumentIntakeConfig, type CompanionModelConfig, type EnrichmentConfigInput,
   type FollowUpAgentConfig, type ImageDependencies, type OutreachAccessInput, type Session, type SessionCheck,
-  type SiteCompiler, type StripeClient, type StripePlansClient, type TemplatedAgentsConfig, type TranscriptionConfig,
+  type SiteCompiler, type StripeClient, type StripePlansClient, type TemplatedAgentsConfig, type TranscriptionConfig, type AlertsConfig,
 } from "@zs/core";
 import type { ScopedDatabase, Transaction, TransactionOptions } from "@zs/db";
 import { Unauthenticated, type TokenVerifier } from "./auth.js";
@@ -59,8 +59,12 @@ export interface AppDependencies {
   readonly activepieces?: AutomationEdgeConfig; readonly browser?: BrowserApiConfig;
   readonly enrichment?: EnrichmentConfigInput; readonly transcription?: TranscriptionConfig & TranscriptionApiConfig;
   readonly documentIntake?: DocumentIntakeConfig & DocumentIntakeApiConfig; readonly outreach?: OutreachAccessInput;
-  /** approvals.md A-18: the public half of the key pair that signs alerts. Absent, no phone can turn them on. */
-  readonly alerts?: { readonly publicKey: string };
+  /** approvals.md A-18, A-21: the public half of the key pair that signs alerts for browsers, and the switch for the owner app. */
+  readonly alerts?: AlertsConfig;
+  /** companion.md CP-2: `COMPANION`. */
+  readonly companion?: boolean;
+  /** companion.md CP-17: `COMPANION_MODEL`. */
+  readonly companionModel?: CompanionModelConfig;
   readonly signUp?: SignUpApiConfig;
   readonly onError?: (error: unknown) => void; readonly ready?: () => Promise<boolean>;
 }
@@ -134,11 +138,12 @@ export function createApp(deps: AppDependencies) {
       orderReplies: conn.orderReplies, orderReplyLinks: conn.orderReplyLinks === true, ...(conn.oauthToolkits ? { oauthToolkits: conn.oauthToolkits } : {}),
     } } : {}),
     ...(sites ? { sites } : {}), ...(images ? { images } : {}), ...(outreach ? { outreach } : {}),
-    ...(deps.alerts ? { alerts: deps.alerts } : {}),
+    ...(deps.alerts ? { alerts: deps.alerts } : {}), ...(deps.companion === true ? { companion: true } : {}),
+    ...(deps.companionModel ? { companionModel: deps.companionModel } : {}),
   };
   const requestEdge = (c: Context<AppEnv>) => {
     const timeLeft = () => c.var.deadline - deps.clock.now().getTime();
-    return { ...edge, db: withDeadline(edge.db, c.var.signal, timeLeft), timeLeft };
+    return { ...edge, db: withDeadline(edge.db, c.var.signal, timeLeft), settleDb: edge.db, timeLeft };
   };
 
   // Anonymous, webhook, OAuth, MCP, automation, and worker routes mount before /v1 member auth.
