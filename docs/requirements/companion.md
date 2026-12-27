@@ -1,7 +1,13 @@
-# The companion: talk home, typed first
+# The companion: talk home, by hand or by voice
 
-Status: contract, revision 6 (2026-12-27, ZSB-83). Code follows this file; a change to a numbered rule needs a new
+Status: contract, revision 7 (2026-12-27, ZSB-83 and ZSB-75). Code follows this file; a change to a numbered rule needs a new
 revision of this file first. It serves `docs/vision.md` V-32 to V-34, V-38, D-7 and D-8, and ADR 0002.
+
+Revision 8, after a review of slice 3's code: a written colon wins over "that" and "saying" (CP-3), and the same words said again
+are a new sentence (CP-19).
+
+Revision 7, before the code of slice 3: the owner can speak to the companion and hear the answer (CP-18 to CP-22), and a
+reply can be said without a colon (CP-3).
 
 Revision 6, after a review of slice 2's code: Agree is refused while the tenant is stopped, the check before a call locks the
 agreement so a withdrawal cannot slip in between, a call whose request was cut off is still settled, and a name's apostrophe
@@ -22,10 +28,11 @@ Revision 2, after a review of revision 1 and before any code: staff confirm a dr
 out (CP-3, CP-7), refusals have one form (CP-10), record text is inert (CP-9), and slice 2 says how consent, cost and the
 model's words are held (CP-13 to CP-17).
 
-Scope: one owner or staff member types to the companion in `apps/owner` and gets cards back. Slice 1 (CP-1 to CP-12)
+Scope: one owner or staff member types or speaks to the companion in `apps/owner` and gets cards back. Slice 1 (CP-1 to CP-12)
 works with fixed phrases and no model. Slice 2 (CP-13 to CP-17) lets a model understand other wording.
+Slice 3 (CP-18 to CP-22) is voice, as one more way to write a sentence.
 
-Out of scope, each in a later revision: voice (ZSB-75), first run and connect cards (V-37), the canvas (V-35), giving
+Out of scope, each in a later revision: a voice of the companion's own (D-8), a wake word, first run and connect cards (V-37), the canvas (V-35), giving
 tasks to agents by conversation, renaming the companion, and Undo for changes other than a reply draft.
 
 ## Decisions
@@ -38,6 +45,11 @@ tasks to agents by conversation, renaming the companion, and Undo for changes ot
   agreed to what and which answer was reported (CP-16).
 - **A question is a card, not a state.** When a name fits two customers, each button of the card carries a complete intent.
   The server remembers nothing between turns.
+- **Speech is typing with the mouth.** The phone turns sound into a sentence, and that sentence takes the route, the phrases,
+  the key and the checks of a typed one. The server does not learn that it was spoken, so voice can do nothing that typing cannot.
+- **The phone's own recognition, and only on the phone.** Rejected for the first version: a speech service (sound would leave
+  the phone, and each minute costs), and Apple's newer `SpeechAnalyzer` (iOS 26 or later only, own native code, no Android).
+  `docs/research/2026-12-27-voice-spike.md` has what was measured and what was not.
 - **The server writes every status word.** Rejected: letting a model write the answer. A model that writes "sent" is the
   failure that V-38 forbids.
 
@@ -57,7 +69,10 @@ never counts, so "don't stop the agents" stops nothing. English only. A text tha
 so, and shows a `choice` card with what can be asked. It never guesses.
 
 First, a sentence that starts with a reply verb and has a colon is split at the first colon: the customer before it, the body
-after it. The body is taken as typed; only the checks of `inbox-home.md` I-5 apply to it (outer space trimmed, 1 to 5,000
+after it. A reply can also be said: the same verbs, then NAME, "that" or "saying", and BODY, split at the
+first of the two words that has a word on both sides. The first letter of such a body is made a
+capital, because speech has none. A colon anywhere in the sentence wins over this form, so "email All That Jazz: ready" goes to nobody else.
+One between two digits is part of a time and does not count: "reply to Uma saying come at 10:30". "tell me …" is never a reply. The body is taken as typed; only the checks of `inbox-home.md` I-5 apply to it (outer space trimmed, 1 to 5,000
 characters). A body that fails them is refused with the reason. Everything else is folded for the match: NFC, lower case,
 straight quotes, single spaces, without "please" at either end and without end punctuation. The fixed phrases come before the
 customer patterns, so a customer named "Results" is reached with "customer results".
@@ -224,6 +239,37 @@ The member waits for this call, so the API makes it and not a worker. The API th
 variable stays with the workers. The dashboard is deployed before `COMPANION_MODEL` is turned on: an older one does not know
 the kind in the action log.
 
+## Slice 3: voice
+
+**CP-18 Listening.** A tap on Talk starts it, and nothing else does: no wake word, no listening in the background. The phone's own
+recognition runs with the setting that forbids the network, in English. The app makes no recording, and neither sound nor words are
+stored or logged. The box says it waits until the microphone is open, and gives up after 8 seconds if it never opens. While it listens
+the box says so and shows the words as they are heard, with Done and Cancel.
+- It ends by Done, by a pause (CP-19), after 60 seconds, or after 8 seconds without a word. Cancel, leaving Home, the app going to the
+  background, a call or another interruption, and sign-out throw the words away and send nothing.
+- The phone asks for the microphone at the first tap, not before. iOS asks for nothing else, because recognition on the phone needs no other
+  permission. After a refusal the box says so and offers the phone's settings.
+- Where the phone cannot do it, the box says why in one line and typing goes on: no recognition or no English on this phone, or on an
+  iPhone possibly that Dictation is off. A build without the speech module shows no Talk button.
+- The names on the screen are given to the recogniser as hints. They stay on the phone.
+
+**CP-19 The sentence.** The app itself decides that the speaker is done: 700 ms after the last new word, or 1,600 ms when the words begin like a
+reply, because people stop to think while they dictate. The words are then sent once, as a typed sentence is, with their own key;
+"Try again" repeats them with that key; the same words said again are a new sentence. What stood in the box stays there. The answer shows "You said: …", and Edit puts those words in the box.
+A name that was heard wrong finds nobody or gets a choice, as a typed one does (CP-7): the companion never picks the nearest name.
+A draft is saved at once under the rule of CP-6 also when it was spoken: it is private, the exact words are on the card, and Undo is there.
+
+**CP-20 Speaking.** The answer to a spoken sentence is read aloud, and no other. Only the server's `text` is read, never what is on a card
+or what a customer wrote there, by a voice of the phone. A button stops it, and so do Talk, a new answer, leaving Home, the background and sign-out.
+"Read answers aloud" in Account turns it off for the phone. It is silent while a screen reader is on, which reads the answer itself (CP-11).
+
+**CP-21 No decision by voice.** "Yes", "approve it" and "send it" show the cards that wait, as when typed (CP-3, CP-5). Only a tap on the exact
+card approves.
+
+**CP-22 Speed.** The goal of ADR 0002 is a median below 800 ms from the end of speech to the first spoken word. The pause of
+CP-19 is part of that time, so after a pause the goal is out of reach for now; with Done it is within reach. This is a known gap, not another
+definition. The time is measured by hand on real phones for ZSB-75. The app measures nothing and reports nothing.
+
 ## Tests
 
 Real Postgres under `zs_runtime` where a rule touches data.
@@ -237,6 +283,10 @@ Real Postgres under `zs_runtime` where a rule touches data.
 - CP-8: a repeated key saves one draft and one proposal; two at once too. A second customer with the same name between
   two tries changes nothing. Another body under the key is refused. A lost proposal is made by the retry.
 - CP-7: none, one, two, six matches; a customer whose name is a command; "%" and "_" in a name.
+- CP-3 and CP-19: sentences as a recogniser writes them, with and without marks: "Yes, send it." approves nothing, "10:30" in a body is no
+  colon, "tell me about Uma" is no reply.
+- CP-18 to CP-20 with a fake ear, mouth and clock: each way to end, a late word after Cancel, a refusal, sign-out while the phone still asks,
+  one sentence sent once, silence with a screen reader or the setting off.
 - CP-9: every card parses; an unknown kind is left out by the app.
 - CP-13 to CP-17 with the fake model only: no call while off, not agreed, stopped or over budget; an ID, an invented body or an
   unknown intent from the model is refused; a write from the model runs nothing; a retry makes no second call, whether the first ended
@@ -244,7 +294,12 @@ Real Postgres under `zs_runtime` where a rule touches data.
 
 ## Known limits
 
-- English phrases only.
+- English phrases only, and voice in English only.
+- Recognition cannot run in the iOS simulator, which has no speech model. It counts as working only after a run on a real iPhone and a
+  real Android phone.
+- Android, found in the source of the speech module 58.2.0 and to be tried on a phone: when the microphone cannot be opened at all, giving up can
+  close the app; when it is lost in the middle of a sentence, the words heard until then are sent.
+- Speech gives no address, code or unusual name reliably. Typing stays the way to write those.
 - A sentence with two requests is not understood by the phrases, and a model gives one of them at most.
 - When the answer of a model is lost on the way, the retry gets the answer of CP-3; the member asks again.
 - An Undo that never reached the server leaves the draft; it is in the thread.

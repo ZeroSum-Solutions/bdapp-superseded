@@ -8,6 +8,7 @@ import { authMessage } from "../../../lib/auth-client";
 import { Btn, Card, Divider, ErrorNote, Loading, Notice, Screen, Title, Tray, Txt } from "../../../ui/kit";
 import { AlertsCard } from "../../../ui/alerts-card";
 import { CompanionModelCard } from "../../../ui/companion-model";
+import { VoiceCard } from "../../../ui/voice";
 import { SPACE } from "../../../ui/theme";
 
 const Row = ({ name, value }: { name: string; value: string }) => <View style={{ paddingVertical: SPACE[3], gap: 2 }}><Txt type="meta" tone="muted">{name}</Txt><Txt weight={700}>{value}</Txt></View>;
@@ -22,6 +23,7 @@ export default function Account() {
     <Screen testID="account" refresh={() => Promise.all([me.refetch(), client.invalidateQueries({ queryKey: ["alerts"] }), client.invalidateQueries({ queryKey: ["companion"] })])}>
       <Title>Account</Title>
       {alerts ? <AlertsCard here={alerts} /> : null}
+      <VoiceCard />
       <CompanionModelCard />
       <Tray title="You">
         <Card>

@@ -9,7 +9,11 @@
     "userInterfaceStyle": "automatic",
     "ios": { "supportsTablet": false },
     "android": { "adaptiveIcon": { "foregroundImage": "./assets/icon-maskable-512.png" } },
-    "plugins": ["expo-router", "expo-secure-store", "expo-font", "expo-splash-screen", "expo-notifications"],
+    "plugins": ["expo-router", "expo-secure-store", "expo-font", "expo-splash-screen", "expo-notifications",
+      ["expo-speech-recognition", {
+        "microphonePermission": "The app listens after you tap Talk, so you can speak to the AI companion. It makes no recording.",
+        "speechRecognitionPermission": "The app turns what you say into text. It asks this phone to do that without sending the sound anywhere."
+      }]],
     "extra": { "eas": { "projectId": "d9c0d7a8-e4e8-420c-82ce-7e3507001c23" } }
   }
 }

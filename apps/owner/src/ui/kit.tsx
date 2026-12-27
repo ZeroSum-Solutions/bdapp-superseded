@@ -49,8 +49,8 @@ export function Divider() {
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 type Variant = "primary" | "secondary" | "ghost";
 /** While `busyLabel` shows, the button takes no second tap. */
-export function Btn({ label, busyLabel, busy = false, disabled = false, variant = "primary", hint, spoken, onPress, style }: {
-  label: string; busyLabel?: string; busy?: boolean; disabled?: boolean; variant?: Variant; hint?: string; spoken?: string;
+export function Btn({ label, busyLabel, busy = false, disabled = false, variant = "primary", hint, spoken, icon, onPress, style }: {
+  label: string; busyLabel?: string; busy?: boolean; disabled?: boolean; variant?: Variant; hint?: string; spoken?: string; icon?: ReactNode;
   onPress: () => void; style?: StyleProp<ViewStyle>;
 }) {
   const { c } = useTheme(), still = useReducedMotion(), scale = useSharedValue(1);
@@ -61,11 +61,12 @@ export function Btn({ label, busyLabel, busy = false, disabled = false, variant 
     <AnimatedPressable accessibilityRole="button" accessibilityLabel={spoken ?? label} accessibilityHint={hint}
       accessibilityState={{ disabled: off, busy }} disabled={off} onPress={onPress} onPressIn={() => press(0.97)} onPressOut={() => press(1)}
       style={[{
-        minHeight: TOUCH, paddingHorizontal: SPACE[5], paddingVertical: SPACE[2], borderRadius: RADIUS.pill, alignItems: "center", justifyContent: "center",
+        flexDirection: "row", gap: SPACE[2], minHeight: TOUCH, paddingHorizontal: SPACE[5], paddingVertical: SPACE[2], borderRadius: RADIUS.pill, alignItems: "center", justifyContent: "center",
         opacity: off && !busy ? 0.5 : 1, ...(bg ? { backgroundColor: c[bg] } : {}),
         ...(variant === "secondary" ? { boxShadow: `inset 0 0 0 1px ${c["border-strong"]}` } : {}),
       }, moved, style]}>
-      <Txt type="ui" weight={700} tone={fg} style={{ textAlign: "center" }}>{busy ? busyLabel ?? label : label}</Txt>
+      {icon}
+      <Txt type="ui" weight={700} tone={fg} style={{ flexShrink: 1, textAlign: "center" }}>{busy ? busyLabel ?? label : label}</Txt>
     </AnimatedPressable>
   );
 }
