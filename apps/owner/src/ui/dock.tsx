@@ -1,12 +1,14 @@
 import type { Icon } from "phosphor-react-native";
 import { useEffect, useState, type ComponentProps, type Ref } from "react";
-import { Pressable, View, type ViewProps } from "react-native";
+import { Pressable, useWindowDimensions, View, type ViewProps } from "react-native";
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Txt, useTheme } from "./kit";
 import { RADIUS, SPRING } from "./theme";
 
-const PAD = 6;
+const PAD = 6, EDGE = 16, TABS = 6;
+/** One size for every label: the largest at which the longest, "Customers", stays whole in its tab. */
+export const dockLabelSize = (screen: number) => Math.min(12, Math.floor(((screen - 2 * (EDGE + PAD)) / TABS) * 0.191 * 2) / 2);
 /** The page colour from the middle of the dock down, so nothing scrolls into sight beneath it. */
 export function DockBacking() {
   const { c } = useTheme(), edge = useSafeAreaInsets();
@@ -20,7 +22,7 @@ export function Dock({ index, count, children, style: _style, ...props }: ViewPr
   const lit = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
   return (
     <View {...props} accessibilityRole="tablist" onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{
-      position: "absolute", left: 16, right: 16, bottom: Math.max(16, edge.bottom), flexDirection: "row", padding: PAD,
+      position: "absolute", left: EDGE, right: EDGE, bottom: Math.max(16, edge.bottom), flexDirection: "row", padding: PAD,
       borderRadius: RADIUS.tray, backgroundColor: c.nav, boxShadow: shadow.raised,
     }}>
       {width > 0 ? <Animated.View pointerEvents="none" style={[{ position: "absolute", left: PAD, top: PAD, bottom: PAD, width: item, borderRadius: RADIUS.tray - PAD, backgroundColor: c["nav-lit"] }, lit]} /> : null}
@@ -32,10 +34,12 @@ export function Dock({ index, count, children, style: _style, ...props }: ViewPr
 export function DockItem({ icon: Glyph, label, count = 0, isFocused = false, ref, ...props }: Omit<ComponentProps<typeof Pressable>, "children" | "style"> & {
   icon: Icon; label: string; count?: number; isFocused?: boolean; ref?: Ref<View>;
 }) {
-  const { c } = useTheme(), tone = isFocused ? "accent-on" : "nav-fg";
+  const { c } = useTheme(), size = dockLabelSize(useWindowDimensions().width), tone = isFocused ? "accent-on" : "nav-fg";
   return (
     <Pressable {...props} ref={ref} accessibilityRole="tab" accessibilityState={{ selected: isFocused }}
       accessibilityLabel={count > 0 ? `${label}, ${count} waiting` : label}
+      // As in the system's own tab bar: the label keeps its size, and with large text a long press shows it large.
+      accessibilityShowsLargeContentViewer accessibilityLargeContentTitle={label}
       style={{ flex: 1, minHeight: 54, alignItems: "center", justifyContent: "center", gap: 2, borderRadius: RADIUS.tray - PAD }}>
       <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <Glyph size={22} color={c[tone]} weight={isFocused ? "fill" : "regular"} />
@@ -45,7 +49,7 @@ export function DockItem({ icon: Glyph, label, count = 0, isFocused = false, ref
           </View>
         ) : null}
       </View>
-      <Txt type="meta" weight={700} tone={tone} numberOfLines={1} maxFontSizeMultiplier={1.3} adjustsFontSizeToFit minimumFontScale={0.7} style={{ paddingHorizontal: 2 }}>{label}</Txt>
+      <Txt type="meta" weight={700} tone={tone} numberOfLines={1} allowFontScaling={false} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: size, lineHeight: size + 4 }}>{label}</Txt>
     </Pressable>
   );
 }

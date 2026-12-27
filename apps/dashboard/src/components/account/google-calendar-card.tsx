@@ -15,7 +15,7 @@ import {
 } from "@/lib/calendar-sync";
 import { newId } from "@/lib/id";
 import { useCalendarConnections, useKeys, usePendingGoogleConnect, useResources } from "@/lib/queries";
-import { calendarName } from "@/lib/resources";
+import { calendarName } from "@zs/client";
 import { useCan } from "@/lib/session";
 import { relativeTime } from "@/lib/utils";
 import {

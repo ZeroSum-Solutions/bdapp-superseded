@@ -4,10 +4,10 @@ import { createElement as h } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarConnection } from "@zs/contracts";
 import { GoogleCalendarCard } from "../src/components/account/google-calendar-card";
-import { cancelBookingMessage, cancelledToast } from "../src/components/calendar/booking-cancel-dialog";
-import { customerChangeMessage } from "../src/components/calendar/booking-customer-dialog";
-import { firstBookableDay } from "../src/components/calendar/booking-dialog";
-import { bookingOutcomeMessage, canMarkOutcome, outcomeLabel, outcomeToast } from "../src/components/calendar/booking-outcome";
+import {
+  bookingOutcomeLabel, bookingOutcomeMessage, bookingTitle, cancelBookingMessage, cancelledToast, canMarkOutcome, customerChangeMessage,
+  firstBookableDay, outcomeToast,
+} from "@zs/client";
 import { BookingPageCard } from "../src/components/calendar/booking-page-card";
 import { CalendarView, openingView, WeekView } from "../src/components/calendar/calendar-view";
 import { ApiError, CALENDAR_UNAVAILABLE, defaultMessage, demoError, type BookingPageSummary, type BookingView } from "../src/lib/api";
@@ -16,7 +16,6 @@ import {
   busyTimesChanged, CANCELLED_MESSAGE, CONFIRM_EXPIRED_MESSAGE, confirmErrorNotice, connectErrorMessage, CONNECTED_MESSAGE,
   currentConnection, disconnectingStatus, GOOGLE_ACCESS_URL, GRANT_CHANGED_MESSAGE, RETURN_REASONS, returnNotice,
 } from "../src/lib/calendar-sync";
-import { bookingTitle } from "../src/lib/resources";
 import { addDays, startOfZonedDay } from "../src/lib/time";
 import { calConnFixture, has, lacks, lacksRe, matches, renderClean, renderData, studioResource, uuid } from "./dashboard-kit";
 import { failQuery, keys } from "./helpers/render";
@@ -192,7 +191,7 @@ describe("calendar UI, sync, and booking helpers (U2, V-3..V-10, B-29..B-43, BC-
       cancelledToast(at, null, "no_customer"), cancelledToast(at, null, "already_cancelled"),
       cancelBookingMessage(demoError("Conflict", { reason: "booking_over" })), cancelBookingMessage(demoError("NotFound")),
       cancelBookingMessage(new ApiError("network", "offline")),
-      outcomeLabel("completed"), outcomeLabel("no_show"), outcomeToast(oAt, "completed", true), outcomeToast(oAt, "no_show", true),
+      bookingOutcomeLabel("completed"), bookingOutcomeLabel("no_show"), outcomeToast(oAt, "completed", true), outcomeToast(oAt, "no_show", true),
       outcomeToast(oAt, "completed", false), outcomeToast(oAt, "no_show", false),
       bookingOutcomeMessage(demoError("Conflict", { reason: "booking_not_started" })),
       bookingOutcomeMessage(demoError("Conflict", { reason: "booking_cancelled" })),

@@ -1,12 +1,13 @@
 import { usePathname } from "expo-router";
 import { TabList, Tabs, TabSlot, TabTrigger } from "expo-router/ui";
-import { ChatsCircleIcon, HouseIcon, SealCheckIcon, UserCircleIcon, UsersThreeIcon } from "phosphor-react-native";
+import { CalendarDotsIcon, ChatsCircleIcon, HouseIcon, SealCheckIcon, UserCircleIcon, UsersThreeIcon } from "phosphor-react-native";
 import { useApprovalCount } from "../../../data/app";
 import { Dock, DockBacking, DockItem } from "../../../ui/dock";
 
 const TABS = [
   { name: "home", href: "/", label: "Home", icon: HouseIcon }, { name: "inbox", href: "/inbox", label: "Inbox", icon: ChatsCircleIcon },
   { name: "approvals", href: "/approvals", label: "Approvals", icon: SealCheckIcon },
+  { name: "calendar", href: "/calendar", label: "Calendar", icon: CalendarDotsIcon },
   { name: "customers", href: "/customers", label: "Customers", icon: UsersThreeIcon }, { name: "account", href: "/account", label: "Account", icon: UserCircleIcon },
 ] as const;
 

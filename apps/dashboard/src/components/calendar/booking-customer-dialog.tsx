@@ -1,6 +1,7 @@
 "use client";
 
 import { X } from "@phosphor-icons/react";
+import { atTime, customerChangeMessage } from "@zs/client";
 import Link from "next/link";
 import { useId, useState, type ReactNode } from "react";
 import { Avatar } from "@/components/ui/avatar";
@@ -11,7 +12,7 @@ import { isApiError, isStaleRevision, type BookingView } from "@/lib/api";
 import { useDialogGeneration } from "@/lib/dialog-generation";
 import { refreshBookingCustomer, useBooking, useContacts, useDebouncedValue } from "@/lib/queries";
 import {
-  atTime, ContactSummary, isConflict, MUTED_CLS, QueryBody, SearchInput, useEnv, useIntentMutation, useResetOnOpen,
+  ContactSummary, MUTED_CLS, QueryBody, SearchInput, useEnv, useIntentMutation, useResetOnOpen,
 } from "../customers/shared";
 
 export interface PickedCustomer { id: string; name: string | null }
@@ -19,10 +20,6 @@ type Change =
   | { kind: "link"; customer: PickedCustomer; expectedRevision: number }
   | { kind: "unlink"; name: string | null; expectedRevision: number };
 const SHOWN = 6;
-export const customerChangeMessage = (error: unknown): string | undefined =>
-  isStaleRevision(error) ? "This booking's customer changed since you opened it. The latest is shown. Try again."
-    : isConflict(error, "intake_booking") ? "A website booking takes its customer from the website request."
-    : isApiError(error, "not_found") ? "That booking or customer is no longer on file." : undefined;
 const PickedRow = ({ name, size = "md", testId, cls, children }: {
   name: string | null; size?: "sm" | "md"; testId: string; cls: string; children: ReactNode;
 }) => (

@@ -16,7 +16,7 @@ import { greetingLine } from "@/lib/greeting";
 import { ORIGIN_LABELS, revenueSourceLabel } from "@/lib/lead-sources";
 import { plural } from "@/lib/plural";
 import { useApprovalCount, useBookings, useDisplayZone, useInboxCount, useResources, useResults, useThreads, useWallet } from "@/lib/queries";
-import { bookingTitle, resourceLabel } from "@/lib/resources";
+import { bookingTitle, resourceLabel } from "@zs/client";
 import { APPROVE_REPLIES, READ_BILLING, READ_RESULTS, useCan } from "@/lib/session";
 import { addDays, formatDateKey, formatDay, formatRange, formatTime, weekdayOf, zonedDateKey } from "@/lib/time";
 import { cn, currencyDigits, formatMinor, formatNumber, weekChange } from "@/lib/utils";

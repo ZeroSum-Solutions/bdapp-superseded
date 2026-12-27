@@ -29,6 +29,8 @@ export default function AppLayout() {
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="thread/[id]" options={{ ...page, title: "Conversation", headerBackTitle: "Inbox" }} />
+          <Stack.Screen name="booking/[id]" options={{ ...page, title: "Appointment", headerBackTitle: "Back" }} />
+          <Stack.Screen name="booking/new" options={{ ...page, title: "Book an appointment", headerBackTitle: "Calendar" }} />
           <Stack.Screen name="customer/[id]" options={{ ...page, title: "Customer", headerBackTitle: "Customers" }} />
           <Stack.Screen name="customer/new" options={{ ...page, title: "Add a customer", headerBackTitle: "Customers" }} />
         </Stack>

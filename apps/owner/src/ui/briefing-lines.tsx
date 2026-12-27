@@ -8,7 +8,7 @@ import { Divider, Txt, useTheme, when } from "./kit";
 import { SPACE, TOUCH } from "./theme";
 
 /** What this app has a screen for. Everything else opens the dashboard on the web, and its arrow says so. */
-const HERE: Partial<Record<BriefingTarget, "/approvals" | "/inbox" | "/customers">> = { approvals: "/approvals", inbox: "/inbox", customers: "/customers" };
+const HERE: Partial<Record<BriefingTarget, "/approvals" | "/inbox" | "/customers" | "/calendar">> = { approvals: "/approvals", inbox: "/inbox", customers: "/customers", calendar: "/calendar" };
 function Line({ text, target }: { text: string; target: BriefingTarget }) {
   const { c } = useTheme(), here = HERE[target], Arrow = here ? ArrowRightIcon : ArrowSquareOutIcon;
   return (

@@ -44,9 +44,8 @@ export const META_CLS = "text-xs text-meta", MUTED_CLS = "text-sm text-muted";
 export const FLEX_WRAP = "flex flex-wrap items-center gap-2", SEC_DIV = "space-y-2 border-t border-border-soft pt-4";
 
 export const when = (iso: string, z: string) => `${formatDay(iso, z)}, ${formatTime(iso, z)}`;
-export const atTime = (iso: string, z: string) => `${formatDay(iso, z)} at ${formatTime(iso, z)}`;
+export { isConflict } from "@zs/client";
 export const waitingOffline = (q: { isPending: boolean; fetchStatus: string }) => q.isPending && q.fetchStatus === "paused";
-export const isConflict = (e: unknown, r: string) => isApiError(e, "conflict") && e.reason === r;
 export const focusId = (id: string) => document.getElementById(id)?.focus();
 export const firstError = (...ms: { isError: boolean; error: unknown }[]) => ms.find((m) => m.isError)?.error ?? null;
 export const nameOf = (c: { displayName?: string | null; email?: string | null } | null | undefined, fb: string) =>

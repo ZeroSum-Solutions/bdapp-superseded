@@ -1,6 +1,7 @@
 import * as C from "@zs/contracts";
 import { errorFromBody, isApiError } from "@zs/client";
 import { z } from "zod";
+import { createCalendarApi, type CalendarApi } from "./calendar";
 import { createCustomersApi, type CustomersApi } from "./customers";
 import { readKnown, request, type Fetch } from "./request";
 import type { Session } from "./session";
@@ -28,6 +29,7 @@ export interface OwnerApi {
   approval(id: string, o?: Read): Promise<WaitingApproval>;
   approve(id: string, o: Write): Promise<void>;
   reject(id: string, o: Write): Promise<void>;
+  calendar: CalendarApi;
   customers: CustomersApi;
   threads(cursor: string | null, o?: Read): Promise<Paged<C.ThreadSummary>>;
   thread(id: string, o?: Read): Promise<OpenThread>;
@@ -85,9 +87,9 @@ export function createApi({ baseUrl, fetch, session }: { baseUrl: string; fetch:
     const read = readKnown(C.approvalViewSchema, item);
     return { approval: read.data, whole: read.unknown.length === 0 };
   };
-  return {
+  const api: OwnerApi = {
     me: (o) => get("/v1/me?include=profile", C.meReadSchema, o),
-    zone: async (o) => (await get("/v1/booking/resources", z.object({ items: z.array(C.resourceSummarySchema) }), o)).items[0]?.timeZone ?? null,
+    zone: async (o) => (await api.calendar.resources(o))[0]?.timeZone ?? null,
     briefing: (zone, o) => get(`/v1/home/briefing?zone=${enc(zone)}`, C.homeBriefingSchema, o),
     openBriefing: (asOf, o) => act("/v1/home/briefing/open", { asOf }, o),
     results: (zone, o) => get(`/v1/home/results?zone=${enc(zone)}&weekStart=monday`, C.homeResultsSchema, o),
@@ -99,6 +101,7 @@ export function createApi({ baseUrl, fetch, session }: { baseUrl: string; fetch:
     approval: async (id, o) => waiting(await call("GET", `/v1/approvals/${enc(id)}`, { signal: o?.signal })),
     approve: (id, o) => act(`/v1/approvals/${enc(id)}/approve`, {}, o),
     reject: (id, o) => act(`/v1/approvals/${enc(id)}/reject`, {}, o),
+    calendar: createCalendarApi({ call, get, page }),
     customers: createCustomersApi({ call, get, page }),
     threads: (cursor, o) => get(page("/v1/inbox/threads", THREAD_PAGE, cursor), C.threadPageSchema, o),
     async thread(id, o) {
@@ -126,4 +129,5 @@ export function createApi({ baseUrl, fetch, session }: { baseUrl: string; fetch:
     reportCompanion: (report, o) => act("/v1/companion/reports", report, o),
     resumeAgents: (expectedRevision, o) => act("/v1/agents/stop/resume", { expectedRevision }, o),
   };
+  return api;
 }

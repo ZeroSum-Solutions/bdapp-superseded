@@ -122,7 +122,7 @@ export const CALENDAR_UNAVAILABLE = "This calendar is not available to your acco
 
 export const isApiError = (error: unknown, kind?: ApiErrorKind): error is ApiError =>
   error instanceof ApiError && (kind === undefined || error.kind === kind);
-const isConflict = (error: unknown, r: string | ReadonlySet<string>): error is ApiError =>
+export const isConflict = (error: unknown, r: string | ReadonlySet<string>): error is ApiError =>
   isApiError(error, "conflict") && error.reason !== null && (typeof r === "string" ? error.reason === r : r.has(error.reason));
 export const isSlotTaken = (e: unknown) => isConflict(e, SLOT_TAKEN);
 export const isStaleRevision = (e: unknown) => isConflict(e, "stale_revision");

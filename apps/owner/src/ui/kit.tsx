@@ -1,7 +1,7 @@
 import { avatarHue, formatDay, formatTime, initials, messageOf } from "@zs/client";
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import {
-  AccessibilityInfo, ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, TextInput, useColorScheme, View,
+  AccessibilityInfo, ActivityIndicator, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, useColorScheme, View,
   type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle,
 } from "react-native";
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from "react-native-reanimated";
@@ -47,23 +47,23 @@ export function Divider() {
 }
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
-type Variant = "primary" | "secondary" | "ghost";
+type Variant = "primary" | "secondary" | "ghost" | "danger";
 /** While `busyLabel` shows, the button takes no second tap. */
-export function Btn({ label, busyLabel, busy = false, disabled = false, variant = "primary", hint, spoken, icon, onPress, style }: {
-  label: string; busyLabel?: string; busy?: boolean; disabled?: boolean; variant?: Variant; hint?: string; spoken?: string; icon?: ReactNode;
+export function Btn({ label, busyLabel, busy = false, disabled = false, variant = "primary", selected, hint, spoken, icon, onPress, style }: {
+  label: string; busyLabel?: string; busy?: boolean; disabled?: boolean; variant?: Variant; selected?: boolean; hint?: string; spoken?: string; icon?: ReactNode;
   onPress: () => void; style?: StyleProp<ViewStyle>;
 }) {
   const { c } = useTheme(), still = useReducedMotion(), scale = useSharedValue(1);
   const off = disabled || busy, moved = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
   const press = (to: number) => { if (!still) scale.value = withSpring(to, SPRING.pop); };
-  const [bg, fg] = ({ primary: ["primary", "primary-on"], secondary: ["surface", "fg"], ghost: [null, "fg-2"] } as const)[variant];
+  const [bg, fg] = ({ primary: ["primary", "primary-on"], secondary: ["surface", "fg"], ghost: [null, "fg-2"], danger: ["surface", "danger"] } as const)[variant];
   return (
     <AnimatedPressable accessibilityRole="button" accessibilityLabel={spoken ?? label} accessibilityHint={hint}
-      accessibilityState={{ disabled: off, busy }} disabled={off} onPress={onPress} onPressIn={() => press(0.97)} onPressOut={() => press(1)}
+      accessibilityState={{ disabled: off, busy, ...(selected === undefined ? {} : { selected }) }} disabled={off} onPress={onPress} onPressIn={() => press(0.97)} onPressOut={() => press(1)}
       style={[{
         flexDirection: "row", gap: SPACE[2], minHeight: TOUCH, paddingHorizontal: SPACE[5], paddingVertical: SPACE[2], borderRadius: RADIUS.pill, alignItems: "center", justifyContent: "center",
         opacity: off && !busy ? 0.5 : 1, ...(bg ? { backgroundColor: c[bg] } : {}),
-        ...(variant === "secondary" ? { boxShadow: `inset 0 0 0 1px ${c["border-strong"]}` } : {}),
+        ...(variant === "secondary" || variant === "danger" ? { boxShadow: `inset 0 0 0 1px ${c[variant === "danger" ? "danger" : "border-strong"]}` } : {}),
       }, moved, style]}>
       {icon}
       <Txt type="ui" weight={700} tone={fg} style={{ flexShrink: 1, textAlign: "center" }}>{busy ? busyLabel ?? label : label}</Txt>
@@ -138,6 +138,17 @@ export function Field({ label, quiet = false, help, error, style, ...props }: Te
         style={[text, { minHeight: 48, paddingHorizontal: SPACE[4], paddingVertical: SPACE[3], borderRadius: RADIUS.md, backgroundColor: c.surface,
           boxShadow: `inset 0 0 0 ${focused || error ? 2 : 1}px ${edge}` }, style]} />
       {error ? <Txt type="ui" tone="danger" accessibilityRole="alert">{error}</Txt> : help ? <Txt type="meta" tone="meta">{help}</Txt> : null}
+    </View>
+  );
+}
+
+/** The phone's own switch, with its label as one thing to a screen reader. */
+export function Toggle({ label, value, onChange, off = false }: { label: string; value: boolean; onChange: (on: boolean) => void; off?: boolean }) {
+  const { c } = useTheme();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE[3], minHeight: TOUCH }}>
+      <Txt type="ui" weight={700} style={{ flex: 1 }} accessible={false} accessibilityElementsHidden importantForAccessibility="no">{label}</Txt>
+      <Switch accessibilityLabel={label} value={value} onValueChange={onChange} disabled={off} trackColor={{ true: c.accent }} />
     </View>
   );
 }

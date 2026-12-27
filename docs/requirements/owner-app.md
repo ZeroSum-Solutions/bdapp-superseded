@@ -1,6 +1,6 @@
 # Owner app: sign-in and the first screens on iOS and Android
 
-Status: contract, revision 7 (2026-12-27, ZSB-84). Revision 2 adds OA-11 and OA-12, revision 3 OA-13, revision 4 the companion on Home, revision 7 the customers (OA-14; 5 and 6 are the order replies). Code follows this file; a change to a numbered rule needs a
+Status: contract, revision 8 (2026-12-27, ZSB-84). Revision 2 adds OA-11 and OA-12, revision 3 OA-13, revision 4 the companion on Home, revision 7 the customers (OA-14; 5 and 6 are the order replies), revision 8 the calendar (OA-15). Code follows this file; a change to a numbered rule needs a
 new revision of this file first. ADR 0001 decides one Expo app for the owner; this file says how the
 first part of it works. The companion (ADR 0002) and store
 releases come in later revisions.
@@ -71,8 +71,8 @@ has answered it for good, so a lost answer never runs an action twice.
 **OA-10 Look.** `design/DESIGN.md` is the source. Its values are in one module (`apps/owner/src/ui/theme.ts`), and a test
 compares that module with the file.
 
-**OA-11 Screens.** Five tabs and their pages: Home (the briefing, and the week's results for a member with the `reports`
-permission), Inbox, Approvals, Customers (OA-14), Account, and a conversation. A member sees only the steps their permissions allow. When someone
+**OA-11 Screens.** Six tabs and their pages: Home (the briefing, and the week's results for a member with the `reports`
+permission), Inbox, Approvals, Calendar (OA-15), Customers (OA-14), Account, and a conversation. A member sees only the steps their permissions allow. When someone
 else acted on a reply first, the app says so and shows the thread as it now is. Everything else opens on the web.
 When the server says that the companion is on, Home also shows it (`companion.md` CP-11), and its answer takes the place of the
 briefing and the results. A card kind that this version of the app does not know is left out, and the answer's text still shows.
@@ -97,6 +97,22 @@ after the member left the form is said, and moves them nowhere. The app never re
 The pipeline board, new deals, company details, past appointments and the link to a Faire retailer stay on the web: the board and
 the lookup need room or cost money, and the others are not daily work on a phone.
 
+**OA-15 Calendar.** The tab shows one day of one calendar: its appointments and its open times. A week strip moves the day, and a
+business with more than one calendar can switch between them. Days and times are those of the chosen calendar, not of the phone, and
+the screen names the time zone when the phone is in another one. A day with more appointments than one page holds says so.
+
+An appointment's page shows its time, its state and its customer. A member can mark it completed or a no-show once it has started,
+and cancel it until it ends, with an optional reason and the choice to email the customer. The app says what the server
+answered about that email, and never that an email arrived. A member with the `customers` permission can also set, change or remove the
+customer, but not on an appointment that came from the website.
+
+A member can book an open time from the server's list. The app says "Booked" only after the server's answer. Each time of a calendar keeps one
+idempotency key until the server has answered it for good or the app is closed, so a lost answer never books twice. A time that someone else took is said, and the
+open times are read again. The customer is linked after the booking, as a second step: when only that step fails, the app says that
+the time is booked without the customer, and never sends the booking again. What a member may no longer see leaves the screen.
+
+Opening hours, the booking page and its embed code, and calendar connections stay on the web: they are set up once, not used daily.
+
 ## Release steps
 
 1. The Supabase "Magic Link" email template must also show the code (`{{ .Token }}`). Until it does, an owner
@@ -118,6 +134,7 @@ the lookup need room or cost money, and the others are not daily work on a phone
 | OA-11 (companion) | `apps/owner/test/companion.test.ts`; the screen was checked by hand in the iOS simulator |
 | OA-13 | `apps/owner/test/alerts.test.ts` |
 | OA-14 | `apps/owner/test/customers.test.ts`; the screens were checked by hand in the iOS simulator |
+| OA-15 | `apps/owner/test/calendar.test.ts`; the screens were checked by hand in the iOS simulator |
 | OA-12 | None yet: it is in the screen, checked by hand |
 
 ## Known limits

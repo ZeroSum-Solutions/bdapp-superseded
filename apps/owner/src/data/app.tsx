@@ -2,8 +2,8 @@ import { doneMessage, isApiError, type IntentKeys, createIntentKeys } from "@zs/
 import { focusManager, QueryClient, QueryClientProvider, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import type { CompanionModelStatus, CompanionReportReason, HomeBriefing } from "@zs/contracts";
 import { randomUUID } from "expo-crypto";
-import { useIsFocused } from "expo-router";
-import { createContext, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useFocusEffect, useIsFocused } from "expo-router";
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AccessibilityInfo, AppState } from "react-native";
 import { API_URL } from "../config";
 import { createApi, type OwnerApi, type Paged, type WaitingApproval } from "../lib/api";
@@ -83,6 +83,13 @@ export function useNow() {
     return () => { clearInterval(timer); sub.remove(); };
   }, []);
   return now;
+}
+
+/** Whether this page is still in front. An answer that comes later moves nobody and shows no error under another page. */
+export function useHere() {
+  const here = useRef(false);
+  useFocusEffect(useCallback(() => { here.current = true; return () => { here.current = false; }; }, []));
+  return useCallback(() => here.current, []);
 }
 
 const onAppState = (listener: () => void) => { const sub = AppState.addEventListener("change", listener); return () => sub.remove(); };

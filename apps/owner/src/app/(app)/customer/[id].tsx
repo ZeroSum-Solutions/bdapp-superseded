@@ -1,15 +1,15 @@
 import { contactName, formatDate, formatPhone, isApiError, relativeTime } from "@zs/client";
 import type { ConsentEvidence, ContactRecord } from "@zs/contracts";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { EnvelopeSimpleIcon, PhoneIcon } from "phosphor-react-native";
 import { Fragment, type ReactNode } from "react";
-import { Linking, View } from "react-native";
+import { Linking, Pressable, View } from "react-native";
 import { useNow, useZone } from "../../../data/app";
 import { useCustomer } from "../../../data/customers";
 import { mailLink, noCustomer, stageOf, type Some } from "../../../lib/customers";
 import { Avatar, Badge, Btn, Card, Divider, Empty, ErrorNote, Loading, Screen, Tray, Txt, useTheme, when, type Tone } from "../../../ui/kit";
-import { SPACE } from "../../../ui/theme";
+import { SPACE, TOUCH } from "../../../ui/theme";
 import { useToast } from "../../../ui/toast";
 
 const Line = ({ title, note, badge }: { title: string; note?: string; badge?: { text: string; tone: Tone } | null }) => (
@@ -92,7 +92,10 @@ export default function Customer() {
         return <Line title={d.title} note={`Updated ${relativeTime(d.updatedAt, now, zone).toLowerCase()}`} badge={stage && { text: stage.name, tone: "accent" }} />;
       }} />
       <Rows title="Coming appointments" read={appointments} none="No appointments to come. Past ones are on the web." more="These are the next 20. The rest are on the web."
-        line={(b) => <Line title={when(b.startsAt, zone)} />} />
+        line={(b) => (
+          <Pressable accessibilityRole="button" accessibilityLabel={`Appointment ${when(b.startsAt, zone)}`} onPress={() => router.push({ pathname: "/booking/[id]", params: { id: b.id } })}
+            style={({ pressed }) => ({ minHeight: TOUCH, justifyContent: "center", opacity: pressed ? 0.6 : 1 })}><Line title={when(b.startsAt, zone)} /></Pressable>
+        )} />
       <Tray title="Marketing permission">
         <Card><Lines>{[consent("Email", c.consent.email, zone), consent("Text messages", c.consent.sms, zone)]}</Lines></Card>
       </Tray>

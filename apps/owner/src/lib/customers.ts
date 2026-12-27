@@ -2,6 +2,7 @@ import * as C from "@zs/contracts";
 import { contactName, type IntentKeys, isApiError, type NewContact, toUpsertContactRequest } from "@zs/client";
 import { z } from "zod";
 import type { Paged, Read, Write } from "./api";
+import { once } from "./once";
 import { readKnown } from "./request";
 
 /** `more`: the server has some that are not in `items`. */
@@ -16,13 +17,13 @@ export interface CustomersApi {
   appointments(contactId: string, now: number, o?: Read): Promise<Some<C.BookingSummary>>;
   add(contact: NewContact, o: Write): Promise<Added>;
 }
-interface Wire {
+export interface Wire {
   call(method: "POST", path: string, o: { body: unknown; key: string }): Promise<unknown>;
   get<S extends z.ZodType>(path: string, schema: S, o?: Read): Promise<z.output<S>>;
   page(path: string, limit: number, cursor: string | null): string;
 }
 const LIST_PAGE = 50, CARD_ROWS = 20, enc = encodeURIComponent;
-const some = <T>({ items, nextCursor }: Paged<T>): Some<T> => ({ items, more: nextCursor !== null });
+export const some = <T>({ items, nextCursor }: Paged<T>): Some<T> => ({ items, more: nextCursor !== null });
 
 export const createCustomersApi = ({ call, get, page }: Wire): CustomersApi => ({
   list: (search, cursor, o) => get(page(`/v1/crm/contacts?sort=name${search ? `&search=${enc(search)}` : ""}`, LIST_PAGE, cursor), C.contactPageSchema, o),
@@ -37,15 +38,11 @@ export const createCustomersApi = ({ call, get, page }: Wire): CustomersApi => (
 
 /**
  * OA-14: one key for the same details until the server has answered for good. The server ignores the case of an email, so the key
- * does too. "Too many requests" says nothing about an earlier try whose answer was lost.
+ * does too.
  */
 export async function addCustomer(api: CustomersApi, intents: IntentKeys, contact: NewContact): Promise<Added> {
   const request = toUpsertContactRequest(contact), step = { kind: "add_customer", ...request, email: request.email?.toLowerCase() ?? null };
-  try {
-    const added = await api.add(contact, { idempotencyKey: intents.keyFor(step) });
-    intents.settle(step);
-    return added;
-  } catch (error) { if (!isApiError(error, "rate_limited")) intents.settle(step, error); throw error; }
+  return await once(intents, step, (o) => api.add(contact, o));
 }
 export const addedText = ({ contact, created }: Added) => created ? `Added ${contactName(contact)}.` : `${contactName(contact)} is already a customer.`;
 

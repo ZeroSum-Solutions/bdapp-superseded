@@ -1,5 +1,6 @@
 "use client";
 
+import { atTime, customerChangeMessage, firstBookableDay } from "@zs/client";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CreateBookingRequest } from "@zs/contracts";
@@ -13,15 +14,14 @@ import { dropBookedTime, refreshBookingCustomer, useSlots } from "@/lib/queries"
 import { useCan } from "@/lib/session";
 import { addDays, formatDateKey, formatTime, startOfZonedDay, zonedDateKey } from "@/lib/time";
 import { cn, revealOnFocus } from "@/lib/utils";
-import { atTime, DialogActions, Notice, SlotsError, useEnv, useIntentMutation } from "../customers/shared";
-import { customerChangeMessage, CustomerPicker, type PickedCustomer } from "./booking-customer-dialog";
+import { DialogActions, Notice, SlotsError, useEnv, useIntentMutation } from "../customers/shared";
+import { CustomerPicker, type PickedCustomer } from "./booking-customer-dialog";
 
 type Attempt = { request: CreateBookingRequest; customer: PickedCustomer | null; generation: number };
 type Booked = { record: BookingRecord; customer: PickedCustomer };
 const ACTIVE_PICK = "bg-accent-tint text-accent-ink shadow-[inset_0_0_0_2px_var(--accent)]";
 const IDLE_RING = "bg-surface shadow-[inset_0_0_0_1px_var(--border)]";
 const pickCls = (active: boolean, idle: string) => (active ? ACTIVE_PICK : `${IDLE_RING} ${idle}`);
-export const firstBookableDay = (dateKey: string, today: string): string => (dateKey < today ? today : dateKey);
 
 export function BookingDialog({ open, onOpenChange, resource, initialDate, initialSlot, onOpenerGone }: {
   open: boolean; onOpenChange: (open: boolean) => void; resource: ResourceSummary;

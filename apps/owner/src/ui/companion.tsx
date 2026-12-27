@@ -124,7 +124,7 @@ function Bookings({ card }: Of<"bookings">) {
   return (
     <Card>
       {card.bookings.map((b, i) => <Fragment key={b.id}>{i > 0 ? <Divider /> : null}<Booking booking={b} zone={zone} name={b.customer?.name ?? "No name on file"} /></Fragment>)}
-      {card.more ? <Txt type="meta" tone="muted" style={{ marginTop: SPACE[2] }}>There are more. The calendar on the web shows all of them.</Txt> : null}
+      {card.more ? <Txt type="meta" tone="muted" style={{ marginTop: SPACE[2] }}>There are more. The Calendar tab shows all of them.</Txt> : null}
     </Card>
   );
 }

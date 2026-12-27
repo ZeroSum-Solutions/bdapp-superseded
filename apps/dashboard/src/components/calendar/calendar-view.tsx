@@ -11,7 +11,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { EmptyState, ErrorNote, IncompleteNote, LoadingRows, PageHeader } from "@/components/ui/states";
 import { bookingCustomerName, type BookingView, type ResourceSummary } from "@/lib/api";
 import { useBookings, useResources, useSlots } from "@/lib/queries";
-import { bookingTitle, resourceLabel } from "@/lib/resources";
+import { bookingOutcomeLabel, bookingTitle, canMarkOutcome, resourceLabel } from "@zs/client";
 import { useCan } from "@/lib/session";
 import { addDays, formatDateKey, formatTime, startOfZonedDay, weekdayOf, zonedDateKey } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -21,7 +21,7 @@ import {
 import { BookingCancelDialog } from "./booking-cancel-dialog";
 import { BookingCustomerDialog } from "./booking-customer-dialog";
 import { BookingDialog } from "./booking-dialog";
-import { BookingOutcomeControl, canMarkOutcome, OutcomeBadge, outcomeLabel } from "./booking-outcome";
+import { BookingOutcomeControl, OutcomeBadge } from "./booking-outcome";
 import { BookingPageCard } from "./booking-page-card";
 
 type View = "day" | "week";
@@ -135,7 +135,7 @@ export function WeekView({ resource, weekStart, today, onOpenDay }: {
                 <span className="tabular font-bold text-accent-ink">{formatTime(b.startsAt, zone)}</span>{" "}
                 <span className="text-fg-2">{bookingCustomerName(b) ?? bookingTitle(b, resource).text}</span>
                 {b.outcome ? <span className="ml-1 font-bold text-meta"
-                  data-testid="week-outcome">· {outcomeLabel(b.outcome)}</span> : null}
+                  data-testid="week-outcome">· {bookingOutcomeLabel(b.outcome)}</span> : null}
                 {fromWebsite(b) ? <span className="ml-1 inline-flex align-middle text-accent" title="Booked on your website">
                   <Globe size={14} aria-label="Website" /></span> : null}</li>))}</ul> : null}
           </li>

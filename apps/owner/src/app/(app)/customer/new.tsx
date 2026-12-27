@@ -1,8 +1,9 @@
 import { newContactOf } from "@zs/client";
-import { router, useFocusEffect } from "expo-router";
+import { router } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { useCallback, useRef, useState, type ComponentProps } from "react";
+import { useRef, useState, type ComponentProps } from "react";
 import { KeyboardAvoidingView, Platform, View } from "react-native";
+import { useHere } from "../../../data/app";
 import { useAddCustomer } from "../../../data/customers";
 import { wrongField, type FormField } from "../../../lib/customers";
 import { Btn, Card, ErrorNote, Field, Screen, Tray, Txt } from "../../../ui/kit";
@@ -16,16 +17,14 @@ const FIELDS: readonly (ComponentProps<typeof Field> & { name: FormField })[] = 
 ];
 
 export default function NewCustomer() {
-  const [form, setForm] = useState({ name: "", email: "", phone: "" }), sent = useRef(false), here = useRef(false), top = useHeaderHeight();
-  // Off once the form is left or another page is over it: an answer then moves nobody (OA-14).
-  useFocusEffect(useCallback(() => { here.current = true; return () => { here.current = false; }; }, []));
-  const save = useAddCustomer(() => here.current);
+  const [form, setForm] = useState({ name: "", email: "", phone: "" }), sent = useRef(false), here = useHere(), top = useHeaderHeight();
+  const save = useAddCustomer(here);
   const wrong = wrongField(save.error);
   const submit = () => {
     if (sent.current) return; // A second tap before the button is off.
     sent.current = true;
     save.mutate(newContactOf(form), {
-      onSuccess: ({ contact }) => here.current ? router.replace({ pathname: "/customer/[id]", params: { id: contact.id } }) : void (sent.current = false),
+      onSuccess: ({ contact }) => here() ? router.replace({ pathname: "/customer/[id]", params: { id: contact.id } }) : void (sent.current = false),
       onError: () => { sent.current = false; },
     });
   };

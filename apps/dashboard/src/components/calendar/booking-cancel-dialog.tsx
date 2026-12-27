@@ -1,27 +1,16 @@
 "use client";
 
+import { atTime, CANCEL_REASON_MAX, cancelBookingMessage, cancelledToast } from "@zs/client";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/input";
 import { ErrorNote } from "@/components/ui/states";
 import { Switch } from "@/components/ui/switch";
-import { bookingCustomerName, isApiError, type BookingView, type CancelBookingResult } from "@/lib/api";
+import { bookingCustomerName, type BookingView } from "@/lib/api";
 import { useDialogGeneration } from "@/lib/dialog-generation";
 import { refreshBookingCustomer } from "@/lib/queries";
-import { atTime, DialogActions, isConflict, MUTED_CLS, TextField, useEnv, useIntentMutation, useResetOnOpen } from "../customers/shared";
-
-const REASON_MAX = 500;
-const CANCEL_MSG: Record<string, (at: string, who: string) => string> = {
-  queued: (at, who) => `Cancelled ${at}. An email to ${who} is queued.`, off: (at) => `Cancelled ${at}. No email was sent.`,
-  no_email: (at, who) => `Cancelled ${at}. ${who} has no email on file, so nothing was sent.`,
-  already_cancelled: (at) => `${at} was already cancelled.`,
-};
-export const cancelBookingMessage = (error: unknown): string | undefined =>
-  isConflict(error, "booking_over") ? "This appointment is already over, so it cannot be cancelled."
-    : isApiError(error, "not_found") ? "That booking is no longer on file." : undefined;
-export const cancelledToast = (at: string, name: string | null, notice: CancelBookingResult["customerNotice"]) =>
-  CANCEL_MSG[notice]?.(at, name ?? "The customer") ?? `Cancelled ${at}.`;
+import { DialogActions, MUTED_CLS, TextField, useEnv, useIntentMutation, useResetOnOpen } from "../customers/shared";
 
 /** Cancel one booking: free its time and optionally email the customer (B-29..B-35). */
 export function BookingCancelDialog({ booking, zone, open, onOpenChange }: {
@@ -44,7 +33,7 @@ export function BookingCancelDialog({ booking, zone, open, onOpenChange }: {
     },
   });
   useResetOnOpen(open, () => { setReason(""); setNotify(true); cancel.reset(); });
-  const trimmed = reason.trim(), tooLong = [...trimmed].length > REASON_MAX;
+  const trimmed = reason.trim(), tooLong = [...trimmed].length > CANCEL_REASON_MAX;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent title="Cancel this booking?" description={`${at}${name ? ` · ${name}` : ""}`} footer={
@@ -62,9 +51,9 @@ export function BookingCancelDialog({ booking, zone, open, onOpenChange }: {
           ) : <p className={`rounded-md bg-inset px-3 py-2 ${MUTED_CLS}`}>
             No customer is linked to this booking, so no email will be sent.</p>}
           <TextField id={reasonId} label="Reason (your team sees it, the customer does not)" value={reason}
-            maxLength={REASON_MAX * 2 + 100} invalid={tooLong} disabled={cancel.isPending} placeholder="Optional"
+            maxLength={CANCEL_REASON_MAX * 2 + 100} invalid={tooLong} disabled={cancel.isPending} placeholder="Optional"
             onChange={(e) => setReason(e.target.value)}
-            hint={tooLong ? <p role="alert" className="mt-1 text-sm text-danger">Keep it to {REASON_MAX} characters.</p> : undefined} />
+            hint={tooLong ? <p role="alert" className="mt-1 text-sm text-danger">Keep it to {CANCEL_REASON_MAX} characters.</p> : undefined} />
           {cancel.isError ? <ErrorNote error={cancel.error} message={cancelBookingMessage(cancel.error)} /> : null}
         </div>
       </DialogContent>

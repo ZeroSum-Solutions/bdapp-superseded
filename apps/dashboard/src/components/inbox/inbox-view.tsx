@@ -22,7 +22,7 @@ import {
 } from "@/lib/api";
 import { useApi } from "@/lib/api/react";
 import { useAgentActorId, useDisplayZone, useKeys, useResources, useThread, useThreads } from "@/lib/queries";
-import { resourceLabel } from "@/lib/resources";
+import { resourceLabel } from "@zs/client";
 import { APPROVE_REPLIES, useCan, useSession } from "@/lib/session";
 import { zonedDateKey } from "@/lib/time";
 import { cn, formatPhone, relativeTime } from "@/lib/utils";
