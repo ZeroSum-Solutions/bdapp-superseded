@@ -96,7 +96,7 @@ export const buyerLinkRoutes = (session: (c: AppContext) => ReturnType<typeof cr
   ["get", "/:id/buyer-link", (c) => session(c).get(pid(c))],
   ["post", "/:id/buyer-link/preview", async (c) => session(c).preview(pid(c), await deferredJsonBody(c), c.var.signal)],
   ["post", "/:id/buyer-link", async (c) => session(c).create(pid(c), await deferredJsonBody(c), key(c), c.var.signal), 201],
-  ["post", "/:id/buyer-link/end", (c) => session(c).end(pid(c), key(c))],
+  ["post", "/:id/buyer-link/end", async (c) => session(c).end(pid(c), await deferredJsonBody(c), key(c))],
 ], noStoreApp());
 
 export const enrichmentRoutes = (sessionFor: (c: AppContext) => EnrichmentSession) => routes([

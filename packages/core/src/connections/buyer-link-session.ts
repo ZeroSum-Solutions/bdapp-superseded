@@ -1,8 +1,8 @@
 // Connections C-44: the owner's four routes for the link between a customer and a Faire retailer. Faire is asked here, outside any transaction.
 import {
   BUYER_LINK_CREATE_ACTION, BUYER_LINK_END_ACTION, Conflict, FAIRE_TOOLKIT, IdempotencyConflict, NotFound, TenantDenied, buyerLinkResponseSchema,
-  createBuyerLinkOutputSchema, createBuyerLinkRequestSchema, endBuyerLinkOutputSchema, previewBuyerLinkRequestSchema, previewBuyerLinkResponseSchema,
-  uuidSchema, type OrderBuyerAnswer,
+  createBuyerLinkOutputSchema, createBuyerLinkRequestSchema, endBuyerLinkOutputSchema, endBuyerLinkRequestSchema, previewBuyerLinkRequestSchema,
+  previewBuyerLinkResponseSchema, uuidSchema, type OrderBuyerAnswer,
 } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
 import type { DispatchConfig } from "../actions/dispatch.js";
@@ -109,11 +109,12 @@ export function createBuyerLinkSession(deps: EdgeDependencies, principal: Princi
           linkedAt: l.linked_at.toISOString(), expiresAt: l.expires_at.toISOString(), status } : null }, "result");
       });
     },
-    async end(contactParam: unknown, key: unknown) {
+    async end(contactParam: unknown, body: unknown, key: unknown) {
       connections();
-      const { contactId, idempotencyKey } = await read(async () => ({ contactId: parseId(contactParam, "contact ID"), idempotencyKey: parseKey(key) }));
+      const { contactId, linkId, idempotencyKey } = await read(async () => ({ contactId: parseId(contactParam, "contact ID"),
+        ...parseInput(endBuyerLinkRequestSchema, bodyOf(body)), idempotencyKey: parseKey(key) }));
       const { id: _id, ...rest } = keyedEnvelope(tenantId, idempotencyKey, "contact", contactId);
-      return parseInput(endBuyerLinkOutputSchema, await run({})({ actionType: BUYER_LINK_END_ACTION, ...rest, payload: { contactId } }), "result");
+      return parseInput(endBuyerLinkOutputSchema, await run({})({ actionType: BUYER_LINK_END_ACTION, ...rest, payload: { contactId, linkId } }), "result");
     },
   };
 }

@@ -50,6 +50,10 @@ const disconnect = (w: Who, id: string) =>
 const customer = async (w: Who, email = ANN) => (await s(w).upsertContact({ displayName: "Ann", email }, randomUUID())).result.contact.id;
 const YES = { orderNumber: "ABC123", buyerId: "r_77", email: ANN };
 const link = (w: Who, contactId: string, over = {}, key: string = randomUUID()) => links(w).create(contactId, { ...YES, ...over }, key);
+/** Our own random IDs can hold any six hex digits, such as the order number looked for. */
+const noIds = (v: unknown) => JSON.stringify(v).replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, "ID");
+const endLink = async (w: Who, contactId: string, key: string = randomUUID()) =>
+  links(w).end(contactId, { linkId: (await links(w).get(contactId)).link!.id }, key);
 const draft = (w: Who, contactId: string, orderNumber = "#ABC123", o: Switches = {}) => s(w, o).draftOrderReply({ contactId, orderNumber }, randomUUID());
 const bodyOf = async (id: string) => (await env.one<{ body: string }>("SELECT body FROM inbox_replies WHERE id=$1", [id])).body;
 const reads = (path: string) => fake.calls.filter((c) => c.url.pathname === path).length;
@@ -147,9 +151,9 @@ describe("making a link (C-44)", () => {
     const { w, contactId } = await setUp(), other = await business();
     const staff = { tenantId: w.tenantId, userId: (await env.addMember(w.tenantId, "staff")).userId }, calls = fake.calls.length;
     for (const who of [staff, { ...other, tenantId: w.tenantId }]) for (const go of [() => links(who).preview(contactId, { orderNumber: "ABC123" }),
-      () => link(who, contactId), () => links(who).get(contactId), () => links(who).end(contactId, randomUUID())]) await expectErr(go(), "TenantDenied");
+      () => link(who, contactId), () => links(who).get(contactId), () => links(who).end(contactId, { linkId: randomUUID() }, randomUUID())]) await expectErr(go(), "TenantDenied");
     for (const go of [() => links(other).preview(contactId, { orderNumber: "ABC123" }), () => link(other, contactId), () => links(other).get(contactId),
-      () => links(other).end(contactId, randomUUID())]) await expectErr(go(), "TenantDenied");
+      () => links(other).end(contactId, { linkId: randomUUID() }, randomUUID())]) await expectErr(go(), "TenantDenied");
     expect(fake.calls.length).toBe(calls);
     for (const type of ["connection.buyer-link.create", "connection.buyer-link.end"]) expect(NEVER_APPROVED_ACTIONS.has(type)).toBe(true);
     // Dispatched by hand, without the answer of a lookup, it links nobody.
@@ -163,7 +167,7 @@ describe("making a link (C-44)", () => {
     const { w, contactId } = await setUp(), calls = fake.calls.length;
     for (const o of [{ orderReplyLinks: false }, { orderReplies: false }, { oauthToolkits: ["etsy"] }] as Switches[]) for (const go of [
       () => links(w, o).preview(contactId, { orderNumber: "ABC123" }), () => links(w, o).create(contactId, YES, randomUUID()), () => links(w, o).get(contactId),
-      () => links(w, o).end(contactId, randomUUID())]) await expectErr(go(), "NotFound");
+      () => links(w, o).end(contactId, { linkId: randomUUID() }, randomUUID())]) await expectErr(go(), "NotFound");
     for (const [replies, on] of [[true, false], [true, undefined], [false, true]] as const) {
       worker = build(replies, on);
       expect(await worker.orderBuyer({ tenantId: w.tenantId, toolkit: "faire", orderNumber: "ABC123" })).toEqual({ outcome: "off" });
@@ -200,7 +204,7 @@ describe("who a Faire order is told to (C-31, C-44)", () => {
     expect(await bodyOf(wrong.replyId)).toBe(await bodyOf(absent.replyId));
     const all = `${await everywhere(w.tenantId)}${JSON.stringify(reports)}`;
     for (const secret of ["r_4242", "bo_abc123", TRACK, BUYER.name, BUYER.street, BUYER.message]) expect(all).not.toContain(secret);
-    expect(JSON.stringify(reports)).not.toMatch(/r_77|Corner|abc123|zzz999|@/i);
+    expect(noIds(reports)).not.toMatch(/r_77|Corner|abc123|zzz999|@/i);
     expect(reports[1]).toEqual({ ...reports[0], ms: (reports[1] as { ms: number }).ms });
   });
 
@@ -217,7 +221,7 @@ describe("who a Faire order is told to (C-31, C-44)", () => {
     await silent(contactId, "another address");
     await env.setAddr(w.tenantId, contactId, "normalized_email", ANN);
     env.setNow("2027-12-01T09:00:00.000Z"); await silent(contactId, "expired"); env.setNow(NOW);
-    await links(w).end(contactId, randomUUID()); await silent(contactId, "ended");
+    await endLink(w, contactId); await silent(contactId, "ended");
     await link(w, contactId); await disconnect(w, connectionId); await silent(contactId, "disconnected");
   });
 
@@ -260,7 +264,7 @@ describe("who a Faire order is told to (C-31, C-44)", () => {
       let once = true;
       fake.gate = async (step) => {
         if (step !== "read" || !once) return;
-        once = false; await links(w).end(contactId, randomUUID());
+        once = false; await endLink(w, contactId);
         if (again) await link(w, contactId); // The same retailer, by a new yes: still not the link that was asked about.
       };
       await expectErr(draft(w, contactId), "Conflict", CHANGED);
@@ -302,9 +306,9 @@ describe("a reply rests on its link until it is sent (C-44)", () => {
 
   it("loses its approval when the link ends, and cannot be proposed, approved or sent again, not even by a new link", async () => {
     const { w, contactId } = await setUp(), { replyId } = (await draft(w, contactId)).result, key = randomUUID();
-    const ended = await links(w).end(contactId, key);
-    expect((await links(w).end(contactId, key)).result).toEqual(ended.result);
-    await expectErr(links(w).end(contactId, randomUUID()), "NotFound");
+    const linkId = (await links(w).get(contactId)).link!.id, ended = await links(w).end(contactId, { linkId }, key);
+    expect((await links(w).end(contactId, { linkId }, key)).result).toEqual(ended.result);
+    await expectErr(links(w).end(contactId, { linkId }, randomUUID()), "NotFound");
     expect([await statuses(replyId), await links(w).get(contactId)]).toEqual([["revoked"], { link: null }]);
     for (const again of [false, true]) {
       if (again) await link(w, contactId);
@@ -352,11 +356,21 @@ describe("a reply rests on its link until it is sent (C-44)", () => {
     for (let i = 0; i < 6; i += 1) {
       const { w, contactId } = await setUp(), { replyId, approvalId } = (await draft(w, contactId)).result;
       await s(w).revokeApproval(approvalId, {}, randomUUID());
-      const [asked, ended] = await Promise.allSettled([requestSend(w, replyId), links(w).end(contactId, randomUUID())]);
+      const linkId = (await links(w).get(contactId)).link!.id;
+      const [asked, ended] = await Promise.allSettled([requestSend(w, replyId), links(w).end(contactId, { linkId }, randomUUID())]);
       expect(ended.status).toBe("fulfilled");
       if (asked.status === "rejected") expect(asked.reason).toMatchObject({ details: GONE });
       expect(new Set(await statuses(replyId))).toEqual(new Set(["revoked"]));
     }
+  });
+
+  it("ends only the link that was named, never a newer one or another customer's", async () => {
+    const { w, contactId } = await setUp(), bob = await customer(w, "bob@example.com"), first = (await links(w).get(contactId)).link!.id;
+    await endLink(w, contactId); await link(w, contactId); await link(w, bob, { email: "bob@example.com" });
+    const { replyId } = (await draft(w, contactId)).result, theirs = (await links(w).get(bob)).link!.id;
+    for (const linkId of [first, theirs]) await expectErr(links(w).end(contactId, { linkId }, randomUUID()), "NotFound");
+    await expectErr(links(w).end(contactId, {}, randomUUID()), "ValidationFailed");
+    expect([(await links(w).get(contactId)).link?.status, (await links(w).get(bob)).link?.status, await statuses(replyId)]).toEqual(["active", "active", ["pending"]]);
   });
 
   it("can be ended on a plan that is read-only, but not made", async () => {
@@ -367,7 +381,7 @@ describe("a reply rests on its link until it is sent (C-44)", () => {
     for (const refused of [() => link(w, bob, { email: "bob@example.com" }), () => links(w).preview(bob, { orderNumber: "ABC123" })])
       await expectErr(refused(), "Conflict", { reason: "plan_read_only" });
     expect(fake.calls.length).toBe(calls);
-    await links(w).end(contactId, randomUUID());
+    await endLink(w, contactId);
     expect(await linkRows(contactId)).toMatchObject([{ end_reason: "unlinked", buyer_id: null }]);
   });
 });
@@ -376,7 +390,7 @@ describe("erasing Faire orders and links (C-34)", () => {
   const LEFT = /1Z999|#ABC123|bo_abc123|r_77|Corner Shop/;
   it("takes both with the connection, and only this business's", async () => {
     const mine = await setUp(), theirs = await setUp();
-    await links(mine.w).end(mine.contactId, "end-r_77"); await link(mine.w, mine.contactId, {}, "link:r_77:#ABC123");
+    await endLink(mine.w, mine.contactId, "end-r_77"); await link(mine.w, mine.contactId, {}, "link:r_77:#ABC123");
     await draft(mine.w, mine.contactId); const kept = (await draft(theirs.w, theirs.contactId)).result;
     await disconnect(mine.w, mine.connectionId);
     expect(await linkRows(mine.contactId)).toMatchObject(["unlinked", "disconnected"].map((end_reason) => (
@@ -390,7 +404,7 @@ describe("erasing Faire orders and links (C-34)", () => {
     const erase = (c: { orderIds: string[]; email: string | null }) => env.service((tx) => eraseStoreBuyer(tx, w.tenantId, "faire", c, env.clock.now()));
     await draft(w, contactId);
     expect(await erase({ orderIds: ["bo_abc123"], email: null })).toEqual({ replies: 1, shops: 1, links: 0 });
-    await links(w).end(contactId, randomUUID()); await link(w, contactId, {}, `link-r_77-#ABC123-${ANN}`);
+    await endLink(w, contactId); await link(w, contactId, {}, `link-r_77-#ABC123-${ANN}`);
     await draft(w, contactId);
     env.advance(1000);
     expect(await erase({ orderIds: [], email: ANN })).toEqual({ replies: 1, shops: 1, links: 1 });

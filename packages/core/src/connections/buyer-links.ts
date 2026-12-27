@@ -42,13 +42,13 @@ export const createBuyerLinkHandler = actionHandler(ownedTarget("crm_contacts", 
 export const endBuyerLinkHandler = actionHandler(ownedTarget("crm_contacts", "contact", WRONG_TARGET), endBuyerLinkCommandSchema,
   async ({ tx, binding: { tenantId: t, actorId }, clock, payload: p }) => {
     // The connection first, whatever its state: a disconnect and an erasure hold it and then take the proposals before the links.
-    const seen = await qFirst<{ id: string; connection_id: string }>(tx,
-      "SELECT id, connection_id FROM buyer_links WHERE tenant_id=$1 AND contact_id=$2 AND ended_at IS NULL", [t, p.contactId]);
+    const seen = await qFirst<{ connection_id: string }>(tx,
+      "SELECT connection_id FROM buyer_links WHERE tenant_id=$1 AND contact_id=$2 AND id=$3 AND ended_at IS NULL", [t, p.contactId, p.linkId]);
     if (seen) await tx.query("SELECT 1 FROM connections WHERE tenant_id=$1 AND id=$2 FOR SHARE", [t, seen.connection_id]);
-    // Only the link that was seen: one made since may belong to a connection that is not held here.
+    // Only the link the owner named: one made since was not on their screen, and may belong to a connection that is not held here.
     const link = seen && await qFirst<{ id: string }>(tx,
-      "SELECT id FROM buyer_links WHERE tenant_id=$1 AND id=$2 AND ended_at IS NULL FOR UPDATE", [t, seen.id]);
-    if (!link) throw new NotFound("This customer is linked to no retailer");
+      "SELECT id FROM buyer_links WHERE tenant_id=$1 AND id=$2 AND ended_at IS NULL FOR UPDATE", [t, p.linkId]);
+    if (!link) throw new NotFound("This link has already ended");
     const now = clock();
     await endLink(tx, t, link.id, now, actorId, "unlinked");
     // No reply can be drafted through it any more. The ones that were lose every proposal, also one that is being made now.
