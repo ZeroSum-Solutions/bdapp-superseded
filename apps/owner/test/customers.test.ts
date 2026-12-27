@@ -2,7 +2,7 @@ import { ApiError, contactName, createIntentKeys, defaultMessage, errorFromBody,
 import { listBookingsQuerySchema, listContactsQuerySchema, listDealsQuerySchema, upsertContactRequestSchema, type ContactRecord } from "@zs/contracts";
 import { expect, it, vi } from "vitest";
 import { createApi } from "../src/lib/api";
-import { addCustomer, addedText, noCustomer, onePerCustomer, stageOf, wrongField } from "../src/lib/customers";
+import { addCustomer, addedText, mailLink, noCustomer, onePerCustomer, stageOf, wrongField } from "../src/lib/customers";
 import type { Fetch } from "../src/lib/request";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, at = "2026-12-27T10:00:00.000Z";
@@ -113,4 +113,8 @@ it("OA-14: an empty field is no value, a blank name is no name, and a number is 
   expect(newContactOf({ name: "  ", email: " a@example.com ", phone: "" })).toEqual({ displayName: null, email: "a@example.com", phone: null });
   expect([contactName({ ...contact, displayName: " " }), contactName({ displayName: null, email: null, phone: null })]).toEqual(["mara@example.com", "Unnamed customer"]);
   expect(["+1 (212) 555-0142", " o'hara ", "24-7", "Ann 2125550142"].map(searchTerm)).toEqual(["+12125550142", "o'hara", "24-7", "Ann 2125550142"]);
+});
+
+it("OA-14: a mail link keeps the address whole and escapes what could end it early", () => {
+  expect(["mara@example.com", "o'hara+a?b&c@example.com", '"a@b"@example.com'].map(mailLink)).toEqual(["mailto:mara@example.com", "mailto:o'hara%2Ba%3Fb%26c@example.com", "mailto:%22a%40b%22@example.com"]);
 });

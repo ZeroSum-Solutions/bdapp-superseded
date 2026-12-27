@@ -62,3 +62,9 @@ export function wrongField(error: unknown): FormField | null {
 export const noCustomer = (error: unknown) => (["not_found", "forbidden", "validation"] as const).some((kind) => isApiError(error, kind));
 export const stageOf = (pipelines: C.PipelineSummary[] | undefined, deal: Pick<C.DealSummary, "pipelineId" | "stageId">) =>
   pipelines?.find((p) => p.id === deal.pipelineId)?.stages.find((s) => s.id === deal.stageId) ?? null;
+
+/** Only the last "@" separates the mailbox from its domain; everything else is escaped. */
+export function mailLink(email: string): string {
+  const at = email.lastIndexOf("@");
+  return `mailto:${encodeURIComponent(email.slice(0, at))}@${encodeURIComponent(email.slice(at + 1))}`;
+}

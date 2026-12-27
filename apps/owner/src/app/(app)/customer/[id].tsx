@@ -7,7 +7,7 @@ import { Fragment, type ReactNode } from "react";
 import { Linking, View } from "react-native";
 import { useNow, useZone } from "../../../data/app";
 import { useCustomer } from "../../../data/customers";
-import { noCustomer, stageOf, type Some } from "../../../lib/customers";
+import { mailLink, noCustomer, stageOf, type Some } from "../../../lib/customers";
 import { Avatar, Badge, Btn, Card, Divider, Empty, ErrorNote, Loading, Screen, Tray, Txt, useTheme, when, type Tone } from "../../../ui/kit";
 import { SPACE } from "../../../ui/theme";
 import { useToast } from "../../../ui/toast";
@@ -47,7 +47,7 @@ function Reach({ customer: c }: { customer: ContactRecord }) {
       <Card style={{ gap: SPACE[3] }}>
         {c.email ? <>
           <Txt selectable>{c.email}</Txt>
-          <Btn variant="secondary" label="Send an email" spoken={`Send an email to ${c.email}`} icon={<EnvelopeSimpleIcon size={18} color={theme.c.fg} />} onPress={() => open(`mailto:${encodeURIComponent(c.email!).replace("%40", "@")}`, "This phone has no mail app set up.")} />
+          <Btn variant="secondary" label="Send an email" spoken={`Send an email to ${c.email}`} icon={<EnvelopeSimpleIcon size={18} color={theme.c.fg} />} onPress={() => open(mailLink(c.email!), "This phone has no mail app set up.")} />
         </> : null}
         {c.phone ? <>
           <Txt selectable>{formatPhone(c.phone)}</Txt>
