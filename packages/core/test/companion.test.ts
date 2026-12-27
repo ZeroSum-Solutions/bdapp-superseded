@@ -93,6 +93,13 @@ describe("reads (CP-2, CP-4, CP-9, CP-10)", () => {
     expect(cardOf(await turn("show rhea sol"), "customer")).toMatchObject({ contactId, name: "Rhea Sol", threadId: expect.stringContaining(contactId) });
     expect(await turn("make me a sandwich")).toMatchObject({ intent: null, text: expect.stringMatching(/^I didn't understand/), cards: [{ kind: "choice" }] });
   });
+  it("understands the label of every choice under help when it is typed, for owner and staff", async () => {
+    for (const actor of [w.owner, w.staff]) {
+      const { choices } = cardOf(await at(actor).companionTurn({ zone, say: "help" }, uid()), "choice");
+      expect(choices).toHaveLength(5);
+      for (const { label, intent } of choices) expect(intentOf(label), label).toEqual(intent);
+    }
+  });
   it("shows the next 7 local days, in order, and the next booking of a customer", async () => {
     const c = await person("Bo King"), day = Date.parse("2026-10-19T00:00:00.000Z");
     const book = async (h: number) => {

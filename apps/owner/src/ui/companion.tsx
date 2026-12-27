@@ -2,7 +2,7 @@ import { formatPhone, formatRange, formatTime, queueRows, zonedDateKey, type Que
 import { MAX_SAY, type BookingSummary, type CompanionCard, type CompanionCardOf, type CompanionIntent } from "@zs/contracts";
 import { router } from "expo-router";
 import { Fragment, useEffect, useState } from "react";
-import { AccessibilityInfo, Keyboard, View } from "react-native";
+import { AccessibilityInfo, Keyboard, useWindowDimensions, View } from "react-native";
 import { useAiNotice, useApp, useCan, useCompanion, useDesk, useNamedApprovals, useNow, useOpened, useResumeAgents, useZone } from "../data/app";
 import type { Answer } from "../lib/api";
 import { undoUntil } from "../lib/companion";
@@ -22,7 +22,7 @@ function useTurn() {
 const openThread = (id: string) => router.push({ pathname: "/thread/[id]", params: { id } });
 
 export function CompanionBox() {
-  const { companion, zone, text, busy, error, failed } = useTurn(), notice = useAiNotice();
+  const { companion, zone, text, busy, error, failed } = useTurn(), notice = useAiNotice(), large = useWindowDimensions().fontScale > 1.5;
   const send = () => { Keyboard.dismiss(); void companion.send(zone); };
   return (
     <Tray title="AI companion" testID="companion">
@@ -32,10 +32,10 @@ export function CompanionBox() {
             This is an AI and it can make mistakes. It never sends or approves anything from your words. You do that with a tap.
           </Notice>
         ) : null}
-        <View style={{ flexDirection: "row", alignItems: "flex-end", gap: SPACE[2] }}>
-          <View style={{ flex: 1 }}>
+        <View style={large ? { gap: SPACE[2] } : { flexDirection: "row", alignItems: "flex-end", gap: SPACE[2] }}>
+          <View style={large ? null : { flex: 1 }}>
             <Field quiet label="Message to the AI companion" placeholder="Ask, or write a reply" value={text} onChangeText={companion.type} multiline maxLength={MAX_SAY}
-              style={{ maxHeight: 160, textAlignVertical: "top" }} />
+              style={{ maxHeight: large ? 280 : 160, textAlignVertical: "top" }} />
           </View>
           <Btn label="Send" busyLabel="Working…" busy={busy} disabled={text.trim() === ""} onPress={send} style={{ minHeight: 48 }} />
         </View>

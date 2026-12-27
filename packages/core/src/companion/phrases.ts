@@ -16,8 +16,8 @@ const DAY = "(today|tomorrow|this week)", BOOKINGS = "(?:bookings|appointments|c
 
 const PLAIN: readonly (readonly [Exclude<CompanionIntentKind, "bookings" | "customer" | "draft_reply" | "undo_draft">, RegExp])[] = [
   ["help", whole("help|what can (?:you do|i (?:ask|say))")],
-  ["briefing", whole(`briefing|(?:show me|read|open) (?:the|my) briefing|brief me|${WHAT} new|good morning|what needs me|what needs my attention`)],
-  ["approvals", whole(`approvals|show (?:me )?${MY}approvals|what needs my approval|${WHAT} waiting(?: for me)?`
+  ["briefing", whole(`briefing|(?:show(?: me)?|read|open) (?:the|my) briefing|brief me|${WHAT} new|good morning|what needs me|what needs my attention`)],
+  ["approvals", whole(`approvals|show (?:me )?${MY}approvals|what needs (?:my )?approval|what needs approving|${WHAT} waiting(?: for me)?`
     + "|approve(?: (?:it|that|this|all|everything|them))?|yes|yes,? send it|send (?:it|that|this|them)|go ahead|do it|confirm|reject it")],
   ["inbox", whole(`${SHOW}${MY}(?:inbox|messages)|any new messages|${WHO} waiting(?: for a reply)?|who needs a reply`)],
   ["results", whole(`${SHOW}${MY}(?:(?:this week's|weekly) )?results|how (?:did|are) we (?:do|doing)(?: this week)?|how(?:'?s| is) business`)],

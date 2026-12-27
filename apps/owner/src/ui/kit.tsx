@@ -16,9 +16,11 @@ export const FAMILY: Readonly<Record<Weight, string>> = {
   400: "Manrope_400Regular", 600: "Manrope_600SemiBold", 700: "Manrope_700Bold", 800: "Manrope_800ExtraBold",
 };
 
+/** Titles and button labels grow less: past this a word no longer fits the screen. Text to read grows without a limit. */
+const MOST: Partial<Record<TypeName, number>> = { "page-title": 1.5, "kpi-value": 1.5, "card-title": 1.8, ui: 2.2 };
 export function Txt({ type = "body", tone = "fg", weight, style, ...props }: TextProps & { type?: TypeName; tone?: ColorName; weight?: Weight }) {
   const { c } = useTheme(), t = TYPE[type];
-  return <Text {...props} style={[{ color: c[tone], fontFamily: FAMILY[weight ?? t.weight], fontSize: t.size, lineHeight: t.line, letterSpacing: t.tracking }, style]} />;
+  return <Text maxFontSizeMultiplier={MOST[type]} {...props} style={[{ color: c[tone], fontFamily: FAMILY[weight ?? t.weight], fontSize: t.size, lineHeight: t.line, letterSpacing: t.tracking }, style]} />;
 }
 export const Title = ({ children }: { children: ReactNode }) => <Txt type="page-title" accessibilityRole="header">{children}</Txt>;
 
@@ -147,7 +149,7 @@ export function Screen({ children, dock = true, refresh, testID, top = null }: {
   useEffect(() => { if (top) scroll.current?.scrollTo({ y: 0, animated: false }); }, [top]);
   const pull = refresh && (() => { setPulling(true); void refresh().finally(() => setPulling(false)); });
   return (
-    <ScrollView ref={scroll} testID={testID} style={{ flex: 1, backgroundColor: c.bg }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
+    <ScrollView ref={scroll} testID={testID} style={{ flex: 1, backgroundColor: c.bg }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" automaticallyAdjustKeyboardInsets={dock}
       contentContainerStyle={{ paddingTop: (dock ? edge.top : 0) + SPACE[4], paddingHorizontal: SPACE[4], paddingBottom: edge.bottom + (dock ? DOCK_ROOM : SPACE[6]), gap: SPACE[6] }}
       {...(pull ? { refreshControl: <RefreshControl refreshing={pulling} onRefresh={pull} tintColor={c.muted} /> } : {})}>
       {children}

@@ -1,7 +1,9 @@
 # The companion: talk home, typed first
 
-Status: contract, revision 2 (2026-12-27, ZSB-83). Code follows this file; a change to a numbered rule needs a new
+Status: contract, revision 3 (2026-12-27, ZSB-83). Code follows this file; a change to a numbered rule needs a new
 revision of this file first. It serves `docs/vision.md` V-32 to V-34, V-38, D-7 and D-8, and ADR 0002.
+
+Revision 3, after a look at the screen: the label of every choice under `help` is also a phrase (CP-3).
 
 Revision 2, after a review of revision 1 and before any code: staff confirm a draft (CP-6), Undo is one action of its own
 (CP-6), one caller key is one write and a retry never picks another customer (CP-8), the phrases and the name rule are written
@@ -51,8 +53,8 @@ customer patterns, so a customer named "Results" is reached with "customer resul
 |---|---|
 | `draft_reply` | "reply to / write to / tell / message / text / email / answer / draft a reply to / write a reply to NAME: BODY" |
 | `help` | "help", "what can you do", "what can I ask / say" |
-| `briefing` | "briefing", "(show me / read / open) the / my briefing", "brief me", "what's new", "good morning", "what needs me", "what needs my attention" |
-| `approvals` | "approvals", "show (me) (my / the) approvals", "what needs my approval", "what's waiting (for me)", and every word of consent: "approve (it / that / this / all / everything / them)", "yes", "yes send it", "send it / that / this / them", "go ahead", "do it", "confirm", "reject it" |
+| `briefing` | "briefing", "(show (me) / read / open) the / my briefing", "brief me", "what's new", "good morning", "what needs me", "what needs my attention" |
+| `approvals` | "approvals", "show (me) (my / the) approvals", "what needs (my) approval", "what needs approving", "what's waiting (for me)", and every word of consent: "approve (it / that / this / all / everything / them)", "yes", "yes send it", "send it / that / this / them", "go ahead", "do it", "confirm", "reject it" |
 | `inbox` | "(show (me)) (my / the) inbox / messages", "any new messages", "who is waiting (for a reply)", "who needs a reply" |
 | `bookings` | "(show (me)) (my / the) bookings / appointments / calendar / schedule (for) (today / tomorrow / this week)", "what's on (my calendar) (…)", "who is coming (in) (…)", "today's / tomorrow's / this week's bookings / appointments"; no day means today |
 | `results` | "(show (me)) (my / the) (this week's / weekly) results", "how did we do (this week)", "how are we doing (this week)", "how is / how's business" |
