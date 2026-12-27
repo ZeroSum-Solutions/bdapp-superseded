@@ -7,6 +7,11 @@ import { Txt, useTheme } from "./kit";
 import { RADIUS, SPRING } from "./theme";
 
 const PAD = 6;
+/** The page colour from the middle of the dock down, so nothing scrolls into sight beneath it. */
+export function DockBacking() {
+  const { c } = useTheme(), edge = useSafeAreaInsets();
+  return <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: Math.max(16, edge.bottom) + 33, backgroundColor: c.bg }} />;
+}
 /** DESIGN.md: a floating ink dock with labelled tabs, 16 above the bottom edge, and one lit pill that slides to the current tab. */
 export function Dock({ index, count, children, style: _style, ...props }: ViewProps & { index: number; count: number }) {
   const { c, shadow } = useTheme(), edge = useSafeAreaInsets(), still = useReducedMotion();

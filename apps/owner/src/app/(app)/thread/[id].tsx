@@ -3,7 +3,7 @@ import { MAX_REPLY_LENGTH, MAX_SUBJECT_LENGTH, type EmailEntry, type ReplyEntry,
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useLocalSearchParams } from "expo-router";
 import { useState, type ReactNode } from "react";
-import { KeyboardAvoidingView, Platform, View } from "react-native";
+import { KeyboardAvoidingView, Platform, useWindowDimensions, View } from "react-native";
 import { useCan, useMe, useReplyStep, useThread, useZone } from "../../../data/app";
 import { UPDATE_TEXT } from "../../../lib/desk";
 import { stepNotice } from "../../../lib/thread";
@@ -111,14 +111,14 @@ function Composer({ thread, contactId }: { thread: ThreadDetail; contactId: stri
 }
 
 function Conversation({ thread: t, whole, zone }: { thread: ThreadDetail; whole: boolean; zone: string }) {
-  const step = useReplyStep(), canDraft = useCan("inbox.drafts");
+  const step = useReplyStep(), canDraft = useCan("inbox.drafts"), large = useWindowDimensions().fontScale > 1.5;
   const notice = step.isError && step.variables.kind !== "draft" ? stepNotice(step.error, t.entries, step.variables.replyId) : null;
   const rejected = t.entries.some((e) => e.type === "request" && e.status === "rejected");
   return (
     <Tray>
-      <View style={{ flexDirection: "row", gap: SPACE[3], padding: SPACE[2] }}>
+      <View style={{ flexDirection: large ? "column" : "row", gap: SPACE[3], padding: SPACE[2] }}>
         <Avatar name={t.name} size={56} />
-        <View style={{ flex: 1 }}>
+        <View style={large ? undefined : { flex: 1 }}>
           <Txt type="card-title" weight={800} accessibilityRole="header">{t.name}</Txt>
           {[t.email, formatPhone(t.phone)].map((line) => line ? <Txt key={line} type="ui" weight={400} tone="muted" selectable>{line}</Txt> : null)}
           <ThreadBadges thread={t} />

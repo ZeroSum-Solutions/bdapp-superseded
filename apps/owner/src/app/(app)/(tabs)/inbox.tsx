@@ -19,7 +19,7 @@ function Row({ thread: t, now, zone }: { thread: ThreadSummary; now: number; zon
             <Txt type="ui" weight={t.needsReply || t.needsReview ? 800 : 700} numberOfLines={1} style={{ flex: 1 }}>{t.name}</Txt>
             <Txt type="meta" weight={600} tone="meta">{relativeTime(t.lastActivityAt, now, zone)}</Txt>
           </View>
-          <Txt type="ui" weight={400} tone="muted" numberOfLines={2}>{t.preview ?? "No message"}</Txt>
+          <Txt type="ui" weight={400} tone="muted" numberOfLines={2}>{t.preview?.replace(/\s+/g, " ") ?? "No message"}</Txt>
           <ThreadBadges thread={t} />
         </View>
       </Card>
