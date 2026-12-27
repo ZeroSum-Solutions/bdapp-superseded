@@ -35,7 +35,7 @@ export function CompanionBox() {
             This is an AI and it can make mistakes. It never sends or approves anything from your words. You do that with a tap.
           </Notice>
         ) : null}
-        {phase !== "idle" ? <Listening /> : <View style={large ? { gap: SPACE[2] } : { flexDirection: "row", alignItems: "flex-end", gap: SPACE[2] }}>
+        {phase !== "idle" ? <Listening /> : <View key={large ? "stacked" : "row"} style={large ? { gap: SPACE[2] } : { flexDirection: "row", alignItems: "flex-end", gap: SPACE[2] }}>
           <View style={large ? null : { flex: 1 }}>
             <Field quiet label="Message to the AI companion" placeholder="Ask, or write a reply" value={text} onChangeText={companion.type} multiline maxLength={MAX_SAY}
               style={{ maxHeight: large ? 280 : 160, textAlignVertical: "top" }} />

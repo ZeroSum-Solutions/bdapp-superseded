@@ -1,7 +1,8 @@
 /** CP-18 to CP-20: one spoken sentence at a time, and its answer read aloud. The phone's parts come in as ports. */
 /** Why listening gave no sentence. `off`: Dictation may be off. `cut`: a call or another app took the microphone. */
 export type EarProblem = "unavailable" | "off" | "nothing" | "cut" | "failed";
-export interface EarEvents { heard(words: string, final: boolean): void; ended(): void; failed(why: EarProblem): void }
+/** `opened`: the microphone is open, so no word is lost from here on. */
+export interface EarEvents { opened(): void; heard(words: string, final: boolean): void; ended(): void; failed(why: EarProblem): void }
 /** `stop` still gives the last words and then `ended`; `abort` gives nothing that counts. */
 export interface Session { stop(): void; abort(): void }
 export interface Ear { allow(): Promise<"yes" | "no" | "settings">; listen(names: readonly string[], events: EarEvents): Session }
@@ -98,14 +99,20 @@ export function createVoice({ ear, mouth, after, aloud, onHeard }: {
     endPause();
     endPause = after(pauseFor(now), done);
   }
-  function listen(names: readonly string[]) {
-    const mine = turn, current = () => mine === turn;
+  function opened() {
+    if (state.phase !== "asking") return;
+    endPause(); endLimit();
     set({ phase: "listening" });
     endPause = after(SILENCE_MS, done);
     endLimit = after(LONGEST_MS, done);
+  }
+  function listen(names: readonly string[]) {
+    const mine = turn, current = () => mine === turn;
+    endLimit = after(SILENCE_MS, () => { const open = session; close("failed"); open?.abort(); });
     try {
       const open = ear.listen(names, {
-        heard: (words, final) => { if (current()) heard(words, final); },
+        opened: () => { if (current()) opened(); },
+        heard: (words, final) => { if (current()) { opened(); heard(words, final); } },
         ended: () => { if (current()) finish(); },
         failed: (why) => {
           if (!current()) return;
@@ -145,7 +152,7 @@ export function createVoice({ ear, mouth, after, aloud, onHeard }: {
     front(on) {
       inFront = on;
       if (on) onFront?.();
-      else if (state.phase !== "asking") cancel();
+      else if (state.phase !== "asking" || session) cancel(); // The phone's question itself may cover the app.
     },
     async setAloud(on) {
       chosen = true;

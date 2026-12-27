@@ -29,7 +29,7 @@ function voice(o: { allow?: () => Promise<"yes" | "no" | "settings">; reader?: b
     aloud: { read: o.aloud ?? (async () => true), write },
   });
   v.home(true);
-  return { v, time, sessions, onHeard, said, stopped, write, talk: async (...names: string[]) => { await v.talk(names); return sessions.at(-1)!; } };
+  return { v, time, sessions, onHeard, said, stopped, write, talk: async (...names: string[]) => { await v.talk(names); const s = sessions.at(-1)!; s.events.opened(); return s; } };
 }
 const quiet = { phase: "idle", words: "", notice: null };
 
@@ -85,6 +85,15 @@ describe("CP-18: listening", () => {
     expect(t.v.state()).toMatchObject({ phase: "idle", notice: why });
     t.v.home(false); expect(t.v.state().notice).toBeNull();
   });
+  it("says that it listens only once the microphone is open, and gives up on one that never opens", async () => {
+    const t = voice();
+    await t.v.talk([]);
+    expect(t.v.state().phase).toBe("asking");
+    t.time.tick(SILENCE_MS);
+    expect([t.v.state().phase, t.v.state().notice, t.sessions[0]!.abort.mock.calls.length]).toEqual(["idle", "failed", 1]);
+    await t.v.talk([]); t.v.front(false);
+    expect([t.v.state().phase, t.sessions[1]!.abort.mock.calls.length]).toEqual(["idle", 1]);
+  });
   it("a refusal listens to nothing and says so", async () => {
     for (const [answer, notice] of [["no", "refused"], ["settings", "blocked"]] as const) {
       const t = voice({ allow: async () => answer });
@@ -104,7 +113,7 @@ describe("CP-18: listening", () => {
     let asked = t.v.talk([]);
     t.v.front(false); say("yes"); await asked;
     expect(t.sessions).toHaveLength(0);
-    t.v.front(true); expect([t.sessions.length, t.v.state().phase]).toEqual([1, "listening"]);
+    t.v.front(true); t.sessions[0]!.events.opened(); expect([t.sessions.length, t.v.state().phase]).toEqual([1, "listening"]);
     t.v.cancel();
     asked = t.v.talk([]); t.v.front(false); say("yes"); await asked;
     t.time.tick(BACK_MS); t.v.front(true);
@@ -178,7 +187,7 @@ describe("CP-18: the phone's recogniser", () => {
       start: vi.fn(() => void calls.push("start")), stop: () => void calls.push("stop"), abort: () => void calls.push("abort"),
       addListener(name, l) { const all = on.get(name) ?? new Set(); on.set(name, all.add(l)); return { remove: () => void all.delete(l) }; },
     };
-    const events = () => ({ heard: vi.fn(), ended: vi.fn(), failed: vi.fn() });
+    const events = () => ({ opened: vi.fn(), heard: vi.fn(), ended: vi.fn(), failed: vi.fn() });
     return { time, module, calls, events, ear: createEar(module, { os, version }, time.after), emit: (name: string, e: object = {}) => { for (const l of [...on.get(name) ?? []]) l(e as never); } };
   }
   it("always asks for recognition on the phone only", () => {
@@ -202,6 +211,7 @@ describe("CP-18: the phone's recogniser", () => {
     t.ear.listen([], a).abort(); t.ear.listen([], b);
     expect(t.calls).toEqual(["start", "abort"]);
     t.emit("end"); expect([t.calls, b.ended.mock.calls.length]).toEqual([["start", "abort", "start"], 0]);
+    t.emit("audiostart"); expect([a.opened.mock.calls.length, b.opened.mock.calls.length]).toEqual([0, 1]);
     t.emit("result", { isFinal: true, results: [{ transcript: "show Uma" }] }); t.emit("end");
     expect([a.heard.mock.calls, b.heard.mock.calls, b.ended.mock.calls.length]).toEqual([[], [["show Uma", true]], 1]);
   });

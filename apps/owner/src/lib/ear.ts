@@ -45,6 +45,7 @@ export function createEar(module: SpeechModule, phone: Phone, after: (ms: number
     const start = () => {
       started = running = true;
       subs = [
+        module.addListener("audiostart", () => tell(events.opened)),
         module.addListener("result", (e: { isFinal: boolean; results: { transcript: string }[] }) => tell(() => events.heard(e.results[0]?.transcript ?? "", e.isFinal))),
         module.addListener("error", (e: { error: string }) => { tell(() => { closed = true; events.failed(problem(e.error, phone.os)); }); leave(); }),
         module.addListener("end", () => { tell(() => { closed = true; events.ended(); }); over(); }),

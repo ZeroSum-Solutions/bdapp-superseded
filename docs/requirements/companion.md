@@ -240,7 +240,8 @@ the kind in the action log.
 
 **CP-18 Listening.** A tap on Talk starts it, and nothing else does: no wake word, no listening in the background. The phone's own
 recognition runs with the setting that forbids the network, in English. The app makes no recording, and neither sound nor words are
-stored or logged. While it listens the box says so and shows the words as they are heard, with Done and Cancel.
+stored or logged. The box says it waits until the microphone is open, and gives up after 8 seconds if it never opens. While it listens
+the box says so and shows the words as they are heard, with Done and Cancel.
 - It ends by Done, by a pause (CP-19), after 60 seconds, or after 8 seconds without a word. Cancel, leaving Home, the app going to the
   background, a call or another interruption, and sign-out throw the words away and send nothing.
 - The phone asks for the microphone at the first tap, not before. iOS asks for nothing else, because recognition on the phone needs no other
