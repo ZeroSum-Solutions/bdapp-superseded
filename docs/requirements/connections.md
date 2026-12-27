@@ -11,6 +11,7 @@ limits and usage rules. Reuses the connect shapes of `google-calendar.md` (G-1, 
 Revision 6 (2026-12-27, ZSB-73 and ZSB-85): Etsy, Klaviyo, Shippo and Faire connect through our own
 OAuth apps, read-only. Added: C-35 to C-42, after C-34, with a third tier, `oauth`. Changed: C-1 (three
 tiers), C-2 (on the new tier we do hold a provider token, sealed), C-4 (no shop domain for these four),
+C-5 (cancel names the account it ends), C-9 (how the pass shares its time),
 C-7 (`tier` also `oauth`), C-13 (each provider's own revoke, C-39), C-14 (the sealed tokens) and the scope
 text of `connections:read` (it now covers orders, campaigns and shipments). Unchanged: the Shopify tiers
 and order replies, which still answer for Shopify only.
@@ -129,7 +130,7 @@ role for workers (all workers share one pattern today; Known limits).
 
 ## Numbered rules
 
-- **C-1 One port, two tiers.** A `ConnectorPort` in core with one method per worker operation
+- **C-1 One port, three tiers.** A `ConnectorPort` in core with one method per worker operation
   (C-3). Revision 2 has one adapter, `composio`. The `native` tier keeps its own contracts;
   the `oauth` tier (C-35) answers the same port.
   Callers outside the adapter never see a Composio ID or slug they could pass back: they use
@@ -315,7 +316,9 @@ role for workers (all workers share one pattern today; Known limits).
     attempt was cancelled or swept meanwhile is 409 `attempt_changed` and connects nothing. A
     key that already holds another payload is 409 `conflict`. The action refuses any other key
     and is never approved (C-16).
-  - Cancel. The dashboard's `DELETE /api/connections/pending` sends both the grant and the
+  - Cancel. The page sends the `grantId` it showed. When the grant cookie holds another one the dashboard answers 409
+    `grant_changed`, and when it holds none but a newer attempt is under way, 404; both keep the cookies and call nothing.
+    Otherwise the dashboard's `DELETE /api/connections/pending` sends both the grant and the
     attempt token to the API's `DELETE /v1/connections/pending`. The attempt the staged grant
     names wins over the attempt cookie (the cookie may hold a newer start). The worker locks
     the attempt and moves it to `cancelling` under its lease, so it can no longer connect,
@@ -329,7 +332,7 @@ role for workers (all workers share one pattern today; Known limits).
     with `Retry-After` when the budget is spent or Composio answers 429 (the attempt stays
     `cancelling` for a retry or the sweep); 409 `cancel_in_progress` while another cancel or
     the sweep holds the attempt's lease (the removal has no outcome yet; ask again); 503 when
-    Composio is unavailable. The dashboard drops the two cookies after a 2xx or 404 only, so
+    Composio is unavailable. The dashboard drops the two cookies after a 2xx or 404 from the API only, so
     every other answer leaves them for a retry.
   - Cookies. The dashboard drops the grant after a confirm that names it answered 2xx, 403,
     404 or 409, and after a 404 read. A callback that arrives without a usable attempt cookie
@@ -362,7 +365,7 @@ role for workers (all workers share one pattern today; Known limits).
   fixtures only; the owner-run `pnpm connections:check-catalog` (vault key, preview) checks
   live slugs and versions.
 - **C-7 Table `connections`** (tenant table): `tenant_id`, `id`, primary key
-  `(tenant_id, id)`, `tier` (`composio`), `toolkit`, `composio_account_id`,
+  `(tenant_id, id)`, `tier` (`composio`, `native`, `oauth`), `toolkit`, `composio_account_id`,
   `external_account_id`, `account_label` (null once `disconnected`), `status` (`active`,
   `reauthorize`, `disconnecting`, `disconnected`), `reauthorize_reason` (`provider_status`,
   `auth_error`, null), `connected_by` (member, `ON DELETE RESTRICT`), `last_checked_at`,
@@ -448,6 +451,8 @@ role for workers (all workers share one pattern today; Known limits).
     `provider_rate_limited`, `not_configured`) only on an `active` row; a row still `reauthorize` keeps its last
     code until it recovers;
   - nonces past `expires_at`: delete.
+  With the `oauth` tier present the pass shares its time: the Composio work stops at 60% of it, the native tier at 80%,
+  and the `oauth` tier has the rest, so a slow provider on one tier cannot keep the others waiting for ever.
   A Reconnect button shows on a `reauthorize` row, except a `native` row (the owner reopens the
   app in the Shopify admin) and, when the API does not say the tier, a row under the native tier
   (C-18). For owners, the dashboard's Home shows one
@@ -1340,7 +1345,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   to the one callback, sees the account's name and confirms.
   - The request names no shop. The provider's own consent screen decides the account.
   - Every attempt has its own random `state` (256 bits). Its SHA-256 is stored; the callback's `state` must match
-    it, and a mismatch ends in `attempt_changed`. Etsy and Klaviyo also get PKCE (`S256`), with the verifier sealed in the attempt. Shippo
+    it, and a missing, malformed or different one ends in `attempt_changed`. So does an answer in the shape of another tier. Etsy and Klaviyo also get PKCE (`S256`), with the verifier sealed in the attempt. Shippo
     and Faire document no PKCE, so there the browser binding (C-5) and `state` carry the check.
   - The provider is read from the signed attempt cookie. A query value never chooses it.
   - The callback accepts `code` (Faire: `authorizationCode`), `state` and `error`. An `error` ends in
@@ -1348,6 +1353,8 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   - A code is presented once. The first presentation marks the attempt under a lease, exchanges the
     code and seals the tokens into the attempt before anything else, then asks the provider which
     account it is. A repeat never sends the code again: it answers from the attempt.
+  - Cancel names the grant that was on the screen, on every tier (C-5). When another account is waiting by then, or a newer
+    connect is under way, nothing is cancelled: `conflict` with `grant_changed`, or `not_found`.
   - The token cookie carries no Composio IDs for this tier; the signature covers that they are absent.
 - **C-37 The account's identity.** Read from the provider with the new token, never typed:
 
@@ -1355,7 +1362,7 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   |---|---|---|---|
   | `etsy` | shop ID | shop name | `<shop name>.etsy.com` |
   | `klaviyo` | account ID | organization name | `klaviyo.com` |
-  | `shippo` | first 32 hex digits of the SHA-256 of the account owner, which can be an email address | "Shippo account" | `goshippo.com` |
+  | `shippo` | first 32 hex digits of the SHA-256 of the account owner (trimmed, lower case), which can be an email address | "Shippo account" | `goshippo.com` |
   | `faire` | brand ID | brand name | `faire.com` |
 
   An Etsy member with no shop, or an answer without an ID, is refused and its tokens are revoked.
@@ -1364,29 +1371,36 @@ Sources (all read 2026-11-07; the Shopify docs change, so a build re-reads the p
   with RLS and grant the runtime role nothing.
   - Sealing is C-22's (AES-256-GCM, a key ID, a previous key for rotation). The sealed text is bound to the tenant,
     the connection and the column, so it opens nowhere else.
+  - After a key change the pass seals the stored tokens again with the current key, up to 100 rows a pass. Keep the
+    previous key set until no row is left on it. Tokens that no configured key opens leave the connection `active` and
+    its reads answer `provider_unavailable`: the owner cannot fix that by connecting again.
   - Confirming inserts the connection as the runtime role. A trigger owned by the dispatcher role
     requires the matching verified attempt, moves the sealed tokens into `connection_credentials`,
     blanks them in the attempt and marks it `confirmed`, all in that transaction.
   - The database refuses an `oauth` connection with no verified attempt, whoever inserts it.
 - **C-39 Refresh, expiry and disconnect.**
-  - Etsy and Klaviyo access tokens last an hour. The worker refreshes one five minutes before it ends, under a
-    lock per connection, and stores the new pair only if the row's `generation` is the one it read.
+  - Etsy and Klaviyo access tokens last an hour. The worker refreshes one when it needs it and five minutes or less are left, under a
+    lock per connection (a second call waits up to five seconds for the first one's result), and stores the new pair only if the row's `generation` is the one it read.
     Shippo and Faire tokens have no documented end.
   - A refresh answered `invalid_grant`, or a read answered 401 with a token that was just refreshed or cannot be
-    refreshed, moves the connection to `reauthorize`. Any other failure leaves it `active`.
+    refreshed, moves the connection to `reauthorize`. Any other failure leaves it `active`; a
+    429 on a refresh answers `rate_limited` with the provider's wait. A refusal counts only against the tokens that were
+    refused: if they were renewed meanwhile, the connection stays `active`.
   - The scheduled pass checks each active connection as in C-9, which also keeps Etsy's and Klaviyo's 90 day
     refresh tokens in use.
   - Disconnect and cancel revoke at the provider, then delete the sealed tokens. Etsy, Klaviyo
     and Faire document a revoke call. Shippo documents none: the tokens are deleted, `revoke_outcome` is
     `failed` and the screen tells the owner to remove the app in Shippo.
   - A revoke that fails for a passing reason is tried again by the pass for 24 hours. Then the tokens are deleted
-    and the row ends `disconnected` with `revoke_outcome` `failed`.
+    and the row ends `disconnected` with `revoke_outcome` `failed`. For an attempt that was never confirmed the 24 hours
+    count from the end of its link. This clean-up also runs while the tier has no keys.
 - **C-40 Read-only, by a fixed list.** Each provider has a list of `GET` paths in code. A path outside
   the list cannot be built, and nothing but the token, revoke and those paths is ever called.
   - Scopes asked: Etsy `shops_r transactions_r`; Klaviyo `accounts:read campaigns:read lists:read metrics:read`; Faire
     `READ_BRAND READ_ORDERS READ_SHIPMENTS`. **Shippo has one scope, `*`, which also allows buying labels.** Our list is what keeps
     that token read-only, so a test proves that no write can be built.
-  - Hosts are fixed. A redirect is not followed. Time and size are bounded as in C-11.
+  - Hosts are fixed. A redirect is not followed. Time is bounded as in C-10. An answer over 4 MiB, or a token answer over
+    64 KiB, is refused.
 - **C-41 Tools.** Names are ours, inputs are strict and answers are projected (C-6, C-10):
 
   | Toolkit | Tools |
