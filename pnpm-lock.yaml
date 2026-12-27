@@ -85,6 +85,9 @@ importers:
       '@tanstack/react-query':
         specifier: 5.104.4
         version: 5.104.4(@types/react@19.3.0)(react@19.3.1)
+      '@zs/client':
+        specifier: workspace:*
+        version: link:../../packages/client
       '@zs/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -161,6 +164,9 @@ importers:
       '@tanstack/react-query':
         specifier: 5.104.4
         version: 5.104.4(@types/react@19.3.0)(react@19.3.0)
+      '@zs/client':
+        specifier: workspace:*
+        version: link:../../packages/client
       '@zs/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -229,6 +235,12 @@ importers:
       '@zs/core':
         specifier: workspace:*
         version: link:../../packages/core
+
+  packages/client:
+    dependencies:
+      '@zs/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/contracts:
     dependencies:
