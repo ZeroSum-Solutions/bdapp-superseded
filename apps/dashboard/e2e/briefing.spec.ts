@@ -38,6 +38,8 @@ test("Home opens with the briefing above the fold, and every line leads to its s
   const kinds = await lines.evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")!.replace("briefing-", "")));
   expect(kinds).toEqual(expect.arrayContaining(["approvals", "threads"]));
   await expect(tid(page, "briefing-approvals")).toHaveText(/^\d+ approvals? waits? for you\.$/);
+  // The demo seeds some leads by weekday, so count what is there instead of expecting none.
+  const leads = Number.parseInt((await tid(page, "briefing-new_leads").allTextContents())[0] ?? "0", 10);
   for (const kind of kinds as (keyof typeof LINKS)[]) {
     const link = tid(page, `briefing-${kind}`).getByRole("link");
     expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -53,7 +55,7 @@ test("Home opens with the briefing above the fold, and every line leads to its s
   await clickBtn(await openAddCustomer(page, "Lior Benzaquen", "lior@example.com"), "Save customer");
   await expect(page).toHaveURL(/\/customers\/[0-9a-f-]{36}$/);
   await navTo(page, "Home", "This week");
-  await expect(tid(page, "briefing-new_leads")).toHaveText("1 new lead.");
+  await expect(tid(page, "briefing-new_leads")).toHaveText(`${leads + 1} new lead${leads ? "s" : ""}.`);
   await expect(tid(page, "briefing-new_leads").getByRole("link")).toHaveAttribute("href", "/customers");
 
   // The demo has no more to tell, so fill the card with every line there is, at the length of the longest.
