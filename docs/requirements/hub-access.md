@@ -357,7 +357,7 @@ the CSP `<meta>` of a link page, and how a blob-route image passes the image gat
   H-3, H-7, H-8 and H-11 hold as for every read scope. For a tenant that is not on the outreach
   allowlist (OS-1) the tool is not listed and a call answers -32601. The scope adds no write: no
   token can create, fill, start or change a campaign. Migration
-  `20261226120000_outreach_read_scope.sql` adds the enum value, raises the scopes size check to 12
+  `20261231190000_outreach_read_scope.sql` adds the enum value, raises the scopes size check to 12
   and adds the scope to the H-1 expiry check.
   Test (`apps/api/test/outreach-results.test.ts`, `packages/core/test/outreach/results.test.ts`).
 

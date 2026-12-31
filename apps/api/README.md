@@ -1462,7 +1462,7 @@ pnpm --filter @zs/api outreach:load <package.json> --apply    # create the draft
 drafts through the owner routes above and sends nothing: an owner approves each draft, and the send switches
 stay as they are. The package format and every check are OS-27. Keep packages out of this repository: they hold
 names and addresses. Tokens with the scope `outreach:read` read the totals with the MCP tool
-`list_outreach_results` (OS-26); it needs migration `20261226120000_outreach_read_scope.sql`.
+`list_outreach_results` (OS-26); it needs migration `20261231190000_outreach_read_scope.sql`.
 
 `GET /cron/outreach` answers like `/cron/delivery`, with `{ ran: true, counts }` after a run. A mailbox
 whose Google sign-in failed is marked `reauthorize` and reported; an unknown send outcome, a bounce-rate
