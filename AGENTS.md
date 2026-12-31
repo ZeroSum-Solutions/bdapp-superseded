@@ -1,4 +1,10 @@
-# BrainDead App (braindead-app) — rules for agents
+# BDAPP Superseded (bdapp-superseded) — rules for agents
+
+> **Superseded (2026-12-27).** This project is now called **BDAPP Superseded**. Switchyard replaces it, and
+> Switchyard is what "BrainDead" means from now on. Do not start new work here unless the owner names this
+> project. Formerly BrainDead App (`braindead-app`), and `zs-business` before that.
+>
+> What is unfinished and how to resume it: `docs/plans/2026-12-27-cloud-run-handoff.md`.
 
 Start here: `docs/vision.md` (the end goal: a whole company run from one phone, and the verdict on
 every product idea), then `docs/direction.md` (order of work, trust rules, stage gates), then the
@@ -14,10 +20,11 @@ Layout (pnpm workspaces are `packages/*` and `apps/*`):
 - `packages/contracts` (zod request, response and error types), `packages/db` (schema,
   migration runner, scoped access, isolation tests), `packages/core` (the one action path and
   every feature's handlers: CRM, booking, billing and plans, connections and the native
-  Shopify tier, delivery, outreach, sites and more), `packages/mcp` (thin adapter over core).
+  Shopify tier, delivery, outreach, sites and more), `packages/mcp` (thin adapter over core),
+  `packages/client` (what the dashboard and the owner app share: errors, retry keys, wording).
 - `apps/api` (Hono HTTP API and the Vercel cron workers), `apps/dashboard` (Next.js 16 phone
   PWA, with Playwright e2e), `apps/site-worker` (Cloudflare Worker that serves published
-  tenant sites from R2). `apps/transcription-worker` holds a setup guide only: it has no
+  tenant sites from R2), `apps/owner` (Expo app for iOS and Android). `apps/transcription-worker` holds a setup guide only: it has no
   `package.json` and no code yet.
 - `services/browser-runner` (Python 3.12 or newer, standard library, tested with `unittest`; not a pnpm
   package), `shopify/preview` and `shopify/production` (the `shopify.app.toml` of each Shopify
@@ -50,7 +57,7 @@ Layout (pnpm workspaces are `packages/*` and `apps/*`):
   `main` under `push.default=upstream`.
 
 ## Work tracking (Plane, project ZSB)
-- Work for this repo is tracked in the Plane project "ZS Business" (key `ZSB`). Plans and
+- Work for this repo is tracked in the Plane project "BDAPP Superseded" (key `ZSB`, formerly "ZS Business"). Plans and
   research live there as work items and Pages; code lives here.
 - Put the work item key (`ZSB-<n>`) in the branch name or the PR title. When the PR merges into
   `main`, the `plane-link` workflow adds the PR to the work item and moves it to Done. It is best

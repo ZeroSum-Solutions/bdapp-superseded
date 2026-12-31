@@ -132,8 +132,10 @@ describe("what a card says and keeps", () => {
     const failures = new Map([[b.id, failed(b, err("no_email"))], [c.id, failed(c, err("plan_read_only"))]]);
     expect(queueRows([a, c], failures).map((r) => [r.approval.id, r.failure !== null, r.gone]))
       .toEqual([[a.id, false, false], [b.id, true, true], [c.id, true, false]]);
-    expect([err("no_email"), new ApiError("network", ""), err("destination_changed"), err("approval_not_pending"), err("approval_expired")]
+    expect([err("no_email"), new ApiError("network", ""), err("destination_changed", { approvalId: a.id }), err("approval_not_pending"), err("approval_expired")]
       .map((error) => canRetry(failed(b, error)))).toEqual([true, true, false, false, false]);
+    // No other approval took its place: this one is approved but not queued, and only a retry can say so.
+    expect(canRetry(failed(b, err("destination_changed", { destination: null })))).toBe(true);
   });
 
   it("keeps Reject on a failed card that may only be further down the list, and takes it away once the server said that it is closed", () => {
@@ -143,7 +145,7 @@ describe("what a card says and keeps", () => {
     expect([gone([a, b], failed(c, OFF), true), gone([a, b], failed(c, OFF), false), gone([b, c], failed(a, OFF), true), gone([], failed(a, OFF), true)])
       .toEqual([false, true, true, true]);
     // The answer counts before a list that did not reload, and before one that may go on.
-    expect([gone([a, b], failed(b, err("approval_not_pending"), "reject"), false), gone([a, b], failed(c, err("destination_changed")), true),
+    expect([gone([a, b], failed(b, err("approval_not_pending"), "reject"), false), gone([a, b], failed(c, err("destination_changed", { approvalId: a.id })), true),
       gone([a, b], { ...failed(c, OFF), lateReject: true }, true), gone([a, b], failed(b, err("plan_read_only")), false)]).toEqual([true, true, true, false]);
     // Approved and then refused for want of an address: decided, wherever the list ends.
     expect([gone([a, b], failed(c, err("no_email")), true), gone([a, b], failed(b, err("no_email")), false)]).toEqual([true, true]);

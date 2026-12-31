@@ -25,6 +25,8 @@ const fakeVoice = (page: Page) => page.addInitScript(() => {
 const opens = async (page: Page) => (await writes(page, "home.briefing.open")).length;
 
 test("Home opens with the briefing above the fold, and every line leads to its screen", async ({ page }, info) => {
+  // A Friday noon in New York. The demo seeds its week from the clock, and early in a week two of its leads are new.
+  await page.clock.setFixedTime(new Date("2026-12-18T17:00:00Z"));
   await openPage(page, "/", "This week");
   await expectIdle(page);
   // The fold is the top of the phone's dock, which floats over the page.

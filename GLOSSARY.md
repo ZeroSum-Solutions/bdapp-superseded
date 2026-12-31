@@ -1,4 +1,8 @@
-# BrainDead App
+# BDAPP Superseded
+
+> **Superseded (2026-12-27).** This project is now called **BDAPP Superseded**. Switchyard replaces it, and
+> Switchyard is what "BrainDead" means from now on. Do not start new work here unless the owner names this
+> project. Formerly BrainDead App (`braindead-app`), and `zs-business` before that.
 
 One phone app that runs a small company. The owner talks to one companion, approves exact actions with a tap, and agents do the work behind it.
 

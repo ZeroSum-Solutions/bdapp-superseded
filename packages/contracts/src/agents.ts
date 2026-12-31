@@ -20,7 +20,8 @@ export type FollowUpStopReason = z.infer<typeof followUpStopReasonSchema>;
 export const isStopReason = (reason: FollowUpSkipReason): reason is FollowUpSwitchReason =>
   (followUpSwitchReasonSchema.options as readonly string[]).includes(reason);
 
-export const AGENT_KINDS = ["inquiry_followup", "appointment_reminder", "review_request", "document_intake", "voice_receptionist"] as const;
+export const AGENT_KINDS = ["inquiry_followup", "appointment_reminder", "review_request", "document_intake", "voice_receptionist",
+  "companion"] as const;
 export const agentKindSchema = z.enum(AGENT_KINDS);
 export type AgentKind = z.infer<typeof agentKindSchema>;
 export const agentLaneSchema = z.enum(["personal_data", "no_personal_data"]);
@@ -35,7 +36,7 @@ export const agentKindConfigSchemas = {
     reviewUrl: httpsUrl500.optional(),
   }),
   document_intake: obj({ maxDocumentsPerDay: intRange(1, 500).default(50), maxPagesPerDocument: intRange(1, 50).default(20) }),
-  voice_receptionist: emptyObjectSchema,
+  voice_receptionist: emptyObjectSchema, companion: emptyObjectSchema,
 } as const satisfies Record<AgentKind, z.ZodType>;
 
 export const maxCostMicrosPerDaySchema = intRange(0, 100_000_000);

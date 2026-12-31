@@ -40,10 +40,10 @@ cancels the run before it, so not every commit has a record.
 **RC-4. What the promotion reads.** ZSB-33 promotes a commit only when this prints `Zero critical failures` (exit 0), run from a
 checkout of that commit. The record goes into a new, empty folder, so that a failed download cannot leave an older one in its place:
 
-    run=$(gh run list --repo ZeroSum-Solutions/braindead-app --workflow ci.yml --branch main --event push \
+    run=$(gh run list --repo ZeroSum-Solutions/bdapp-superseded --workflow ci.yml --branch main --event push \
       --commit <full commit> --status success --limit 1 --json databaseId --jq '.[0].databaseId')
     test -n "$run" && dir=$(mktemp -d) &&
-      gh run download "$run" --repo ZeroSum-Solutions/braindead-app --name release-record-<full commit> --dir "$dir" &&
+      gh run download "$run" --repo ZeroSum-Solutions/bdapp-superseded --name release-record-<full commit> --dir "$dir" &&
       pnpm release:checks read "$dir/agent-path.json" <full commit>
 
 The run ID matters: a pull request can upload an artifact of any name, and only the run of `main` counts. Without a run ID `gh` would

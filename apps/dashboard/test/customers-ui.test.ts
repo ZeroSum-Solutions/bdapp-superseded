@@ -49,7 +49,7 @@ describe("customers UI, cache, and deal dialogs/merge (U2, V-9, V-17, V-18, H-1,
     const d1 = deal(uuid(41), uuid(11), 1, { updatedAt: new Date().toISOString(), value: null, leadSource: null, wonAt: null });
     const html = renderData(h(ContactDetail, { id: customer.id }), [[keys.contact(customer.id), customer], [keys.pipelines, []],
       [keys.deals({ contactId: customer.id }), { items: [d1], incomplete: false, loaded: 1 }]]);
-    has(html, "Customer since Thu, Oct 1", "Website form, Thu, Oct 1", ">Deals<", "Updated just now"); lacksRe(html, /commission/i);
+    has(html, "Customer since Oct 1, 2026", "Website form, Oct 1, 2026", ">Deals<", "Updated just now"); lacksRe(html, /commission/i);
     const hd = /<h1 class="([^"]*)"[^>]*>([^<]*)<\/h1>/.exec(html);
     expect([hd?.[2], hd?.[1]?.includes("truncate"), hd?.[1]?.includes("break-words")]).toEqual([LONG, false, true]);
     for (const err of [new ApiError("forbidden", "You do not have access to this."),
