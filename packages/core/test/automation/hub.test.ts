@@ -17,7 +17,7 @@ const seedUsage = (tid: string, tokenId: string, hour: Date, reqs = 1) =>
   s.exec("INSERT INTO automation_token_usage (tenant_id, token_id, hour, requests) VALUES ($1,$2,$3,$4)", [tid, tokenId, hour, reqs]);
 
 describe("read token expiry, scopes and sites:publish (H-1, H-12..H-14)", () => {
-  it("sets default/explicit expiry, validates bounds, all 11 scopes, sites:publish and rev-4 replay", async () => {
+  it("sets default/explicit expiry, validates bounds, all 12 scopes, sites:publish and rev-4 replay", async () => {
     const admin = s.adminA();
     expect([(await s.mint(["contacts:read"])).token.expiresAt, (await s.mint(["contacts:propose"])).token.expiresAt,
       (await s.mint(["contacts:propose", "deals:read"], s.a, { expiresInDays: 365 })).token.expiresAt,

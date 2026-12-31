@@ -5,7 +5,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import {
-  apiErrorBody, createAutomationInbound, createConnectionsTools, createTokenReads, mapError, parseInput,
+  apiErrorBody, createAutomationInbound, createConnectionsTools, createTokenReads, mapError, outreachAllowed, parseInput,
   pruneTokenUsage, recordTokenUsage, type AutomationKeySecrets, type EdgeDependencies,
 } from "@zs/core";
 import type { ScopedDatabase } from "@zs/db";
@@ -109,7 +109,9 @@ export function mcpRoutes(config: McpEdgeDependencies, requestEdge: (c: Context<
         if (!isRpcCall(body)) return (response = rpcError(c, 400, -32600, "Invalid Request: the body is not a JSON-RPC request"));
         const reads = createTokenReads(edge);
         const connections = edge.connections ? createConnectionsTools(edge, principal.tenantId) : null;
-        const server = buildServer(toolsFor(principal.scopes, { connections: connections !== null }), async (tool, args) => {
+        const server = buildServer(toolsFor(principal.scopes, {
+          connections: connections !== null, outreach: outreachAllowed(edge.outreach, principal.tenantId),
+        }), async (tool, args) => {
           const ctx = { principal, inbound, reads, connections, signal: c.var.signal };
           const call = () => tool.run(parseInput(tool.inputSchema, args ?? {}, `arguments for ${tool.name}`) as never, ctx);
           if (tool.scope !== "connections:read") return call();

@@ -1,10 +1,10 @@
 import { z } from "zod";
 import {
   actionOutSchema, idCmdSchema, idSchema, instantSchema, int, intRange, listResponseSchema,
-  nonnegInt, obj, oneLinePgText, pageCursorSchema, pageSchema, postgresText, targetCmd, uniqueLower,
+  nonnegInt, obj, oneLinePgText, pageCursorSchema, pageSchema, posInt, postgresText, targetCmd, uniqueLower,
 } from "./primitives.js";
 
-/** Cold-email outreach sequencer (outreach-sequencer.md OS-1..OS-25). */
+/** Cold-email outreach sequencer (outreach-sequencer.md OS-1..OS-27). */
 export const OUTREACH_VARIABLES = Object.freeze(["first_name", "company", "industry", "opener"] as const);
 export const OUTREACH_OPENER_MAX = 300;
 export type OutreachVariable = (typeof OUTREACH_VARIABLES)[number];
@@ -170,3 +170,16 @@ export const listOutreachProspectsQuerySchema = obj({
 export const outreachProspectPageSchema = pageSchema(outreachProspectRecordSchema);
 export type OutreachProspectPage = z.infer<typeof outreachProspectPageSchema>;
 export type ListOutreachProspectsQuery = z.infer<typeof listOutreachProspectsQuerySchema>;
+
+/** OS-26: a person's replies count only once this many days have passed since their first email. */
+export const OUTREACH_RESULTS_HORIZON_DAYS = 21, OUTREACH_RESULTS_MAX = 200;
+export const outreachCampaignResultSchema = obj({
+  campaignId: idSchema, name: z.string(), status: outreachCampaignStatusSchema, firstSentAt: instantSchema.nullable(),
+  prospects: nonnegInt, contacted: nonnegInt, matured: nonnegInt, maturedReplies: nonnegInt,
+  bounced: nonnegInt, unsubscribed: nonnegInt, deals: nonnegInt,
+});
+export type OutreachCampaignResult = z.infer<typeof outreachCampaignResultSchema>;
+export const outreachResultsSchema = obj({
+  asOf: instantSchema, horizonDays: posInt, items: z.array(outreachCampaignResultSchema).max(OUTREACH_RESULTS_MAX),
+});
+export type OutreachResults = z.infer<typeof outreachResultsSchema>;

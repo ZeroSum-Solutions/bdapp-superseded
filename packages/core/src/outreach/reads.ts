@@ -1,7 +1,7 @@
 // OS-22: tenant-scoped outreach reads (never returns tokens, cursors or leases).
 import {
-  OUTREACH_PROSPECT_STATUSES, type ListOutreachProspectsQuery, type OutreachCampaignDetail,
-  type OutreachCampaignRecord, type OutreachMailboxRecord, type OutreachProspectPage,
+  OUTREACH_PROSPECT_STATUSES, OUTREACH_RESULTS_HORIZON_DAYS, OUTREACH_RESULTS_MAX, type ListOutreachProspectsQuery, type OutreachCampaignDetail,
+  type OutreachCampaignRecord, type OutreachMailboxRecord, type OutreachProspectPage, type OutreachResults,
 } from "@zs/contracts";
 import type { Transaction } from "@zs/db";
 import { decodeCursor, encodeCursor } from "../reads/cursor.js";
@@ -72,4 +72,50 @@ export async function listOutreachMailboxes(tx: Transaction, tid: string, now: D
   const counts = await sendsToday(tx, tid, await tenantToday(tx, tid, now), rows.map((r) => r.id));
   return rows.map((r) => ({ id: r.id, email: r.email, displayName: r.display_name, status: r.status,
     pausedUntil: r.paused_until?.toISOString() ?? null, dailyLimit: r.daily_limit, sendsToday: counts.get(r.id) ?? 0 }));
+}
+
+interface ResultRow {
+  id: string; name: string; status: OutreachCampaignRecord["status"]; first_sent_at: Date | null;
+  prospects: number; contacted: number; matured: number; matured_replies: number; bounced: number; unsubscribed: number; deals: number;
+}
+/**
+ * OS-26: totals per campaign, with no name or address. A reply counts only for a person whose first email is at least the
+ * horizon old, and only when it came inside the horizon, so a young campaign is never compared with an old one.
+ */
+export async function outreachResults(tx: Transaction, tid: string, now: Date): Promise<OutreachResults> {
+  const rows = await qRows<ResultRow>(tx,
+    `WITH picked AS (
+       SELECT id, name, status, created_at FROM outreach_campaigns WHERE tenant_id=$1 ORDER BY created_at DESC, id LIMIT $4),
+     people AS (
+       SELECT p.campaign_id, p.id, p.email, p.status, s.attempt_started_at AS first_at
+         FROM outreach_prospects p JOIN picked c ON c.id=p.campaign_id
+         LEFT JOIN outreach_sends s ON s.tenant_id=p.tenant_id AND s.prospect_id=p.id AND s.step_number=1 AND s.status='sent'
+        WHERE p.tenant_id=$1 AND p.status <> 'excluded'),
+     facts AS (
+       SELECT e.campaign_id, e.status, e.first_at, e.first_at <= $2::timestamptz - make_interval(days => $3) AS matured,
+         EXISTS (SELECT 1 FROM outreach_inbound_events i WHERE i.tenant_id=$1 AND i.prospect_id=e.id AND i.kind='reply'
+           AND i.received_at >= e.first_at AND i.received_at <= e.first_at + make_interval(days => $3)) AS replied,
+         e.status='bounced' OR EXISTS (SELECT 1 FROM outreach_inbound_events i
+           WHERE i.tenant_id=$1 AND i.prospect_id=e.id AND i.kind='bounce') AS bounced,
+         CASE WHEN u.source LIKE 'outreach:%' THEN EXISTS (SELECT 1 FROM outreach_sends s
+             WHERE s.tenant_id=$1 AND s.prospect_id=e.id AND 'outreach:' || s.id::text = u.source)
+           ELSE u.address IS NOT NULL OR e.status='unsubscribed' END AS left_us,
+         EXISTS (SELECT 1 FROM crm_contacts k JOIN crm_deals d ON d.tenant_id=k.tenant_id AND d.contact_id=k.id
+           WHERE k.tenant_id=$1 AND k.normalized_email=e.email AND d.created_at >= e.first_at) AS dealt
+         FROM people e LEFT JOIN suppressions u ON u.tenant_id=$1 AND u.channel='email' AND u.address=e.email
+           AND u.reason IN ('unsubscribe', 'marketing_unsubscribe') AND u.created_at >= e.first_at)
+     SELECT c.id, c.name, c.status, min(f.first_at) AS first_sent_at,
+       count(f.campaign_id)::int AS prospects, count(f.first_at)::int AS contacted,
+       (count(*) FILTER (WHERE f.matured))::int AS matured,
+       (count(*) FILTER (WHERE f.matured AND f.replied))::int AS matured_replies,
+       (count(*) FILTER (WHERE f.first_at IS NOT NULL AND f.bounced))::int AS bounced,
+       (count(*) FILTER (WHERE f.first_at IS NOT NULL AND f.left_us))::int AS unsubscribed,
+       (count(*) FILTER (WHERE f.dealt))::int AS deals
+       FROM picked c LEFT JOIN facts f ON f.campaign_id=c.id
+      GROUP BY c.id, c.name, c.status, c.created_at ORDER BY c.created_at DESC, c.id`,
+    [tid, now, OUTREACH_RESULTS_HORIZON_DAYS, OUTREACH_RESULTS_MAX]);
+  return { asOf: now.toISOString(), horizonDays: OUTREACH_RESULTS_HORIZON_DAYS, items: rows.map((r) => ({
+    campaignId: r.id, name: r.name, status: r.status, firstSentAt: r.first_sent_at?.toISOString() ?? null,
+    prospects: r.prospects, contacted: r.contacted, matured: r.matured, maturedReplies: r.matured_replies,
+    bounced: r.bounced, unsubscribed: r.unsubscribed, deals: r.deals })) };
 }

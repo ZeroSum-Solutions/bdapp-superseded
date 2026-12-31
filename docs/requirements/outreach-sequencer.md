@@ -1,6 +1,6 @@
 # Outreach sequencer: cold email from our own Gmail mailboxes
 
-Status: built (2026-11-08), first slice; revision 2026-11-10 adds `{{opener}}` (OS-5, OS-7), not deployed and not scheduled; owner decisions of that day applied. Code follows this file; a change to a numbered
+Status: built (2026-11-08), first slice; revision 2026-11-10 adds `{{opener}}` (OS-5, OS-7); revision 2026-12-26 adds the results read and the loader (OS-26, OS-27); not deployed and not scheduled; owner decisions of that day applied. Code follows this file; a change to a numbered
 rule needs a new revision of this file first. Nothing in this work sends a real email: every
 test uses the fake Gmail port (OS-25), and real sending needs two switches the repo owner sets
 by hand (OS-10).
@@ -17,7 +17,7 @@ First user: Zero Sum's own hub tenant, sending from `owner-a@zerosum-solutions.c
 (repo owner, 2026-11-08). It replaces Smartlead after month 1.
 
 Out of scope: dashboard screens (owners use the API, the MCP adapter and the existing
-approvals screen); HTML email, attachments, images, open and click tracking; A/B tests;
+approvals screen); HTML email, attachments, images, open and click tracking; a test inside one campaign (two versions are two campaigns, OS-27);
 reading or classifying reply text; creating CRM contacts, deals or Inbox
 threads from replies; per-tenant or state holiday calendars (the fixed US federal calendar is in, OS-11); custom variables beyond `first_name`, `company`,
 `industry`, `opener`; mailboxes outside Google Workspace; service-account sending; any tenant not on the
@@ -530,6 +530,52 @@ one that throws `real_google_call_in_test`; adapter tests pass their own stubbed
 and tests hold no Google client, key or token.
 Test: a test that calls the real `createGmailClient` without an injected `fetch` throws
 `real_google_call_in_test`.
+
+**OS-26. Results without names (revision 2026-12-26).** `outreachResults` returns, for the newest
+200 campaigns of the tenant, `{ campaignId, name, status, firstSentAt, prospects, contacted, matured,
+maturedReplies, bounced, unsubscribed, deals }` plus `asOf` and `horizonDays` (21). It never returns
+an address, a name, a message or a prospect ID.
+- `prospects` leaves out `excluded` rows. `contacted` counts people whose step 1 is `sent`; an
+  unknown or refused send is not a contact.
+- `matured` counts contacted people whose first email is at least 21 days old. `maturedReplies`
+  counts those of them with a `reply` event inside their own 21 days. A person counts once.
+  An automatic reply is not a reply. Two campaigns are compared only by `maturedReplies / matured`:
+  the plain reply count of a young campaign is always too low.
+- `bounced` and `unsubscribed` count contacted people, each once. The status alone is not enough: the
+  worker sets it only while a sequence still runs. So `bounced` also reads the `bounce` events, and
+  `unsubscribed` reads the suppression of the address from the first email on, also after the last
+  step, after a reply and while paused. An address in two campaigns counts for the one whose email
+  held the link (`outreach:<send id>`). `deals` counts contacted
+  people whose address belongs to a CRM contact with a deal created after their first email. It shows
+  order in time, not cause.
+- The hub does not read reply text (OS-19), so a reply that says no counts as a reply.
+Tokens read it through `list_outreach_results` (`hub-access.md` H-18).
+Test (`packages/core/test/outreach/results.test.ts`): the horizon at its edge, late and automatic
+replies, two replies from one person, a deal before and after the first email, two tenants.
+
+**OS-27. Loading a checked package (revision 2026-12-26).** `pnpm --filter @zs/api outreach:load
+<package.json> [--apply]` reads a file on the owner's machine. Without `--apply` it only checks. With
+it, the loader calls the OS-22 owner routes with the owner's own access token: it creates one draft
+campaign per version, imports the people and asks for the OS-8 approval. It cannot approve, and no
+agent token reaches these routes. It prints row numbers, reasons and totals, never a person.
+- The package names an `experiment`, the `question`, a window, a cap, connected mailboxes, one or two
+  `variants` with shares of at least 20 that add up to 100, and at most 2,000 prospects.
+- Two versions differ in exactly one part, named in `changes`: `subject`, `first_email` or `follow_ups`.
+- Copy: a first email of at most 90 words, follow-ups of at most 75, a subject of at most 60
+  characters that is not all capitals and does not pose as a reply or a forward, at most one link per
+  email, no open bracket or placeholder.
+- Each person has a source for the address: `published` or `provider`, a URL and the day it was seen,
+  at most 90 days ago. There is no value for a guessed address. The address is at the domain of the
+  company's website, the country is `US` (this contract has been checked against CAN-SPAM only), at
+  most two people per company, and the hard suppression list applies before the hub applies it again.
+- An `opener` needs `evidence` (URL, day at most 180 days ago, quoted text) and repeats at least three
+  words in a row from the quote. Sources and evidence stay in the file; the hub stores neither.
+- The version is chosen by a hash of the experiment and the company's website, so one company sees one
+  version and a second run moves nobody.
+- A campaign is named `cold/<experiment>/<variant>/<copy hash>/<package hash>`. The copy hash keeps two
+  texts apart when a slug is used twice. Every idempotency key derives from the package, so a repeated
+  run with the same file repeats no write.
+Test (`packages/core/test/outreach/load.test.ts`, `apps/api/test/outreach-results.test.ts`).
 
 ## Tables (migration `supabase/migrations/20261109100000_outreach_sequencer.sql`)
 

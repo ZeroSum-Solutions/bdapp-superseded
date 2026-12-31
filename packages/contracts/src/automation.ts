@@ -66,6 +66,7 @@ export const replayWebhookDeliveryRequestSchema = emptyObjectSchema;
 export const PROPOSE_SCOPES = Object.freeze(["contacts:propose", "deals:propose", "bookings:propose"] as const);
 export const READ_SCOPES = Object.freeze([
   "contacts:read", "deals:read", "bookings:read", "inbox:read", "results:read", "business:read", "connections:read",
+  "outreach:read",
 ] as const);
 export const SITE_SCOPES = Object.freeze(["sites:publish"] as const);
 export const AUTOMATION_SCOPES = Object.freeze([...PROPOSE_SCOPES, ...READ_SCOPES, ...SITE_SCOPES] as const);
@@ -86,6 +87,7 @@ export const READ_SCOPE_DISCLOSURES: Readonly<Record<ReadScope, string>> = Objec
   "results:read": "Lead, booking and revenue totals by source.",
   "business:read": "The business profile (name, contact details, address, currency, zone, opening hours, tone of voice and policies).",
   "connections:read": "Orders from every store the business connects, now or later: customer names and emails, line items and totals.",
+  "outreach:read": "Cold email totals for each campaign: its name and status, and how many people were contacted, replied, bounced, unsubscribed or became a deal. No names, addresses or message text.",
 });
 export const SITE_SCOPE_DISCLOSURES: Readonly<Record<(typeof SITE_SCOPES)[number], string>> = Object.freeze({
   "sites:publish": "Publish and roll back the named sites. Cannot read customers.",

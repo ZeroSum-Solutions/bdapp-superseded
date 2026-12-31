@@ -5,7 +5,7 @@ import { bad, badAll, chk, ID, ok } from "./helpers.js";
 describe("connections contracts (C-1, C-4..C-6, C-10, C-12, C-14, C-16, C-18)", () => {
   it("validates scopes, reserved prefix, shop domain, toolkit, and order inputs", () => {
     expect(C.READ_SCOPES).toContain("connections:read");
-    expect(C.AUTOMATION_SCOPES).toHaveLength(11);
+    expect(C.AUTOMATION_SCOPES).toHaveLength(12);
     expect(C.SERVER_IDEMPOTENCY_PREFIXES).toContain("connect:");
     badAll(C.idempotencyKeySchema, ["connect:abc", "CONNECT:abc"]);
     chk(C.shopDomainSchema, ["a.myshopify.com", "my-shop-1.myshopify.com"], [
